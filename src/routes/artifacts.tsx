@@ -52,7 +52,8 @@ import type { ResolveEvent } from '../artifacts/resolve-digest.js'
 import { AckDoor, ConfidentialBanner, NO_PRINT_CSS, NotAllowedDoor, SignInDoor, Watermark, ackText } from '../artifacts/confidential.js'
 import { ARTIFACT_ID_RE } from './ids.js'
 import { Fragment } from 'react'
-import { languageName, ogLocale } from '../artifacts/language.js'
+import { ogLocale } from '../artifacts/language.js'
+import { frameWords, kickerIn, readInLabel } from '../artifacts/frame-words.js'
 import { createStateRoutes } from './state-routes.js'
 import { createRecipientsRoutes } from './recipients-routes.js'
 import type { OutcomeThresholds } from '../artifacts/goal.js'
@@ -464,7 +465,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
 
   /** The kicker over every title: the pack's line, then who the page is for. Never spoken: the
    *  whole paragraph is data-nospeak, and narrationText has no `to` to read. */
-  function Kicker({ to, brand, mark }: { to?: string; brand: BrandPack; mark?: 'none' }) {
+  function Kicker({ to, brand, mark, lang }: { to?: string; brand: BrandPack; mark?: 'none'; lang?: string }) {
     return (
       <>
         {/* The pack's mark, small, above the kicker (supersuit-dev#2151): a reader who opens a page
@@ -476,8 +477,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
           </a>
         ) : null}
         <p data-nospeak className="mb-4 text-[11px] font-medium uppercase tracking-[0.3em]" style={{ color: brand.accent }}>
-          {brand.kicker}
-          {to ? <span data-nospeak data-to>{` · For ${to}`}</span> : null}
+          {kickerIn(brand.kicker, lang)}
+          {to ? <span data-nospeak data-to>{frameWords(lang).forReader(to)}</span> : null}
         </p>
       </>
     )
@@ -491,22 +492,32 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     return out
   }
 
-  /** The language switch at the top of a page that names its translations: each language in its
-   *  own words, this one unlinked. Unspoken; a link, so it works with no script. */
+  /** The other languages a page names in `translations:`, each labelled in its own words
+   *  ("Read in English" on a Spanish page, "Leer en español" on an English one). */
+  function translationsOf(a: ArtifactRecord): { lang: string; href: string; label: string }[] {
+    if (!a.lang || !a.translations) return []
+    return Object.entries(a.translations)
+      .filter(([tag]) => tag !== a.lang)
+      .sort(([x], [y]) => x.localeCompare(y))
+      .map(([tag, id]) => ({ lang: tag, href: pagePath(id), label: readInLabel(tag) }))
+  }
+
+  /** The language switch at the top of a page that names its translations: a pill in the accent
+   *  colour for each other language, named in that language, so a reader cannot miss it (it was
+   *  small plain text until a host reported readers missing it, 2026-11-28). Unspoken; a link, so
+   *  it works with no script. */
   function LanguageSwitch({ a, brand }: { a: ArtifactRecord; brand: BrandPack }) {
-    if (!a.lang || !a.translations) return null
-    const others = Object.entries(a.translations).filter(([tag]) => tag !== a.lang)
+    const others = translationsOf(a)
     if (!others.length) return null
-    const items = [[a.lang, null] as const, ...others.map(([tag, id]) => [tag, id] as const)].sort(([x], [y]) => x.localeCompare(y))
     return (
-      <nav data-nospeak data-translations aria-label="Languages" className="mx-auto mb-0 mt-6 max-w-2xl px-6 text-center text-sm">
-        {items.map(([tag, id], i) => (
-          <Fragment key={tag}>
-            {i ? ' · ' : null}
-            {id === null
-              ? <span aria-current="page" lang={tag}>{languageName(tag)}</span>
-              : <a href={pagePath(id)} hrefLang={tag} lang={tag} className="underline underline-offset-4" style={{ color: brand.accent }}>{languageName(tag)}</a>}
-          </Fragment>
+      <nav data-nospeak data-translations aria-label="Languages" className="mx-auto mb-0 mt-6 flex max-w-2xl flex-wrap justify-end gap-2 px-6">
+        {others.map((t) => (
+          <a key={t.lang} href={t.href} hrefLang={t.lang} lang={t.lang} data-lang-pill
+            className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold leading-none no-underline shadow-sm"
+            style={{ background: brand.accent, color: brand.ground }}>
+            {t.label}
+            <span aria-hidden>→</span>
+          </a>
         ))}
       </nav>
     )
@@ -692,7 +703,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         <BrandGround pack={pack} mode={a.theme}>
           <Menu a={a} reader={reader} settings={await settingsFor(a, reader)} />
           <div className="mx-auto max-w-2xl px-6 pt-24 pb-8 text-center sm:pt-28">
-            <Kicker to={a.to} brand={brand} mark={a.mark} />
+            <Kicker to={a.to} brand={brand} mark={a.mark} lang={a.lang} />
             <h1 className="text-4xl sm:text-5xl" style={{ fontFamily: brand.type.display, color: brand.ink }}>
               {a.title}
             </h1>
@@ -739,7 +750,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     const d = config.readers ? decide(a.access!, reader, allow, isAdmin(reader)) : ({ open: false, why: 'signed-out' } as const)
     const header = (
       <div className="mx-auto max-w-2xl px-6 pt-24 pb-8 text-center sm:pt-28">
-        <Kicker to={a.to} brand={brand} mark={a.mark} />
+        <Kicker to={a.to} brand={brand} mark={a.mark} lang={a.lang} />
         <h1 className="text-4xl sm:text-5xl" style={{ fontFamily: brand.type.display, color: brand.ink }}>
           {a.title}
         </h1>
@@ -858,7 +869,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
       <>
         <Menu a={a} reader={reader} history={history} viewing={n} settings={await settingsFor(a, reader)}
           source={isAdmin(reader) ? sourceOf(a.id, { title, subtitle: v.subtitle, summary, to: v.to }, v.markdown) : null} />
-        {toc.length ? <TocRail items={toc} /> : null}
+        {toc.length ? <TocRail items={toc} label={frameWords(a.lang).contents} /> : null}
         <div data-nospeak className={`mx-auto max-w-2xl px-6 ${top ? 'pt-20 sm:pt-24' : 'pt-8'}`}>
           <p data-version-banner role="status" className="rounded-lg border px-4 py-3 text-sm" style={{ borderColor: brand.accent }}>
             {`You are reading version ${n} of ${of}. `}
@@ -867,16 +878,16 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         </div>
         <Framed
           pack={pack}
-          toc={toc.length ? <TocInline items={toc} /> : null}
+          toc={toc.length ? <TocInline items={toc} label={frameWords(a.lang).contents} /> : null}
           cover={pack.Cover ? (
             <pack.Cover
               title={title} subtitle={v.subtitle} summary={summary} to={v.to} markdown={v.markdown}
-              kicker={<Kicker to={v.to} brand={brand} mark={a.mark} />} meta={<VersionLine n={n} at={v.at} numbered />}
+              kicker={<Kicker to={v.to} brand={brand} mark={a.mark} lang={a.lang} />} meta={<VersionLine n={n} at={v.at} numbered />}
               version={n} showVersion updatedAt={v.at} createdAt={a.createdAt}
             />
           ) : (
             <div className={`mx-auto max-w-2xl px-6 ${top ? 'pt-10 sm:pt-12' : 'pt-10'} pb-8 text-center`}>
-              <Kicker to={v.to} brand={brand} mark={a.mark} />
+              <Kicker to={v.to} brand={brand} mark={a.mark} lang={a.lang} />
               <h1 className="text-4xl sm:text-5xl" style={{ fontFamily: brand.type.display, color: brand.ink }}>
                 {title}
               </h1>
@@ -890,7 +901,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             </div>
           )}
         >
-          <ArtifactMarkdown markdown={v.markdown} embeds={embeds} definitions={a.definitions} checklist={{ artifactId: a.id, accent: brand.accent }} Section={pack.Section} figure={pack.figure} />
+          <ArtifactMarkdown lang={a.lang} markdown={v.markdown} embeds={embeds} definitions={a.definitions} checklist={{ artifactId: a.id, accent: brand.accent }} Section={pack.Section} figure={pack.figure} />
         </Framed>
       </>
     )
@@ -942,7 +953,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
               <img data-artifact-image src={cover} alt="" className="mt-5 w-full rounded-xl border border-[color:var(--a-line)]" />
             ) : null}
             <div data-broadcast-body className="mt-4">
-              <ArtifactMarkdown
+              <ArtifactMarkdown lang={a.lang}
                 markdown={a.markdown}
                 checklist={{ artifactId: a.id, owner, accent: brand.accent }}
                 embeds={embeds}
@@ -957,7 +968,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
           </article>
         </main>
         {mode !== 'off' ? (
-          <CommentLayer
+          <CommentLayer lang={a.lang}
             artifactId={a.id}
             rootId="broadcast-root"
             ownerName={owner}
@@ -1041,7 +1052,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
       <>
         <Menu a={a} reader={reader} perReader={perReader} comments={mode !== 'off'} history={history} viewing={current} settings={await settingsFor(a, reader)}
           source={isAdmin(reader) ? sourceOf(a.id, a, a.markdown) : null} />
-        {toc.length ? <TocRail items={toc} /> : null}
+        {toc.length ? <TocRail items={toc} label={frameWords(a.lang).contents} /> : null}
         <div id="artifact-narration-root" lang={a.lang}>
           {await (async () => {
             const n = a.version ?? (a.versions?.length ?? 0) + 1
@@ -1063,12 +1074,12 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             const header = pack.Cover ? (
               <pack.Cover
                 title={a.title} subtitle={a.subtitle} summary={a.summary} to={a.to} markdown={a.markdown}
-                kicker={<Kicker to={a.to} brand={brand} mark={a.mark} />} meta={meta}
+                kicker={<Kicker to={a.to} brand={brand} mark={a.mark} lang={a.lang} />} meta={meta}
                 version={n} showVersion={seesHistory(a, reader)} updatedAt={a.updatedAt} createdAt={a.createdAt}
               />
             ) : (
               <div className={`mx-auto max-w-2xl px-6 ${top ? 'pt-24 sm:pt-28' : 'pt-12'} pb-8 text-center`}>
-                <Kicker to={a.to} brand={brand} mark={a.mark} />
+                <Kicker to={a.to} brand={brand} mark={a.mark} lang={a.lang} />
                 <h1 className="text-4xl sm:text-5xl" style={{ fontFamily: brand.type.display, color: brand.ink }}>
                   {a.title}
                 </h1>
@@ -1084,7 +1095,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             return (
               <Framed
                 pack={pack}
-                toc={toc.length ? <TocInline items={toc} /> : null}
+                toc={toc.length ? <TocInline items={toc} label={frameWords(a.lang).contents} /> : null}
                 cover={
                   <>
                     {perReader?.closesAt && !perReader.owner ? (
@@ -1103,7 +1114,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
                   </>
                 }
               >
-                <ArtifactMarkdown
+                <ArtifactMarkdown lang={a.lang}
                   markdown={a.markdown}
                   definitions={a.definitions}
                   notes={config.state && a.state ? { artifactId: a.id, accent: brand.accent } : undefined}
@@ -1119,7 +1130,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
           })()}
           {askCtx ? <YourAnswers ctx={askCtx} /> : null}
         </div>
-        <CommentLayer
+        <CommentLayer lang={a.lang}
           artifactId={a.id}
           rootId="artifact-narration-root"
           ownerName={owner}
@@ -1145,6 +1156,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             rootId="artifact-narration-root"
             accent={brand.accent}
             ground={brand.ground}
+            translation={translationsOf(a)[0] ?? null}
           />
         ) : null /* No recorded narration: no player. Never the browser's own voice (the operator,
           2026-09-29: "NEVER PUT DEFAULT SAFARI VOICE DICTATION"); the audio is Kokoro or ElevenLabs,

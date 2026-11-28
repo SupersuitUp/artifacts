@@ -38,15 +38,15 @@ function List({ items }: { items: TocItem[] }) {
 }
 
 /** Wide screens: fixed in the left margin, so the reading column stays centred. */
-export function TocRail({ items }: { items: TocItem[] }) {
+export function TocRail({ items, label = 'Contents' }: { items: TocItem[]; label?: string }) {
   return (
     <nav
       data-nospeak
       data-artifact-toc="rail"
-      aria-label="Contents"
+      aria-label={label}
       className="fixed top-28 left-6 z-10 hidden max-h-[calc(100vh-10rem)] w-56 overflow-y-auto xl:block 2xl:left-12 2xl:w-64"
     >
-      <p className="mb-3 pl-3 text-[11px] font-medium uppercase tracking-[0.25em] text-[color:var(--a-accent)]">Contents</p>
+      <p className="mb-3 pl-3 text-[11px] font-medium uppercase tracking-[0.25em] text-[color:var(--a-accent)]">{label}</p>
       <List items={items} />
       <TocSpy slugs={items.map((i) => i.slug)} />
     </nav>
@@ -54,10 +54,10 @@ export function TocRail({ items }: { items: TocItem[] }) {
 }
 
 /** Narrow screens: a closed list above the body. */
-export function TocInline({ items }: { items: TocItem[] }) {
+export function TocInline({ items, label = 'Contents' }: { items: TocItem[]; label?: string }) {
   return (
     <details data-nospeak data-artifact-toc="inline" className="mb-8 rounded-lg border border-[color:var(--a-line)] bg-[color:var(--a-surface)] px-4 py-3 xl:hidden">
-      <summary className="cursor-pointer text-[11px] font-medium uppercase tracking-[0.25em] text-[color:var(--a-accent)]">Contents</summary>
+      <summary className="cursor-pointer text-[11px] font-medium uppercase tracking-[0.25em] text-[color:var(--a-accent)]">{label}</summary>
       <div className="mt-3">
         <List items={items} />
       </div>

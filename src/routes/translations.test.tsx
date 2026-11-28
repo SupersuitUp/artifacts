@@ -1,7 +1,7 @@
 // A page has a language and may name its translations (supersuit-dev#2156). `lang:` marks the
 // page's words for screen readers and the browser's translate offer, and sets og:locale.
 // `translations:` names the same document in other languages by page id: the page draws a small
-// switch at the top ("English · Español") and the unfurl carries hreflang alternates.
+// switch at the top (a pill, "Leer en español") and the unfurl carries hreflang alternates.
 import { describe, it, expect, vi } from 'vitest'
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({
@@ -59,13 +59,12 @@ describe('the language on the page', () => {
     expect(plain).toMatch(/<div id="artifact-narration-root">/)
     expect(plain).not.toContain('data-translations')
   })
-  it('draws a switch naming each language in itself, this one unlinked', async () => {
+  it('draws a pill for each other language, named in that language (frame-words.test.tsx has the rest)', async () => {
     const html = renderToStaticMarkup(await routesFor({ ...base, lang: 'en', translations: { es: ES } }).Page(params))
     const nav = html.match(/<nav [^>]*data-translations[^>]*>.*?<\/nav>/)?.[0] ?? ''
     expect(nav).toMatch(/data-nospeak="true"/)
-    expect(nav).toMatch(/<span aria-current="page" lang="en">English<\/span>/)
-    expect(nav).toMatch(new RegExp(`<a href="/${ES}" hreflang="es" lang="es"[^>]*>Español</a>`, "i"))
-    expect(nav.replace(/<[^>]+>/g, '')).toBe('English · Español')
+    expect(nav).toMatch(new RegExp(`<a href="/${ES}" hreflang="es" lang="es"[^>]*data-lang-pill`, 'i'))
+    expect(nav.replace(/<[^>]+>/g, '')).toBe('Leer en español→')
   })
   it('the unfurl carries og:locale and hreflang alternates', async () => {
     const m = await routesFor({ ...base, lang: 'en', translations: { es: ES } }).generateMetadata(params)

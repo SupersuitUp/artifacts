@@ -39,6 +39,7 @@ import { deviceAudio as defaultDeviceAudio, isDeviceAudio, type DeviceAudio } fr
 import { audioExtFor } from '../artifacts/audio.js'
 import { themeVarsAround } from './theme-vars.js'
 import { NO_ZOOM_FONT } from './no-zoom.js'
+import { frameWords } from '../artifacts/frame-words.js'
 import { addDeviceNote, deviceNotes, removeDeviceNote, replaceDeviceNote } from './device-notes.js'
 import { boxOf, headingAt, indexText, offsetAt, placeAnchor, regionFrom } from './comment-place.js'
 
@@ -112,7 +113,7 @@ export function onTouch(): boolean {
 }
 
 export function CommentLayer({
-  artifactId, rootId, ownerName, comments, canShare, signedIn, isOwner, version, accent, ground, signIn, voice, audioStore, closesAt = null, requireName = false, knownName = null,
+  artifactId, rootId, ownerName, comments, canShare, signedIn, isOwner, version, accent, ground, signIn, voice, audioStore, closesAt = null, requireName = false, knownName = null, lang,
 }: {
   artifactId: string
   /** The element holding the page's prose, the same root the read-aloud lights. */
@@ -138,7 +139,10 @@ export function CommentLayer({
   requireName?: boolean
   /** Who the reader is, on a named link of a `comment_name: required` page: the card does not ask. */
   knownName?: string | null
+  /** The page's `lang:`: the comment button's words follow it. */
+  lang?: string
 }) {
+  const words = frameWords(lang)
   const host = useMemo(() => voice ?? hostVoice(artifactId), [voice, artifactId])
   const audioDb = useMemo(() => audioStore ?? defaultDeviceAudio, [audioStore])
   const stateUrl = `/api/artifacts/${artifactId}/state`
@@ -697,7 +701,7 @@ export function CommentLayer({
         <button type="button" data-comment-button aria-expanded={panel} onClick={() => setPanel((v) => !v)}
           className="rounded-full border px-3 py-1.5 text-xs font-medium shadow-lg backdrop-blur"
           style={{ borderColor: accent, color: accent, background: `color-mix(in srgb, ${ground} 85%, transparent)` }}>
-          {count ? `Comments · ${count}` : 'Comment'}
+          {count ? words.comments(count) : words.comment}
         </button>
       </div>
     </div>

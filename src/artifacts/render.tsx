@@ -8,6 +8,7 @@
 //   ```transcript   right under an audio line: a voice note whose words light up as spoken (voice-note.ts)
 // A checklist's item text and descriptions are markdown drawn by the same safe renderer: raw
 // HTML escaped, links only where a reader can follow them, no images.
+import { FRAME_WORDS, frameWords } from './frame-words.js'
 import { Children, isValidElement, type ComponentType, type ReactElement, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -249,6 +250,36 @@ function ChecklistFence({ line, ctx }: { line: number; ctx: ChecklistCtx }) {
   )
 }
 
+/** A blockquote, or a `> [!note]` / `> [!warning]` callout labelled in the page's language. */
+function quoteComponent(block: BlockAttr, labels: { note: string; warning: string } = FRAME_WORDS.en.callout): Components['blockquote'] {
+  return function Quote({ node, children }) {
+    const t = textOf(children).trim()
+    const m = CALLOUT.exec(t)
+    if (!m) {
+      return (
+        <blockquote {...block(node)} className="my-6 border-l-2 pl-4 italic text-[color:var(--a-body)]" style={{ borderColor: GOLD }}>
+          {children}
+        </blockquote>
+      )
+    }
+    const kind = m[1].toLowerCase() as 'note' | 'warning'
+    const body = t.replace(CALLOUT, '')
+    return (
+      <aside
+        {...block(node)}
+        data-callout={kind}
+        className="my-6 rounded-lg border px-4 py-3"
+        style={{ borderColor: kind === 'warning' ? '#d97706' : GOLD, background: 'var(--a-surface)' }}
+      >
+        <span data-nospeak className="block text-[11px] uppercase tracking-[0.2em]" style={{ color: GOLD }}>
+          {labels[kind]}
+        </span>
+        <p className="mt-1 text-[color:var(--a-strong)]">{body}</p>
+      </aside>
+    )
+  }
+}
+
 function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: ChecklistCtx, embeds?: EmbedCtx, voiceNotes?: VoiceNoteBlock[], asks?: AskCtx): Components {
   return {
   // A voice note (remarkVoiceNotes): the audio line and its transcript, drawn as one keepsake.
@@ -363,32 +394,7 @@ function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: Check
       </pre>
     )
   },
-  blockquote: ({ node, children }) => {
-    const t = textOf(children).trim()
-    const m = CALLOUT.exec(t)
-    if (!m) {
-      return (
-        <blockquote {...block(node)} className="my-6 border-l-2 pl-4 italic text-[color:var(--a-body)]" style={{ borderColor: GOLD }}>
-          {children}
-        </blockquote>
-      )
-    }
-    const kind = m[1].toLowerCase()
-    const body = t.replace(CALLOUT, '')
-    return (
-      <aside
-        {...block(node)}
-        data-callout={kind}
-        className="my-6 rounded-lg border px-4 py-3"
-        style={{ borderColor: kind === 'warning' ? '#d97706' : GOLD, background: 'var(--a-surface)' }}
-      >
-        <span data-nospeak className="block text-[11px] uppercase tracking-[0.2em]" style={{ color: GOLD }}>
-          {kind}
-        </span>
-        <p className="mt-1 text-[color:var(--a-strong)]">{body}</p>
-      </aside>
-    )
-  },
+  blockquote: quoteComponent(block),
   }
 }
 
@@ -531,6 +537,7 @@ export function ArtifactMarkdown({
   messages,
   embeds: hosted,
   asks,
+  lang,
 }: {
   markdown: string
   /** The page a ```checklist keeps its ticks under, and whether its Send can reach the owner
@@ -555,6 +562,8 @@ export function ArtifactMarkdown({
   embeds?: EmbedCtx
   /** The questions this page asks its reader, for ```askcard blocks. Without it a block draws nothing. */
   asks?: AskCtx
+  /** The page's `lang:`: host-drawn words (a callout's label) follow it. */
+  lang?: string
 }) {
   const on = !!notes && hasNotesWidget(markdown)
   const embeds: EmbedCtx = { ...hosted, ...(simulator ? { simulator } : {}), ...(messages ? { messages } : {}) }
@@ -577,6 +586,7 @@ export function ArtifactMarkdown({
     ? { byLine: lists, artifactId: checklist?.artifactId, send: !!checklist?.send, sync: !!checklist?.send && checklistSyncs(lists.values()), owner: checklist?.owner, accent: checklist?.accent }
     : undefined
   const components = on ? notesComponents(headings, block, figure, checklists, embeds, voiceNotes, asks) : pageComponents(headings, block, figure, checklists, embeds, voiceNotes, asks)
+  components.blockquote = quoteComponent(block, frameWords(lang).callout)
   if (outline.length) components.section = sectionComponent(Section!, outline, block)
   const body = (
     <ReactMarkdown remarkPlugins={plugins} components={components} urlTransform={artifactUrlTransform}>

@@ -250,6 +250,19 @@ describe('CommentLayer', () => {
     expect(shared.querySelector('[data-comment-reply]')).not.toBeNull()
   })
 
+  it('the comment button speaks the page language: Comentar on a Spanish page, Comment by default', async () => {
+    stubFetch({ shared: [] })
+    await mount({ comments: 'anyone', canShare: true, lang: 'es' })
+    expect(document.querySelector('[data-comment-button]')!.textContent).toBe('Comentar')
+    await act(async () => root?.unmount()); root = null
+    stubFetch({ shared: [{ id: 's1', name: 'Sam', value: value(text('floods'), 'Uno'), at: '2026-09-28T00:00:00Z' }] })
+    await mount({ comments: 'anyone', canShare: true, lang: 'es' })
+    expect(document.querySelector('[data-comment-button]')!.textContent).toBe('Comentarios · 1')
+    await act(async () => root?.unmount()); root = null
+    stubFetch({ shared: [] })
+    await mount({ comments: 'anyone', canShare: true })
+    expect(document.querySelector('[data-comment-button]')!.textContent).toBe('Comment')
+  })
   it('the Comments button lists every comment, and a tap opens that thread', async () => {
     stubFetch({ shared: [
       { id: 's1', name: 'Sam', value: value(text('floods'), 'Second on the page'), at: '2026-09-28T00:00:00Z' },

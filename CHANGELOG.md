@@ -3,6 +3,14 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## Unreleased
+
+**A translated page's language switch is a pill readers notice, and the host's own words follow `lang:`.** A page with `translations:` drew a small "English · Español" line above the title, which readers missed. It now draws one pill per other language in the pack's accent colour, named in that language's own words ("Read in English" on a Spanish page, "Leer en español" on an English one), at the top of the page and at the end of the sticky player bar (the first translation there). The frame words the host draws around a page now follow the page's `lang:`: the contents label, the kicker when it is the shell's own "A page from X" shape, the "· For <name>" tail, the callout label and the comment button (Spanish: Contenido, Una página de X · Para <name>, Nota, Comentar). They live in one table, `FRAME_WORDS` in `src/artifacts/frame-words.ts`, keyed by primary language subtag; another language is one entry. English, and a page with no `lang:`, draw exactly the words they drew before. A pack kicker in any other shape is the pack's own words and is left as written.
+
+- DETECTOR: a page with `lang:` other than English that shows "Contents", "A page from", "note" or "Comment"; or a translated page whose readers did not find the other language.
+- REMEDY: bump. Nothing to change in a page.
+- TESTS: `src/routes/frame-words.test.tsx`, `src/routes/translations.test.tsx`, `src/reader/comment-layer.test.tsx`.
+
 ## 0.77.0 (2026-11-26)
 
 **A voice eCard can greet each reader by name: `greeting: reader`.** One card sent to many people through per-reader links read the same to all of them. With `greeting: reader`, a page opened through one named reader's link opens its letter with "Dear <first name>,", the first word of that link's label (send-message mints labels with the person's full name), drawn as the letter's first line in the letter's own face and on the letter peeking out of the envelope. The owner's link, a group link, a forward, no link, or a label whose first word is not a name (anything but letters, apostrophes, dots and hyphens, or longer than 40 characters) draws nothing extra. Only that one word of the label reaches the page, and React escapes it. The greeting is untimed, so the read-along's word indexes do not move. `greeting: off` (or no line) is today's card; anything else is refused in words ("greeting must be reader or off"), and `greeting:` on any other kind of page is refused like every voice eCard key. `VoiceEcardSpec` gains `greeting?: 'reader'`; `VoiceEcard` takes `greeting`; `readerGreeting` and `GREETING_NAME` are exported.

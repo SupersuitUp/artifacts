@@ -10,6 +10,9 @@
 // the seek line beside it (the operator: "the bottom bar speed dial shouldn't cause reflow when clicked").
 import { litDeclarations } from './karaoke.js'
 
+/** A link to this page in another language, for the bar. */
+export type PlayerTranslation = { href: string; lang: string; label: string }
+
 export function PlayerBar({
   playing,
   onToggle,
@@ -22,6 +25,7 @@ export function PlayerBar({
   progress,
   rate,
   onRate,
+  translation,
 }: {
   playing: boolean
   onToggle: () => void
@@ -37,6 +41,9 @@ export function PlayerBar({
   progress: string
   rate: number
   onRate: () => void
+  /** The page in another language, when it names one: a pill at the end of the bar, labelled in
+   *  that language's own words ("Read in English"), so a listener finds it without scrolling up. */
+  translation?: PlayerTranslation | null
 }) {
   return (
     <>
@@ -46,7 +53,7 @@ export function PlayerBar({
         .artifact-word-lit { ${litDeclarations(accent)} }
       `}</style>
       <div data-artifact-player className="fixed inset-x-0 bottom-0 z-40 border-t border-[color:var(--a-line)] backdrop-blur" style={{ background: `color-mix(in srgb, ${ground} 90%, transparent)` }}>
-        <div className="mx-auto flex max-w-2xl items-center gap-4 px-6 py-3">
+        <div className={`mx-auto flex max-w-2xl items-center ${translation ? 'gap-2.5 px-4 sm:gap-4 sm:px-6' : 'gap-4 px-6'} py-3`}>
           <button
             type="button"
             onClick={onToggle}
@@ -85,6 +92,19 @@ export function PlayerBar({
           >
             {rate}x
           </button>
+          {translation ? (
+            <a
+              href={translation.href}
+              hrefLang={translation.lang}
+              lang={translation.lang}
+              data-player-translation
+              data-nospeak
+              className="shrink-0 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-semibold leading-none no-underline sm:px-3 sm:text-xs"
+              style={{ background: accent, color: ground }}
+            >
+              {translation.label}
+            </a>
+          ) : null}
         </div>
       </div>
       <div className="h-20" aria-hidden />

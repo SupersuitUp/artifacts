@@ -8,6 +8,7 @@
 // small bar offers to play from it, so reading and tapping never starts the audio by surprise. While
 // it plays the page follows the voice, until the reader scrolls on their own: then it leaves them
 // where they are and shows a button that brings them back to the voice.
+import type { PlayerTranslation } from './player-bar.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { nextRate, PlayerBar } from './player-bar.js'
 import { litWordIndex, type WordTiming } from './karaoke.js'
@@ -140,6 +141,7 @@ export function ArtifactReader({
   rootId,
   accent,
   ground,
+  translation,
 }: {
   src: string
   words: WordTiming[]
@@ -148,6 +150,8 @@ export function ArtifactReader({
   label?: string
   accent: string
   ground: string
+  /** This page in another language, drawn as a pill in the player bar. */
+  translation?: PlayerTranslation | null
 }) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const mapRef = useRef<(HTMLSpanElement | null)[]>([])
@@ -323,6 +327,7 @@ export function ArtifactReader({
         </button>
       ) : null}
       <PlayerBar
+        translation={translation}
         playing={playing}
         onToggle={toggle}
         accent={accent}
