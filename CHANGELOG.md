@@ -3,13 +3,21 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
-## Unreleased
+## 0.78.0 (2026-11-29)
 
 **A translated page's language switch is a pill readers notice, and the host's own words follow `lang:`.** A page with `translations:` drew a small "English · Español" line above the title, which readers missed. It now draws one pill per other language in the pack's accent colour, named in that language's own words ("Read in English" on a Spanish page, "Leer en español" on an English one), at the top of the page and at the end of the sticky player bar (the first translation there). The frame words the host draws around a page now follow the page's `lang:`: the contents label, the kicker when it is the shell's own "A page from X" shape, the "· For <name>" tail, the callout label and the comment button (Spanish: Contenido, Una página de X · Para <name>, Nota, Comentar). They live in one table, `FRAME_WORDS` in `src/artifacts/frame-words.ts`, keyed by primary language subtag; another language is one entry. English, and a page with no `lang:`, draw exactly the words they drew before. A pack kicker in any other shape is the pack's own words and is left as written.
 
 - DETECTOR: a page with `lang:` other than English that shows "Contents", "A page from", "note" or "Comment"; or a translated page whose readers did not find the other language.
 - REMEDY: bump. Nothing to change in a page.
 - TESTS: `src/routes/frame-words.test.tsx`, `src/routes/translations.test.tsx`, `src/reader/comment-layer.test.tsx`.
+
+**A page's share card is drawn in the page's language** (issue #20, PR #21). A page published with `lang: es` showed its frame in Spanish but its `share.png` still drew the pack's English kicker ("A page from ...") and "For <name>". The card now draws both lines with the same words the page header uses (`kickerIn`, `frameWords(lang).forReader`), and the share route passes the page's `lang`. A page with no `lang:`, or in English, draws exactly as before. `ShareCard` takes `lang`; `renderShareCard` takes `opts.lang`.
+
+**A `sound:` video shows its first frame before play** (issue #19, PR #22). It rendered with `preload="metadata"` and no poster, so iOS Safari, and any browser that waits for play, showed an empty dark box. Its `src` now carries the media fragment `#t=0.001`, which makes the browser paint the first frame on load. A `src` that already carries a fragment keeps its own. Play tracking is unchanged (`mediaName` drops the fragment). The silent loop is unchanged.
+
+- DETECTOR: a `lang:` page whose link unfurls with English words on its card; a `sound:` video that is a dark box on a phone before play.
+- REMEDY: bump. Nothing to change in a page.
+- TESTS: `src/routes/share-image.test.tsx`, `src/artifacts/render.test.tsx`.
 
 ## 0.77.0 (2026-11-26)
 
