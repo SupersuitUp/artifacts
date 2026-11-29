@@ -133,11 +133,16 @@ const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;
 // HTML, and iOS refuses to play a video unprompted whose markup is not muted. `playsinline` keeps
 // iPhone from going full screen. No `autoplay`: VideoAutoplay starts each one as it nears the
 // screen, so a page of videos does not download them all on open.
+// A video the reader starts shows its first frame before play: `#t=0.001` makes iOS Safari, and every
+// browser that otherwise waits for play, paint that frame instead of an empty box (#19). A src that
+// already names a time keeps it.
+const firstFrame = (src: string) => (src.includes('#') ? src : `${src}#t=0.001`)
+
 function InlineVideo({ src, label }: { src: string; label: string }) {
   const name = escapeAttr(mediaName(src))
   // `sound:` in the alt is a moment to watch: controls and sound, started by the reader.
   const html = SOUND.test(label)
-    ? `<video src="${escapeAttr(src)}" aria-label="${escapeAttr(label.replace(SOUND, ''))}" data-artifact-media="${name}" controls playsinline preload="metadata" class="block w-full"></video>`
+    ? `<video src="${escapeAttr(firstFrame(src))}" aria-label="${escapeAttr(label.replace(SOUND, ''))}" data-artifact-media="${name}" controls playsinline preload="metadata" class="block w-full"></video>`
     : `<video src="${escapeAttr(src)}" aria-label="${escapeAttr(label)}" data-artifact-video data-artifact-media="${name}" muted loop playsinline preload="metadata" disablepictureinpicture class="block w-full"></video>`
   return <span className="my-6 block overflow-hidden rounded-lg border border-[color:var(--a-line)]" dangerouslySetInnerHTML={{ __html: html }} />
 }
