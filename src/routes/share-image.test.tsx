@@ -76,3 +76,20 @@ describe('SHARE_IMAGE', () => {
     expect(png.equals(same)).toBe(true)
   })
 })
+
+describe('SHARE_IMAGE in the page language', () => {
+  it('a page with lang: es draws its kicker and its "For" line in Spanish, the words the page header shows', () => {
+    const pack = { ...freedomDefault, kicker: 'A page from Continental Works' }
+    const html = renderToStaticMarkup(<ShareCard pack={pack} title="Para el equipo" to="Alexis" lang="es" fontName="F" />)
+    expect(html).toContain('Una página de Continental Works')
+    expect(html).toContain('Para Alexis')
+    expect(html).not.toContain('A page from')
+    expect(html).not.toContain('For Alexis')
+  })
+  it('a page with no lang, or in English, draws the card exactly as before', () => {
+    const pack = { ...freedomDefault, kicker: 'A page from Continental Works' }
+    const html = renderToStaticMarkup(<ShareCard pack={pack} title="T" to="Alexis" fontName="F" />)
+    expect(html).toContain('A page from Continental Works')
+    expect(html).toContain('For Alexis')
+  })
+})

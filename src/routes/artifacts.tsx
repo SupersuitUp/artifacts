@@ -1650,7 +1650,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     const look = a ? lookOf(a) : { pack, brand }
     if (!look.brand.share) return new NextResponse('no share card for this host', { status: 404 })
     if (!a) return new NextResponse(`no artifact with id ${id}`, { status: 404 })
-    return renderShareCard(look.pack, a.title, { to: a.to })
+    return renderShareCard(look.pack, a.title, { to: a.to, lang: a.lang })
   }
 
   /** GET|POST /api/artifacts/<id>/versions, publish key: the history, and a note written onto one
