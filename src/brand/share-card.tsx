@@ -4,6 +4,7 @@
 // clear, because a backdrop may put a small mark there.
 import { ImageResponse } from 'next/og'
 import type { BrandPack } from './pack.js'
+import { frameWords, kickerIn } from '../artifacts/frame-words.js'
 
 export const SHARE_W = 1200
 export const SHARE_H = 630
@@ -28,7 +29,7 @@ export function titleSize(title: string): number {
   return 52
 }
 
-export function ShareCard({ pack, title, to, fontName, backdrop }: { pack: BrandPack; title: string; to?: string; fontName: string; backdrop?: string }) {
+export function ShareCard({ pack, title, to, lang, fontName, backdrop }: { pack: BrandPack; title: string; to?: string; lang?: string; fontName: string; backdrop?: string }) {
   const size = titleSize(title)
   const kicker = { display: 'flex', fontSize: 22, letterSpacing: 5, textTransform: 'uppercase', color: pack.accent, fontWeight: 500 } as const
   return (
@@ -45,18 +46,19 @@ export function ShareCard({ pack, title, to, fontName, backdrop }: { pack: Brand
         fontFamily: fontName,
       }}
     >
-      <div style={kicker}>{pack.kicker}</div>
-      {/* Who the page is for, in the kicker's own style: a second kicker line, never a title. */}
-      {to ? <div style={{ ...kicker, marginTop: 12, lineHeight: 1.4 }}>{`For ${to}`}</div> : null}
+      <div style={kicker}>{kickerIn(pack.kicker, lang)}</div>
+      {/* Who the page is for, in the kicker's own style: a second kicker line, never a title. Both lines
+          are in the page's language, the words its header shows. */}
+      {to ? <div style={{ ...kicker, marginTop: 12, lineHeight: 1.4 }}>{frameWords(lang).forReader(to).replace(/^\s*·\s*/, '')}</div> : null}
       <div style={{ display: 'flex', marginTop: 28, fontSize: size, lineHeight: 1.18, maxWidth: 980, lineClamp: 3 }}>{title}</div>
     </div>
   )
 }
 
 /** A 1200x630 PNG for one page. Caller has already checked `pack.share` exists. */
-export async function renderShareCard(pack: BrandPack, title: string, opts: { to?: string } = {}): Promise<Response> {
+export async function renderShareCard(pack: BrandPack, title: string, opts: { to?: string; lang?: string } = {}): Promise<Response> {
   const { font, backdrop } = await assetsFor(pack)
-  return new ImageResponse(<ShareCard pack={pack} title={title} to={opts.to} fontName={font.name} backdrop={backdrop} />, {
+  return new ImageResponse(<ShareCard pack={pack} title={title} to={opts.to} lang={opts.lang} fontName={font.name} backdrop={backdrop} />, {
     width: SHARE_W,
     height: SHARE_H,
     fonts: [{ name: font.name, data: font.data, weight: font.weight as 600, style: 'normal' }],
