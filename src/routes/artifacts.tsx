@@ -26,6 +26,7 @@ import { BrandGround } from '../brand/wrapper.js'
 import { themedPack } from '../brand/theme.js'
 import { showToc, tocOf, TocInline, TocRail } from '../artifacts/toc.js'
 import { renderShareCard } from '../brand/share-card.js'
+import { renderCardShare, cardGround } from '../brand/card-share.js'
 import type { BrandPack } from '../brand/pack.js'
 import { ArtifactReader, type WordTiming } from '../reader/artifact-reader.js'
 import { CommentLayer } from '../reader/comment-layer.js'
@@ -530,7 +531,11 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     const url = pageUrl(a.id)
     const { brand } = lookOf(a)
     const langs = languagesOf(a)
-    const image = absolute(a.cover) ?? (brand.share ? shareCardUrl(a.id, a.updatedAt) : absolute(config.defaultShareImage))
+    // A voice eCard unfurls as its own share image, always: its cover is a wrap whose left half is
+    // blank paper, so the raw cover unfurled as half an empty page (brand/card-share.tsx).
+    const card = kindOf(a) === 'voice-ecard' && a.voiceEcard ? a.voiceEcard : null
+    const image = card ? shareCardUrl(a.id, a.updatedAt) : absolute(a.cover) ?? (brand.share ? shareCardUrl(a.id, a.updatedAt) : absolute(config.defaultShareImage))
+    const alt = card ? `${a.title}: a card for ${a.to ?? ''} from ${card.from}` : a.cover ? a.title : brand.name
     // Who it is for leads the unfurl, so a thread shows it before the reader opens anything.
     const title = a.to ? `For ${a.to}: ${a.title}` : a.title
     return {
@@ -545,7 +550,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         siteName: brand.name,
         type: 'article',
         ...(a.lang ? { locale: ogLocale(a.lang) } : {}),
-        ...(image ? { images: [{ url: image, alt: a.cover ? a.title : brand.name }] } : {}),
+        ...(image ? { images: [{ url: image, alt, ...(card ? { width: 1200, height: 630 } : {}) }] } : {}),
       },
       twitter: {
         card: image ? 'summary_large_image' : 'summary',
@@ -1648,6 +1653,20 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     const { id } = await params
     const a = ARTIFACT_ID.test(id) ? await store.get(id) : null
     const look = a ? lookOf(a) : { pack, brand }
+    // A voice eCard draws its own share image on every host, with the bundled font when the pack
+    // has none. It is PUBLIC on purpose, per-reader or not: an unfurl fetcher holds no link, and the
+    // image carries only what the unfurl's own title already does (the page's to:, its from:, and
+    // its art). Nothing from a reader's link (a label, a greeting) is ever read here.
+    if (a && kindOf(a) === 'voice-ecard' && a.voiceEcard) {
+      const spec = a.voiceEcard
+      const credit = spec.mark && a.mark !== 'none' && config.supersuitCredit !== false
+      const art = [{ url: a.cover, wrap: true }, { url: spec.inner, wrap: false }, { url: spec.background, wrap: false }]
+        .flatMap((s) => (s.url ? [{ url: absolute(s.url)!, wrap: s.wrap }] : []))
+      return renderCardShare(look.pack, {
+        to: a.to ?? '', from: spec.from, occasion: spec.occasion, audio: !!spec.audio, lang: a.lang,
+        ground: cardGround(spec.envelope, look.pack), wordmark: credit ? frameWords(a.lang).card.madeWith : look.brand.name, art,
+      })
+    }
     if (!look.brand.share) return new NextResponse('no share card for this host', { status: 404 })
     if (!a) return new NextResponse(`no artifact with id ${id}`, { status: 404 })
     return renderShareCard(look.pack, a.title, { to: a.to, lang: a.lang })

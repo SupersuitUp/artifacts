@@ -17,6 +17,9 @@ export type FrameWords = {
   /** The floating comment button, with no comments yet and with some. */
   comment: string
   comments: (n: number) => string
+  /** A voice eCard's share image (brand/card-share.tsx): the line over the reader's name, by
+   *  occasion; who sent it; and the cue that the card is read aloud in the sender's voice. */
+  card: { cardFor: Record<'thanksgiving' | 'christmas' | 'newyear' | 'birthday' | 'other', string>; from: (n: string) => string; voice: (n: string) => string; madeWith: string }
 }
 
 export const FRAME_WORDS: Record<string, FrameWords> = {
@@ -28,6 +31,12 @@ export const FRAME_WORDS: Record<string, FrameWords> = {
     callout: { note: 'note', warning: 'warning' },
     comment: 'Comment',
     comments: (n) => `Comments · ${n}`,
+    card: {
+      cardFor: { thanksgiving: 'A Thanksgiving card for', christmas: 'A Christmas card for', newyear: 'A New Year card for', birthday: 'A birthday card for', other: 'A card for' },
+      from: (n) => `From ${n}`,
+      voice: (n) => `Read to you in ${n}${/s$/i.test(n) ? '\u2019' : '\u2019s'} voice`,
+      madeWith: 'Made with Supersuit',
+    },
   },
   es: {
     readIn: 'Leer en español',
@@ -37,6 +46,12 @@ export const FRAME_WORDS: Record<string, FrameWords> = {
     callout: { note: 'Nota', warning: 'Aviso' },
     comment: 'Comentar',
     comments: (n) => `Comentarios · ${n}`,
+    card: {
+      cardFor: { thanksgiving: 'Una tarjeta de Acción de Gracias para', christmas: 'Una tarjeta de Navidad para', newyear: 'Una tarjeta de Año Nuevo para', birthday: 'Una tarjeta de cumpleaños para', other: 'Una tarjeta para' },
+      from: (n) => `De ${n}`,
+      voice: (n) => `Leída con la voz de ${n}`,
+      madeWith: 'Hecho con Supersuit',
+    },
   },
 }
 
