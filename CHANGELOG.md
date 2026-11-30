@@ -11,6 +11,12 @@ host can tell whether it is affected (DETECTOR), what a host does about it (REME
 - REMEDY: bump. A host with its own `app/page.tsx` calls `routes.ReaderHome({ searchParams })` before `HubHome`, and serves `SHELVES` at `/api/shelves`. Optionally set `shelves` in the routes config and `shelf:` on pages. A publisher that forwards only known front matter keys must forward `shelf`.
 - TESTS: `src/routes/reader-home.test.tsx`, `test/hub-env-parse.test.ts`, `test/hub-template.test.mjs`.
 
+**The publish run no longer promises a host update that does not happen** (issue #2). With `HOSTS_DISPATCH_TOKEN` unset, the "Notify consuming hosts" step logged "hosts will update on their scheduled check instead", but host Actions, and that scheduled check, stopped on 2026-10-15. Both of its warnings now say no host updates on its own and name `npm run update-artifacts -- <version>` in each host, the step that does reach them. Nothing else in the workflow changed.
+
+- DETECTOR: a publish run's warning about a scheduled check.
+- REMEDY: none for hosts. The maintainer either sets `HOSTS_DISPATCH_TOKEN` or removes the dispatch step; the release still ends with `update-artifacts` in each host.
+- TESTS: `test/publish-workflow.test.mjs`.
+
 ## 0.80.0 (2026-11-29)
 
 **A new envelope: `envelope: chinese-red`, a traditional red-envelope (hongbao) paper.** A deep cinnabar paper with a fine handmade texture and small auspicious cloud scrolls pressed tone-on-tone into it, so subtle they read as texture at phone size and as ornament up close. It is lined, whatever the occasion, in a gold window lattice interlaced with cloud scrolls on the same red: a hongbao is never lined in pumpkins or ornaments. No characters, no text, no dragons. The card's share image (0.79.0) draws it on a deep cinnabar ground (`#2a0604` to `#8e140c`) under the gold-leaf name. Both textures are the package's own, generated with Supersuit's create-image (provenance, prompts and the reduction in `scripts/build-voice-ecard-assets.mjs`); every other paper is still BlessOut's. An envelope may now carry its own liner: `LINER_FOR_ENVELOPE` and `linerFor(spec)` (exported) pick the envelope's liner first, then the occasion's, and `brand` stays white. No occasion defaults to the new paper; the defaults are unchanged.

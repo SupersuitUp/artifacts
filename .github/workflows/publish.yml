@@ -124,7 +124,12 @@ jobs:
       # of this file so the public repo does not list its hosts.
       # HOSTS_DISPATCH_TOKEN (a repository SECRET): a fine-grained token with "Contents: read and
       # write" on those repositories only (the permission repository_dispatch requires). Absent,
-      # this step says so and passes: each host's scheduled check (hourly on the reference host) still picks the version up.
+      # this step says so and passes, because the package is already published by then.
+      # The dispatch is NOT how a release reaches the hosts (issue #2). Host Actions stopped running
+      # on 2026-10-15, and their scheduled check with them, so a host takes a version only when
+      # `npm run update-artifacts -- <version>` is run in it from the machine that cut the release
+      # (CLAUDE.md, "The release is not done until the hosts run it"). The warnings below say that,
+      # and never promise a scheduled check that does not run.
       - name: Notify consuming hosts
         if: github.event_name == 'push' || inputs.dry_run == false
         env:
@@ -136,7 +141,7 @@ jobs:
             exit 0
           fi
           if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::warning::HOSTS_DISPATCH_TOKEN is not set; hosts will update on their scheduled check instead."
+            echo "::warning::HOSTS_DISPATCH_TOKEN is not set, so no host was told about $(node -p "require('./package.json').version"). No host updates on its own: run npm run update-artifacts -- <version> in each consuming host."
             exit 0
           fi
           PKG="$(node -p "require('./package.json').version")"
@@ -144,7 +149,7 @@ jobs:
             if gh api "repos/$repo/dispatches" -f event_type=supersuit-artifacts-published -F "client_payload[version]=$PKG" >/dev/null; then
               echo "told $repo about $PKG"
             else
-              echo "::warning::could not dispatch to $repo; it will update on its scheduled check"
+              echo "::warning::could not dispatch to $repo. It does not update on its own: run npm run update-artifacts -- $PKG in it."
             fi
           done
 
