@@ -11,8 +11,10 @@ export function timeLeft(closesAt: string, now: number): string | null {
   const ms = Date.parse(closesAt) - now
   if (!(ms > 0)) return null
   const minutes = Math.ceil(ms / 60_000)
-  if (minutes >= 2880) return `${Math.floor(minutes / 1440)} days left`
-  if (minutes >= 120) return `${Math.floor(minutes / 60)} hours left`
+  // Nearest, never down (issue #5): a 3-day share opened ten minutes in has 2 days 23 hours 50
+  // minutes left, and "2 days left" told the guest they had a day less than they did.
+  if (minutes >= 2880) return `${Math.round(minutes / 1440)} days left`
+  if (minutes >= 120) return `${Math.round(minutes / 60)} hours left`
   if (minutes >= 2) return `${minutes} minutes left`
   return '1 minute left'
 }

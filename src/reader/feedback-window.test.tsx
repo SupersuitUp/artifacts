@@ -14,6 +14,14 @@ describe('timeLeft', () => {
     expect(timeLeft('2026-10-13T12:00:00Z', at)).toBeNull()
     expect(timeLeft('not a time', at)).toBeNull()
   })
+  it('rounds to the nearest day or hour, so a window opened a few minutes in still reads its full length (issue #5)', () => {
+    // A 3-day share opened ten minutes later has 2 days 23 hours 50 minutes left.
+    expect(timeLeft('2026-10-16T11:50:00Z', at)).toBe('3 days left')
+    expect(timeLeft('2026-10-15T23:59:00Z', at)).toBe('2 days left') // just under 2.5 days
+    expect(timeLeft('2026-10-16T00:00:00Z', at)).toBe('3 days left') // 2.5 days
+    expect(timeLeft('2026-10-14T11:50:00Z', at)).toBe('24 hours left') // a one-day share, ten minutes in
+    expect(timeLeft('2026-10-13T14:00:00Z', at)).toBe('2 hours left')
+  })
 })
 
 describe('FeedbackWindow', () => {
