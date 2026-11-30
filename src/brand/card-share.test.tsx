@@ -4,6 +4,8 @@
 // still draws when the art cannot be fetched or decoded. Node environment: the PNG encode refuses a
 // typed array from jsdom's realm.
 import { describe, it, expect, vi } from 'vitest'
+// The first render loads the image renderer's wasm, which can take seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 })
 import { deflateSync } from 'node:zlib'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { freedomDefault } from './pack.js'
@@ -99,6 +101,8 @@ describe('the card it draws', () => {
   })
   it('the ground is the envelope colour; brand paints it in the pack', () => {
     expect(cardGround('navy', freedomDefault).deep).toBe('#030a1f')
+    // chinese-red: a deep cinnabar ground under the gold-leaf name.
+    expect(cardGround('chinese-red', freedomDefault)).toMatchObject({ deep: '#2a0604', mid: '#8e140c', foil: '#e7cb75', leaf: true })
     expect(cardGround('brand', freedomDefault)).toMatchObject({ deep: freedomDefault.ground, foil: freedomDefault.accent, leaf: false })
     expect(alpha('#abc', 0.5)).toBe('#aabbcc80')
     expect(alpha('color-mix(in srgb, red 50%, blue)', 0.5)).toBe('color-mix(in srgb, red 50%, blue)')

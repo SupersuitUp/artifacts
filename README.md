@@ -1577,7 +1577,7 @@ Thank you for this year.
 | `to:` | Who it is for. Required. |
 | `from:` | Who sent it, one line. Required. |
 | `occasion:` | `thanksgiving`, `christmas`, `newyear`, `birthday` or `other` (the default). Picks the envelope and its liner when the file names no envelope. |
-| `envelope:` | A paper: `red`, `green`, `gold`, `purple`, `black`, `blue`, `navy`, `pink`, `slate`; or `brand`, which draws the envelope in the page's own colours with its accent as the foil. Default by occasion: gold for Thanksgiving, red for Christmas, pink for a birthday, navy otherwise. |
+| `envelope:` | A paper: `red`, `green`, `gold`, `purple`, `black`, `blue`, `navy`, `pink`, `slate`, `chinese-red` (a deep cinnabar hongbao paper with tone-on-tone cloud scrolls, always lined in a fine gold lattice whatever the occasion); or `brand`, which draws the envelope in the page's own colours with its accent as the foil. Default by occasion: gold for Thanksgiving, red for Christmas, pink for a birthday, navy otherwise. |
 | `cover:` | The wrap: a landscape image whose RIGHT half is the front cover, drawn on the 3:4 front. Without one the front is the envelope paper with To and From. |
 | `inner:` | The inside-left page's art. |
 | `background:` | The scene behind the envelope. Without one, a night-blue ground. |

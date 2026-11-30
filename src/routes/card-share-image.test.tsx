@@ -2,6 +2,8 @@
 // A voice eCard unfurls as its own share image (0.79.0), never its raw cover: the cover is a wrap
 // whose left half is blank paper, and it unfurled as half an empty page with the art cut off.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+// The first render loads the image renderer's wasm, which can take seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 })
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('NOT_FOUND') }, redirect: (to: string) => { throw new Error(`REDIRECT ${to}`) } }))
 const drawn: unknown[] = []

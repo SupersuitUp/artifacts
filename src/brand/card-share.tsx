@@ -32,6 +32,8 @@ export const ENVELOPE_GROUND: Record<Exclude<EnvelopeChoice, 'brand'>, { deep: s
   purple: { deep: '#121019', mid: '#423a58' },
   black: { deep: '#0b0b0b', mid: '#2e2e2e' },
   slate: { deep: '#0c141b', mid: '#34495c' },
+  // Cinnabar, deep enough under the scrim that the gold-leaf name stays the brightest thing.
+  'chinese-red': { deep: '#2a0604', mid: '#8e140c' },
 }
 const FOIL = '#e7cb75'
 const IVORY = 'rgba(255, 246, 222, 0.96)'

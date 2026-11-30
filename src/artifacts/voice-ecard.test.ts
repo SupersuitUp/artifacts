@@ -9,7 +9,7 @@ import {
   letterParagraphs, letterLines, letterPreview, readAlong, wordState, reachedLastWord, timingsFromJson, letterMismatch, type VoiceEcardPhase, type VoiceEcardTiming,
 } from './voice-ecard.js'
 import { ENVELOPE_PAPER, LINER_PAPER, LETTER_PAPER } from './voice-ecard-assets.js'
-import { LINER_FOR, readerGreeting } from './voice-ecard.js'
+import { LINER_FOR, LINER_FOR_ENVELOPE, linerFor, readerGreeting } from './voice-ecard.js'
 
 const WORDS: VoiceEcardTiming[] = [
   { w: 'Dear', s: 4.0, e: 4.3 }, { w: 'Robin,', s: 4.35, e: 4.9, br: 1 },
@@ -288,6 +288,21 @@ describe('the read-along', () => {
     expect(timingsFromJson({ words: WORDS })).toEqual(WORDS)
     expect(timingsFromJson([{ t: 1, e: 2 }])).toEqual([])
     expect(timingsFromJson(null)).toEqual([])
+  })
+})
+
+describe('envelope: chinese-red (0.80.0)', () => {
+  it('parses, and keeps its own lattice liner whatever the occasion', () => {
+    const r = parseArtifactSource(src(BASE + 'occasion: thanksgiving\nenvelope: chinese-red\n'))
+    if (!r.ok) throw new Error(r.error)
+    expect(r.meta.voiceEcard).toMatchObject({ envelope: 'chinese-red', occasion: 'thanksgiving' })
+    for (const o of VOICE_ECARD_OCCASIONS) expect(linerFor({ envelope: 'chinese-red', occasion: o })).toBe('lattice')
+    expect(LINER_PAPER[LINER_FOR_ENVELOPE['chinese-red']!]).toMatch(/^data:image\/webp;base64,/)
+  })
+  it('every other envelope keeps the occasion\'s liner, and brand keeps white', () => {
+    expect(linerFor({ envelope: 'red', occasion: 'christmas' })).toBe(LINER_FOR.christmas)
+    expect(linerFor({ envelope: 'brand', occasion: 'christmas' })).toBe('white')
+    expect(DEFAULT_ENVELOPE.thanksgiving).toBe('gold')
   })
 })
 

@@ -11,6 +11,20 @@
 //   cwebp -q 76 -resize 640 640 <envelope>.png      (envelopes, 1000x1000 -> 640x640)
 //   cwebp -q 76 <liner>.png                          (liners, unchanged size)
 //   cwebp -q 72 -resize 900 0 letter-background.png  (the letter's paper)
+// Except env-chinese-red.webp and liner-lattice.webp (0.80.0), which are the package's own, generated
+// 2026-11-29 with Supersuit's create-image (OpenAI gpt-image-2.5, tier best, 1024x1024, no inputs):
+//   env-chinese-red: "Flat top-down scan of a sheet of premium traditional Chinese red envelope
+//     (hongbao) paper ... deep cinnabar vermilion red ... fine handmade paper texture ... very subtle
+//     tone-on-tone embossed all-over pattern of small auspicious cloud scrolls (xiangyun) ... no
+//     border, no text, no characters, no symbols, no gold, no dragons ..."
+//     then contrast x1.35, brightness x0.74, colour x0.88 (PIL), resized to 640x640, cwebp -q 86
+//     (at -q 76 the clouds vanish).
+//   liner-lattice: "Flat top-down seamless repeating pattern for the inside liner of a luxury
+//     traditional Chinese red envelope. Deep cinnabar red ground with a fine, thin, elegant gold-foil
+//     traditional Chinese window lattice (fretwork) pattern interlaced with small auspicious cloud
+//     scroll motifs ... no border, no text, no characters, no symbols, no dragons ..."
+//     resized to 600x600, cwebp -q 76.
+// The full recipes (with machine paths) stay with the generated originals, outside the package.
 // Re-run this script after replacing a file in assets/voice-ecard/.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

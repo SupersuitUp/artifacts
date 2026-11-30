@@ -16,8 +16,9 @@ import { letterLineBreaksIn } from './letter-breaks.js'
 export const VOICE_ECARD_OCCASIONS = ['thanksgiving', 'christmas', 'newyear', 'birthday', 'other'] as const
 export type VoiceEcardOccasion = (typeof VOICE_ECARD_OCCASIONS)[number]
 
-/** BlessOut's envelope papers, by colour. */
-export const ENVELOPE_COLORS = ['red', 'green', 'gold', 'purple', 'black', 'blue', 'navy', 'pink', 'slate'] as const
+/** BlessOut's envelope papers, by colour, then the package's own: `chinese-red` (0.80.0), a deep
+ *  cinnabar hongbao paper with tone-on-tone cloud scrolls and a fine gold lattice liner. */
+export const ENVELOPE_COLORS = ['red', 'green', 'gold', 'purple', 'black', 'blue', 'navy', 'pink', 'slate', 'chinese-red'] as const
 export type EnvelopeColor = (typeof ENVELOPE_COLORS)[number]
 /** `brand`: the envelope is drawn in the page's own brand colours instead of a paper. */
 export type EnvelopeChoice = EnvelopeColor | 'brand'
@@ -65,6 +66,16 @@ export const DEFAULT_ENVELOPE: Record<VoiceEcardOccasion, EnvelopeColor> = {
 /** The liner inside the envelope's flap and back, by occasion. */
 export const LINER_FOR: Record<VoiceEcardOccasion, string> = {
   thanksgiving: 'light-leaves', christmas: 'ornaments', newyear: 'stars', birthday: 'festive', other: 'white',
+}
+
+/** An envelope that carries its own liner, whatever the occasion: a hongbao is lined in its own
+ *  ornament, never in pumpkins or ornaments. Every other paper takes the occasion's liner. */
+export const LINER_FOR_ENVELOPE: Partial<Record<EnvelopeColor, string>> = { 'chinese-red': 'lattice' }
+
+/** The liner a card draws: the envelope's own when it has one, else the occasion's. */
+export function linerFor(spec: { envelope: EnvelopeChoice; occasion: VoiceEcardOccasion }): string {
+  if (spec.envelope === 'brand') return 'white'
+  return LINER_FOR_ENVELOPE[spec.envelope] ?? LINER_FOR[spec.occasion]
 }
 
 /** The front matter keys only a card takes. */

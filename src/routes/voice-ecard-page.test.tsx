@@ -14,7 +14,7 @@ import { testConfig, memoryArtifactStore } from './test-config.js'
 import { createMemoryStateStore } from '../artifacts/state-store.js'
 import { freedomDefault } from '../brand/pack.js'
 import type { ArtifactRecord, ArtifactStore, SaveInput } from '../artifacts/store.js'
-import { ENVELOPE_PAPER } from '../artifacts/voice-ecard-assets.js'
+import { ENVELOPE_PAPER, LINER_PAPER } from '../artifacts/voice-ecard-assets.js'
 import { voiceEcardLook, GILDED, recordingName, letterText } from '../artifacts/voice-ecard-page.js'
 import { memoryRecipientsStore, summarizeViews } from '../artifacts/recipients-store.js'
 import { ridSig } from '../artifacts/recipients.js'
@@ -45,6 +45,13 @@ describe('the page a voice eCard is', () => {
     expect(html).toContain('Made with Supersuit')
     expect(html).toContain('Hover over me')
     expect(html).not.toContain('artifact-narration-root')
+  })
+  it('envelope: chinese-red draws its cinnabar paper and its gold lattice liner, not the occasion\'s', async () => {
+    const html = await page(card({ voiceEcard: { ...card().voiceEcard!, envelope: 'chinese-red' } }))
+    expect(html).toContain(ENVELOPE_PAPER['chinese-red'].slice(0, 80))
+    expect(html).toContain(LINER_PAPER.lattice.slice(0, 80))
+    expect(html).not.toContain(LINER_PAPER['light-leaves'].slice(0, 80))
+    expect(html).not.toContain(ENVELOPE_PAPER.gold.slice(0, 80))
   })
   it('on envelope: brand, the foil is the page\'s accent and the face its display face', () => {
     const look = voiceEcardLook({ from: 'Sam', occasion: 'other', envelope: 'brand', mark: true }, freedomDefault.type)

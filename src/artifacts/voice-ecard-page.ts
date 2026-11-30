@@ -4,7 +4,7 @@
 // that, so the route and the tests read one answer.
 import { blockId } from './anchor.js'
 import { narrationTextFromMarkdown } from './narration.js'
-import { LINER_FOR, timingsFromJson, type VoiceEcardSpec, type VoiceEcardTiming } from './voice-ecard.js'
+import { linerFor, timingsFromJson, type VoiceEcardSpec, type VoiceEcardTiming } from './voice-ecard.js'
 import { ENVELOPE_PAPER, LETTER_PAPER, LINER_PAPER } from './voice-ecard-assets.js'
 
 /** BlessOut's "Gilded Stationer" (docs/design-language.md): navy #09164d, gold foil #e7cb75. */
@@ -32,7 +32,7 @@ export function voiceEcardLook(spec: VoiceEcardSpec, type: { display: string; bo
     envelope: brand
       ? 'linear-gradient(140deg, color-mix(in srgb, var(--a-accent) 42%, var(--a-ground)) 0%, color-mix(in srgb, var(--a-accent) 18%, var(--a-ground)) 55%, var(--a-ground) 100%)'
       : `url("${ENVELOPE_PAPER[spec.envelope]}")`,
-    liner: `url("${LINER_PAPER[brand ? 'white' : LINER_FOR[spec.occasion]]}")`,
+    liner: `url("${LINER_PAPER[linerFor(spec)]}")`,
     paper: `url("${LETTER_PAPER}")`,
     foil: brand ? 'var(--a-accent)' : GILDED.foil,
     navy: brand ? 'color-mix(in srgb, var(--a-accent) 22%, #141623)' : GILDED.navy,
