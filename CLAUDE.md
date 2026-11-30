@@ -102,7 +102,9 @@ this package and justify or remove every hit.
 `npm test` proves the source. `npm run test:packed` proves the tarball the way users run it: it
 unpacks it into `test/fixture` (a small Next.js app), runs `next build`, checks the share route's
 trace carries the font, then `next start`s it and fetches a page, a share card and a route handler.
-Unit tests were green through both defects below; only the fixture caught them.
+Unit tests were green through both defects below; only the fixture caught them. A green run removes
+the fixture's build; `npm run test:packed -- --keep` leaves it, and `npm run serve:packed [-- <port>]`
+leaves it and serves it (port 3000 by default) to check a change in a real browser.
 
 - **Relative imports end in `.js`; `next/*` imports NEVER do.** `next/navigation.js` bypasses the
   alias Next applies per layer, and every route handler then fails at "collecting page data" on a

@@ -35,6 +35,12 @@ host can tell whether it is affected (DETECTOR), what a host does about it (REME
 - REMEDY: none for hosts.
 - TESTS: `test/release-steps.test.mjs`.
 
+**`test:packed` can keep and serve the fixture it built** (issue #10). A green run deleted `test/fixture/.next` and `node_modules`, so the fixture could be served only after a failed run, and checking a change in a real browser meant repeating pack, unpack, build and start by hand. `npm run test:packed -- --keep` now leaves the build and prints how to serve it; `npm run serve:packed` (optionally `-- <port>`, default 3000) runs the whole check, then serves the fixture until stopped. With no option nothing changes. No package code changed.
+
+- DETECTOR: none for hosts.
+- REMEDY: none for hosts.
+- TESTS: `test/packed-options.test.mjs`; `npm run test:packed -- --keep` run once green, the build left in place.
+
 ## 0.80.0 (2026-11-29)
 
 **A new envelope: `envelope: chinese-red`, a traditional red-envelope (hongbao) paper.** A deep cinnabar paper with a fine handmade texture and small auspicious cloud scrolls pressed tone-on-tone into it, so subtle they read as texture at phone size and as ornament up close. It is lined, whatever the occasion, in a gold window lattice interlaced with cloud scrolls on the same red: a hongbao is never lined in pumpkins or ornaments. No characters, no text, no dragons. The card's share image (0.79.0) draws it on a deep cinnabar ground (`#2a0604` to `#8e140c`) under the gold-leaf name. Both textures are the package's own, generated with Supersuit's create-image (provenance, prompts and the reduction in `scripts/build-voice-ecard-assets.mjs`); every other paper is still BlessOut's. An envelope may now carry its own liner: `LINER_FOR_ENVELOPE` and `linerFor(spec)` (exported) pick the envelope's liner first, then the occasion's, and `brand` stays white. No occasion defaults to the new paper; the defaults are unchanged.

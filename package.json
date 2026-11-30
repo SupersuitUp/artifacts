@@ -82,6 +82,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:packed": "node scripts/check-packed.mjs",
+    "serve:packed": "node scripts/check-packed.mjs --serve",
     "prepack": "npm run build",
     "test:template": "node scripts/check-template.mjs",
     "version": "node scripts/sync-template-version.mjs"

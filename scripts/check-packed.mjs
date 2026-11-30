@@ -12,15 +12,20 @@
 // So: pack, unpack into test/fixture/node_modules/@supersuit/artifacts (peers resolve from this
 // repo's node_modules, as they would from a host's), `next build` the fixture, check the trace
 // carries the font, then `next start` it and fetch a page, a share card and a route handler.
+// A green run removes the fixture's build; `--keep` leaves it, and `--serve [port]` (npm run
+// serve:packed) leaves it and serves it for a real browser (scripts/packed-options.mjs).
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, rmSync, readFileSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { packedOptions } from './packed-options.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const fixture = join(root, 'test/fixture')
 const dest = join(fixture, 'node_modules/@supersuit/artifacts')
 const fail = (msg) => { console.error(`check-packed: ${msg}`); process.exit(1) }
+let opts
+try { opts = packedOptions(process.argv.slice(2)) } catch (e) { console.error(e.message); process.exit(2) }
 
 rmSync(join(fixture, 'node_modules'), { recursive: true, force: true })
 rmSync(join(fixture, '.next'), { recursive: true, force: true })
@@ -227,5 +232,14 @@ try {
 } finally {
   server.kill()
 }
-rmSync(join(fixture, 'node_modules'), { recursive: true, force: true })
-rmSync(join(fixture, '.next'), { recursive: true, force: true })
+if (!opts.keep) {
+  rmSync(join(fixture, 'node_modules'), { recursive: true, force: true })
+  rmSync(join(fixture, '.next'), { recursive: true, force: true })
+} else if (!opts.serve) {
+  console.log(`check-packed: kept the build; serve it with: (cd test/fixture && node ${next} start -p 3000)`)
+} else {
+  console.log(`check-packed: serving the fixture at http://127.0.0.1:${opts.port} (Ctrl-C to stop)`)
+  const served = spawn(process.execPath, [next, 'start', '-p', String(opts.port)], { cwd: fixture, stdio: 'inherit', env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1' } })
+  process.on('SIGINT', () => served.kill('SIGINT'))
+  served.on('exit', (code) => process.exit(code ?? 0))
+}
