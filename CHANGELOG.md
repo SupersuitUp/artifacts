@@ -41,6 +41,12 @@ host can tell whether it is affected (DETECTOR), what a host does about it (REME
 - REMEDY: none for hosts.
 - TESTS: `test/packed-options.test.mjs`; `npm run test:packed -- --keep` run once green, the build left in place.
 
+**An embedded video can carry a preview image: `poster:<url>` in its title** (issue #19). 0.78.0 made a `sound:` video paint its first frame, but a film that opens on a fade from black still showed a dark box until play. A video whose markdown title is `poster:<url>`, as in `![sound: A film](film.mp4 "poster: film.poster.jpg")`, now renders with `poster=` set, on both the `sound:` clip and the silent loop. Only an http(s) url or a path is taken, through react-markdown's own url check; any other scheme, or any other title, draws no poster, and a page without one renders byte for byte as before.
+
+- DETECTOR: a page whose video shows a dark box before play.
+- REMEDY: bump, then give the video a `poster:` title. A publisher that uploads local media must upload the poster's file and rewrite its path in the title too.
+- TESTS: `src/artifacts/render.test.tsx`; `src/routes/unchanged-default.test.tsx` unchanged and green.
+
 ## 0.80.0 (2026-11-29)
 
 **A new envelope: `envelope: chinese-red`, a traditional red-envelope (hongbao) paper.** A deep cinnabar paper with a fine handmade texture and small auspicious cloud scrolls pressed tone-on-tone into it, so subtle they read as texture at phone size and as ornament up close. It is lined, whatever the occasion, in a gold window lattice interlaced with cloud scrolls on the same red: a hongbao is never lined in pumpkins or ornaments. No characters, no text, no dragons. The card's share image (0.79.0) draws it on a deep cinnabar ground (`#2a0604` to `#8e140c`) under the gold-leaf name. Both textures are the package's own, generated with Supersuit's create-image (provenance, prompts and the reduction in `scripts/build-voice-ecard-assets.mjs`); every other paper is still BlessOut's. An envelope may now carry its own liner: `LINER_FOR_ENVELOPE` and `linerFor(spec)` (exported) pick the envelope's liner first, then the occasion's, and `brand` stays white. No occasion defaults to the new paper; the defaults are unchanged.

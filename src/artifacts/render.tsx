@@ -140,12 +140,28 @@ const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;
 // already names a time keeps it.
 const firstFrame = (src: string) => (src.includes('#') ? src : `${src}#t=0.001`)
 
-function InlineVideo({ src, label }: { src: string; label: string }) {
+// A video's preview image (#19): the image's title `poster:<url>`, as in
+// `![sound: A film](./media/film.mp4 "poster: ./media/film.poster.jpg")`. A film that opens on a
+// fade from black has a black first frame, so `#t=0.001` alone still shows a dark box; the poster
+// shows its title card. Only an http(s) url or a path is taken (react-markdown's own url check, the
+// one every image on the page passes); anything else draws no poster. The publisher uploads a
+// local poster and rewrites its path, as it does the video's.
+const POSTER = /^poster:\s*(\S+)\s*$/i
+function posterOf(title: string | null | undefined): string | null {
+  const m = POSTER.exec(title ?? '')
+  if (!m || /^[a-z][a-z0-9+.-]*:/i.test(m[1]) && !/^https?:/i.test(m[1])) return null
+  const safe = defaultUrlTransform(m[1])
+  return safe ? safe : null
+}
+
+function InlineVideo({ src, label, title }: { src: string; label: string; title?: string | null }) {
   const name = escapeAttr(mediaName(src))
+  const p = posterOf(title)
+  const poster = p ? ` poster="${escapeAttr(p)}"` : ''
   // `sound:` in the alt is a moment to watch: controls and sound, started by the reader.
   const html = SOUND.test(label)
-    ? `<video src="${escapeAttr(firstFrame(src))}" aria-label="${escapeAttr(label.replace(SOUND, ''))}" data-artifact-media="${name}" controls playsinline preload="metadata" class="block w-full"></video>`
-    : `<video src="${escapeAttr(src)}" aria-label="${escapeAttr(label)}" data-artifact-video data-artifact-media="${name}" muted loop playsinline preload="metadata" disablepictureinpicture class="block w-full"></video>`
+    ? `<video src="${escapeAttr(firstFrame(src))}"${poster} aria-label="${escapeAttr(label.replace(SOUND, ''))}" data-artifact-media="${name}" controls playsinline preload="metadata" class="block w-full"></video>`
+    : `<video src="${escapeAttr(src)}"${poster} aria-label="${escapeAttr(label)}" data-artifact-video data-artifact-media="${name}" muted loop playsinline preload="metadata" disablepictureinpicture class="block w-full"></video>`
   return <span className="my-6 block overflow-hidden rounded-lg border border-[color:var(--a-line)]" dangerouslySetInnerHTML={{ __html: html }} />
 }
 
@@ -323,7 +339,7 @@ function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: Check
     <th className="border-b border-[color:var(--a-line-strong)] px-3 py-2 text-left font-semibold text-[color:var(--a-strong)]">{children}</th>
   ),
   td: ({ children }) => <td className="border-b border-[color:var(--a-line)] px-3 py-2 align-top">{children}</td>,
-  img: ({ src, alt }) => {
+  img: ({ src, alt, title }) => {
     const F = typeof src === 'string' ? figure?.(src, alt ?? '') : undefined
     if (F) {
       return (
@@ -333,7 +349,7 @@ function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: Check
       )
     }
     return typeof src === 'string' && VIDEO.test(src) ? (
-      <InlineVideo src={src} label={alt ?? ''} />
+      <InlineVideo src={src} label={alt ?? ''} title={title} />
     ) : typeof src === 'string' && AUDIO.test(src) ? (
       <InlineAudio src={src} label={alt ?? ''} />
     ) : (

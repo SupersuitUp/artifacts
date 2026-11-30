@@ -277,6 +277,21 @@ describe('broadcast media', () => {
     expect(own).toContain('river.abc12345.mp4#t=12"')
     expect(own).not.toContain('#t=0.001')
   })
+  it('a video titled poster:<url> shows that image before play, in both forms (#19)', () => {
+    const sound = html('![sound: A film](https://cdn.example.com/x/film.abc12345.mp4 "poster: https://cdn.example.com/x/film.poster.def67890.jpg")')
+    expect(sound).toContain('poster="https://cdn.example.com/x/film.poster.def67890.jpg"')
+    expect(sound).toContain('controls')
+    const loop = html('![The stack](https://cdn.example.com/x/stack.abc12345.mp4 "poster:/media/stack.poster.webp")')
+    expect(loop).toContain('poster="/media/stack.poster.webp"')
+    expect(loop).toContain('muted loop')
+    expect(html('![sound: A film](film.mp4 "poster: film.poster.jpg")')).toContain('poster="film.poster.jpg"')
+    expect(html('![sound: A film](film.mp4 "poster: data:image/png;base64,AAAA")')).not.toContain('poster=')
+    // No title, another title, or a url the page would never follow: no poster attribute at all.
+    expect(html('![sound: A film](https://cdn.example.com/x/film.abc12345.mp4)')).not.toContain('poster=')
+    expect(html('![sound: A film](https://cdn.example.com/x/film.abc12345.mp4 "A caption")')).not.toContain('poster=')
+    expect(html('![sound: A film](https://cdn.example.com/x/film.abc12345.mp4 "poster: javascript:alert(1)")')).not.toContain('poster=')
+    expect(html('![sound: A film](https://cdn.example.com/x/film.abc12345.mp4 "poster: https://x.example.com/a&quot;b.jpg")')).not.toMatch(/poster="[^"]*"[^ >]/)
+  })
   it('a plain mp4 is still the silent loop', () => {
     const out = html('![The stack](https://cdn.example.com/02-the-stack.abc12345.mp4)')
     expect(out).toContain('muted loop')
