@@ -228,7 +228,7 @@ describe('changing the account', () => {
     expect((await leave('to=%2Fabc23456')).headers.get('location')).toBe('https://artifacts.example.com/abc23456')
     expect((await leave('to=https%3A%2F%2Fevil.example.com&switch=1')).headers.get('location')).toBe('https://artifacts.example.com/')
   })
-  it('an open page tells a signed-in reader who they are and how to change it', async () => {
+  it("an open page carries a signed-in reader's account in the page menu, never in a line on the page", async () => {
     const open = { ...rec, access: undefined }
     const s = { ...store, get: vi.fn(async () => open) } as unknown as ArtifactStore
     const r = (cookie?: string) => createArtifactRoutes({
@@ -237,9 +237,11 @@ describe('changing the account', () => {
     })
     const html = (c?: string) => r(c).Page({ params: Promise.resolve({ id: 'abc23456' }) }).then(renderToStaticMarkup)
     const signedIn = await html(mintGrant(SECRET, outsider))
-    expect(signedIn).toContain('Signed in as friend@example.com')
-    expect(signedIn).toContain('/api/reader/leave?to=%2Fabc23456&amp;switch=1')
-    expect(signedIn).toContain('>Sign out</a>')
-    expect(await html()).not.toContain('Signed in as')
+    // The account lives in the "⋯" menu (Use a different account, Sign out); the line under the
+    // title that repeated it is gone, so the page names the account in one place only.
+    expect(signedIn).toMatch(/data-page-menu-items="[^"]*switch-account sign-out"/)
+    expect(signedIn).not.toContain('data-reader-line')
+    expect(signedIn).not.toContain('Signed in as')
+    expect(await html()).not.toContain('switch-account')
   })
 })

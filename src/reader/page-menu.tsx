@@ -4,6 +4,10 @@
 // reader is to this page ("Signed in as Robin · admin of this hub"), and whose items depend on
 // that role. Items a role cannot use are absent, never greyed out.
 //
+// This menu is the one place a signed-in reader's account lives: the role line, the email under it,
+// then Use a different account and Sign out. Nothing about the account is drawn on the page itself,
+// and nothing of it sits at the bottom of the screen over the audio player.
+//
 // Release 1 (0.30.0): Share, Show / Hide comments, Sign in / Sign out, Version history and Copy
 // the markdown. Release 2 (0.31.0): Share settings and Comment settings for the owner and the
 // hub's admins, each opening a sheet (settings-sheet.tsx) that changes the page without a republish. The server decides every item (routes/artifacts.tsx) and passes only what this
@@ -41,6 +45,10 @@ export type PageMenuProps = {
   signIn: string | null
   /** This host's sign-out link, when signed in. */
   signOut: string | null
+  /** The signed-in reader's email, shown under the role line when `name` is not already it. */
+  email?: string | null
+  /** This host's switch-account link (sign out, then straight back to sign-in), when signed in. */
+  switchAccount?: string | null
   /** The owner's or an admin's link to this page as a reader sees it (`?as=reader`). Null for anyone else. */
   viewAsReader?: string | null
   /** Every version, when this reader may see past versions and there is more than one. */
@@ -63,7 +71,7 @@ export function roleLine(role: PageRole, name: string | null, shutOut = false): 
 }
 
 /** The items this reader gets, in order. Exported so the server markup and tests can name them. */
-export function menuItems(p: Pick<PageMenuProps, 'share' | 'comments' | 'signIn' | 'signOut' | 'history' | 'markdown' | 'settings' | 'viewAsReader' | 'ownerView'>): string[] {
+export function menuItems(p: Pick<PageMenuProps, 'share' | 'comments' | 'signIn' | 'signOut' | 'switchAccount' | 'history' | 'markdown' | 'settings' | 'viewAsReader' | 'ownerView'>): string[] {
   return [
     p.share ? 'share' : null,
     p.comments ? 'comments' : null,
@@ -73,6 +81,7 @@ export function menuItems(p: Pick<PageMenuProps, 'share' | 'comments' | 'signIn'
     p.history ? 'history' : null,
     p.markdown !== null ? 'markdown' : null,
     p.viewAsReader ? 'view-as-reader' : null,
+    p.signOut && p.switchAccount ? 'switch-account' : null,
     p.signOut ? 'sign-out' : p.signIn ? 'sign-in' : null,
   ].filter((x): x is string => !!x)
 }
@@ -109,7 +118,7 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 export function PageMenu(props: PageMenuProps) {
-  const { role, name, shutOut, share, comments, signIn, signOut, history, markdown, settings, viewAsReader, ownerView } = props
+  const { role, name, email, switchAccount, shutOut, share, comments, signIn, signOut, history, markdown, settings, viewAsReader, ownerView } = props
   const items = menuItems(props)
   const [mounted, setMounted] = useState(false)
   const [open, setOpen] = useState(false)
@@ -259,6 +268,11 @@ export function PageMenu(props: PageMenuProps) {
           <p data-page-menu-role style={{ margin: 0, padding: phone ? '10px 12px 8px' : '8px 10px 6px', fontSize: 12, lineHeight: 1.35, opacity: 0.7, overflowWrap: 'anywhere' }}>
             {line}
           </p>
+          {email && name && email !== name ? (
+            <p data-page-menu-email style={{ margin: 0, padding: phone ? '0 12px 8px' : '0 10px 6px', marginTop: -4, fontSize: 12, lineHeight: 1.35, opacity: 0.7, overflowWrap: 'anywhere' }}>
+              {email}
+            </p>
+          ) : null}
           {items.length ? <div aria-hidden style={{ height: 1, margin: '0 6px 4px', background: 'var(--a-line, rgba(127,127,127,0.3))' }} /> : null}
           {share ? (
             <button type="button" role="menuitem" data-page-menu-item="share" onClick={() => void onShare()} style={itemStyle}>
@@ -299,6 +313,9 @@ export function PageMenu(props: PageMenuProps) {
           ) : null}
           {viewAsReader ? (
             <a role="menuitem" data-page-menu-item="view-as-reader" href={viewAsReader} style={itemStyle}>View as a reader</a>
+          ) : null}
+          {signOut && switchAccount ? (
+            <a role="menuitem" data-page-menu-item="switch-account" href={switchAccount} style={itemStyle}>Use a different account</a>
           ) : null}
           {signOut ? (
             <a role="menuitem" data-page-menu-item="sign-out" href={signOut} style={itemStyle}>Sign out</a>

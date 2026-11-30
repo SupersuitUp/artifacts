@@ -111,12 +111,12 @@ describe('the items each role gets on a public page', () => {
   it('a host with no sign-in authority offers no Sign in', async () => {
     expect(items(await page(null, { signInOrigin: undefined }))).toEqual(['share'])
   })
-  it('reader: Share and Sign out, no history, no markdown', async () => {
-    expect(items(await page(dana))).toEqual(['share', 'sign-out'])
+  it('reader: Share, Use a different account and Sign out, no history, no markdown', async () => {
+    expect(items(await page(dana))).toEqual(['share', 'switch-account', 'sign-out'])
   })
   it('owner and admin: Share, Version history, Copy the markdown, Sign out', async () => {
-    expect(items(await page(owner))).toEqual(['share', 'owner-view', 'history', 'markdown', 'view-as-reader', 'sign-out'])
-    expect(items(await page(admin))).toEqual(['share', 'owner-view', 'history', 'markdown', 'view-as-reader', 'sign-out'])
+    expect(items(await page(owner))).toEqual(['share', 'owner-view', 'history', 'markdown', 'view-as-reader', 'switch-account', 'sign-out'])
+    expect(items(await page(admin))).toEqual(['share', 'owner-view', 'history', 'markdown', 'view-as-reader', 'switch-account', 'sign-out'])
   })
   it('Show / Hide comments only where shared comments are on', async () => {
     rec = { ...base, comments: 'anyone', state: { writers: 'anyone', visibility: 'private', slots: { comments: { shape: 'many', visibility: 'private', writers: 'anyone' } } } }
@@ -125,7 +125,7 @@ describe('the items each role gets on a public page', () => {
     expect(items(await page(null))).toEqual(['share', 'sign-in'])
   })
   it("history: 'everyone' gives every reader Version history, never the markdown", async () => {
-    expect(items(await page(dana, { history: 'everyone' }))).toEqual(['share', 'history', 'sign-out'])
+    expect(items(await page(dana, { history: 'everyone' }))).toEqual(['share', 'history', 'switch-account', 'sign-out'])
   })
   it('the old History control under the summary is gone; the version line stays for an admin', async () => {
     const html = await page(admin)
@@ -142,7 +142,7 @@ describe('the items each role gets on a public page', () => {
   it('a page that says history: everyone shows its readers the number and the history, whatever the host default', async () => {
     rec = { ...base, history: 'everyone' }
     expect(await page(dana)).toContain('Version 2 · Updated')
-    expect(items(await page(dana))).toEqual(['share', 'history', 'sign-out'])
+    expect(items(await page(dana))).toEqual(['share', 'history', 'switch-account', 'sign-out'])
     expect(items(await page(null))).toEqual(['share', 'history', 'sign-in'])
   })
   it('the page setting also decides who opens a past version', async () => {
@@ -156,7 +156,7 @@ describe('the items each role gets on a public page', () => {
     rec = { ...base, history: 'admins' }
     const html = await page(dana, { history: 'everyone' })
     expect(html).not.toMatch(/Version \d/)
-    expect(items(html)).toEqual(['share', 'sign-out'])
+    expect(items(html)).toEqual(['share', 'switch-account', 'sign-out'])
     expect(await page(admin, { history: 'everyone' })).toContain('Version 2 · Updated')
   })
   it("history: 'everyone' shows every reader the version number", async () => {
@@ -180,12 +180,12 @@ describe('Share by access level', () => {
   it('a password page: absent for everyone but the owner and admins, whose link carries the key', async () => {
     rec = { ...base, password: 'hunter2' }
     expect(items(await page(null, {}, 'hunter2'))).toEqual(['sign-in'])
-    expect(items(await page(dana, {}, 'hunter2'))).toEqual(['sign-out'])
+    expect(items(await page(dana, {}, 'hunter2'))).toEqual(['switch-account', 'sign-out'])
     expect(await carries(dana, 'key=hunter2', {}, 'hunter2')).toBe(false)
     expect(items(await page(admin, {}, 'hunter2'))).toContain('share')
     expect(await carries(admin, `https://artifacts.example.com/${ID}?key=hunter2`, {}, 'hunter2')).toBe(true)
     // At the locked door too, so an admin can send the key without opening the page first.
-    expect(items(await page(admin))).toEqual(['share', 'owner-view', 'sign-out'])
+    expect(items(await page(admin))).toEqual(['share', 'owner-view', 'switch-account', 'sign-out'])
     expect(items(await page(null))).toEqual(['sign-in'])
   })
 })
@@ -207,10 +207,10 @@ describe('admin-only data never reaches anyone else', () => {
     expect(await page(dana)).not.toContain('First draft')
     expect(await page(admin)).toContain('First draft')
   })
-  it('a shut-out reader at the door gets only who they are and Sign out', async () => {
+  it('a shut-out reader at the door gets only who they are, Use a different account and Sign out', async () => {
     rec = { ...base, access: 'invite' }
     const html = await page(stranger)
-    expect(items(html)).toEqual(['share', 'sign-out'])
+    expect(items(html)).toEqual(['share', 'switch-account', 'sign-out'])
     expect(await carries(stranger, SOURCE_MARK)).toBe(false)
     expect(html).not.toContain('river runs north')
   })

@@ -158,9 +158,9 @@ cannot use is absent, never greyed out.**
 | Role | Role line | Items |
 |---|---|---|
 | Visitor (signed out) | Not signed in | Share, Show / Hide comments, Sign in |
-| Reader (signed in) | Signed in as Dana | Share, Show / Hide comments, Sign out |
-| Shut out (at a gated page's door) | Signed in as Dana · not on this page's list | Share, Sign out |
-| Owner (`ownerEmail`) | Signed in as Robin · owner of this page | Share, Show / Hide comments, Share settings, Comment settings, Version history, Copy the markdown, Sign out |
+| Reader (signed in) | Signed in as Dana | Share, Show / Hide comments, Use a different account, Sign out |
+| Shut out (at a gated page's door) | Signed in as Dana · not on this page's list | Share, Use a different account, Sign out |
+| Owner (`ownerEmail`) | Signed in as Robin · owner of this page | Share, Show / Hide comments, Share settings, Comment settings, Version history, Copy the markdown, Use a different account, Sign out |
 | Admin (`admins`) | Signed in as Casey · admin of this hub | the owner's items |
 
 - **Share** opens the phone's own share sheet where there is one, and otherwise copies the link and
@@ -171,6 +171,11 @@ cannot use is absent, never greyed out.**
   the comment panel's own toggle: moving either moves both.
 - **Sign in** needs `signInOrigin` and returns to the exact address, hash included. **Sign out** is
   this host's `/api/reader/leave` (the `LEAVE` handler).
+- **The menu is the one place a signed-in reader's account lives.** Under the role line it shows the
+  reader's email (when the role line names them by first name), then **Use a different account**
+  (the same leave with `switch=1`, straight back to sign-in) and **Sign out**. The page itself draws
+  no account line, and a host should draw no signed-in badge of its own: a fixed bar at the bottom
+  of the screen covers the audio player.
 - **Version history** is for whoever `history` lets see past versions (the owner and admins by
   default) and opens the panel described below.
 - **Copy the markdown** copies the page as published (an `id`, `title`, `summary`, `subtitle` and

@@ -460,6 +460,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         comments={!!comments}
         signIn={!reader && signInOrigin ? signInUrl(signInOrigin, pageUrl(a.id)) : null}
         signOut={reader ? signOutUrl(a.id) : null}
+        email={reader?.email ?? null}
+        switchAccount={reader ? switchUrl(a.id) : null}
         history={history && history.length > 1 && seesHistory(a, reader) && viewing ? { items: history, base: pagePath(a.id), viewing } : null}
         markdown={admin && source ? source : null}
         settings={admin ? settings ?? null : null}
@@ -1069,16 +1071,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             const meta = (
               <>
                 <VersionLine n={n} at={a.updatedAt} numbered={seesHistory(a, reader)} />
-                {/* An open page has no banner, so this is the only place a signed-in reader learns
-                    which account they are in and how to get out of it. A gated page's banner says it. */}
-                {top && reader ? (
-                  <p data-nospeak data-reader-line className="mt-2 text-xs opacity-60">
-                    {`Signed in as ${reader.email} · `}
-                    <a href={switchUrl(a.id)} className="underline">Use a different account</a>
-                    {' · '}
-                    <a href={signOutUrl(a.id)} className="underline">Sign out</a>
-                  </p>
-                ) : null}
+                {/* A signed-in reader's account (which email, Use a different account, Sign out)
+                    lives in the page menu only, never as a line here: one place for the account. */}
               </>
             )
             const header = pack.Cover ? (

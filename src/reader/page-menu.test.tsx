@@ -87,6 +87,21 @@ describe('PageMenu', () => {
     expect(shown()).toEqual(['share', 'comments', 'history', 'markdown', 'sign-out'])
     expect(item('sign-out')!.getAttribute('href')).toBe('/api/reader/leave?to=%2Fabc23456')
   })
+  it('a signed-in reader finds their account here: the email, Use a different account, Sign out', async () => {
+    await mount({ ...visitor, role: 'reader', name: 'Dana', email: 'dana@example.com', signIn: null, signOut: '/api/reader/leave?to=%2Fabc23456',
+      switchAccount: '/api/reader/leave?to=%2Fabc23456&switch=1' })
+    await openMenu()
+    expect(menu()!.querySelector('[data-page-menu-role]')!.textContent).toBe('Signed in as Dana')
+    expect(menu()!.querySelector('[data-page-menu-email]')!.textContent).toBe('dana@example.com')
+    expect(shown()).toEqual(['share', 'switch-account', 'sign-out'])
+    expect(item('switch-account')!.textContent).toBe('Use a different account')
+    expect(item('switch-account')!.getAttribute('href')).toBe('/api/reader/leave?to=%2Fabc23456&switch=1')
+  })
+  it('names the email once: no second line when the name already is the email', async () => {
+    await mount({ ...visitor, role: 'reader', name: 'dana@example.com', email: 'dana@example.com', signIn: null, signOut: '/x' })
+    await openMenu()
+    expect(menu()!.querySelector('[data-page-menu-email]')).toBeNull()
+  })
   it('Share on a desk copies the link and says so', async () => {
     const writeText = vi.fn(async () => {})
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })

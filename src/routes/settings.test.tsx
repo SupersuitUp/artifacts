@@ -219,22 +219,25 @@ describe('each setting round-trips', () => {
 
 describe('the menu and the settings it is handed', () => {
   it('Share settings and Comment settings for the owner and admins only', async () => {
-    expect(items((await served(owner)).html)).toEqual(['share', 'owner-view', 'share-settings', 'comment-settings', 'markdown', 'view-as-reader', 'sign-out'])
-    expect(items((await served(admin)).html)).toEqual(['share', 'owner-view', 'share-settings', 'comment-settings', 'markdown', 'view-as-reader', 'sign-out'])
-    expect(items((await served(dana)).html)).toEqual(['share', 'sign-out'])
+    expect(items((await served(owner)).html)).toEqual(['share', 'owner-view', 'share-settings', 'comment-settings', 'markdown', 'view-as-reader', 'switch-account', 'sign-out'])
+    expect(items((await served(admin)).html)).toEqual(['share', 'owner-view', 'share-settings', 'comment-settings', 'markdown', 'view-as-reader', 'switch-account', 'sign-out'])
+    expect(items((await served(dana)).html)).toEqual(['share', 'switch-account', 'sign-out'])
     expect(items((await served(null)).html)).toEqual(['share', 'sign-in'])
   })
   it('no Comment settings on a host that keeps no comments; no settings at all on a store that cannot change them', async () => {
-    expect(items((await served(admin, { state: undefined })).html)).toEqual(['share', 'owner-view', 'share-settings', 'markdown', 'view-as-reader', 'sign-out'])
+    expect(items((await served(admin, { state: undefined })).html)).toEqual(['share', 'owner-view', 'share-settings', 'markdown', 'view-as-reader', 'switch-account', 'sign-out'])
     delete store.setSettings
-    expect(items((await served(admin)).html)).toEqual(['share', 'owner-view', 'markdown', 'view-as-reader', 'sign-out'])
+    expect(items((await served(admin)).html)).toEqual(['share', 'owner-view', 'markdown', 'view-as-reader', 'switch-account', 'sign-out'])
   })
   it('the list and the key are handed to no page but the owner\'s and admins\'', async () => {
     rec = { ...base, password: 'hunter2' }
     for (const who of [null, dana]) {
       const { props, html } = await served(who, {}, 'hunter2')
       expect(props.settings ?? null).toBeNull()
-      expect(JSON.stringify(props)).not.toContain('dana@example.com')
+      // The reader's own email is theirs to see (the menu's account line); nothing else carries it.
+      const { email, ...rest } = props
+      expect(email ?? null).toBe(who ? 'dana@example.com' : null)
+      expect(JSON.stringify(rest)).not.toContain('dana@example.com')
       expect(html).not.toContain('hunter2')
     }
     const { props } = await served(admin, {}, 'hunter2')
