@@ -8,6 +8,8 @@
 //   ```transcript   right under an audio line: a voice note whose words light up as spoken (voice-note.ts)
 // A checklist's item text and descriptions are markdown drawn by the same safe renderer: raw
 // HTML escaped, links only where a reader can follow them, no images.
+// A change to the markup this draws for every page changes the golden page in
+// src/routes/unchanged-default.test.tsx: rewrite it on purpose with WRITE_GOLDEN=1 (issue #11).
 import { FRAME_WORDS, frameWords } from './frame-words.js'
 import { Children, isValidElement, type ComponentType, type ReactElement, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'

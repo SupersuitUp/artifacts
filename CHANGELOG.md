@@ -29,6 +29,12 @@ host can tell whether it is affected (DETECTOR), what a host does about it (REME
 - REMEDY: bump.
 - TESTS: `src/reader/feedback-window.test.tsx`.
 
+**The release steps run the full suite before the tag** (issue #11). The steps in CLAUDE.md went from `npm version` to `git tag` with no local `npm test`, so 0.60.0's first full run was its publish run, which failed on the golden page test; a tag cannot move, and the version was burned. `npm test` is now a step before the tag, and both CLAUDE.md and the renderer's header name `src/routes/unchanged-default.test.tsx` and `WRITE_GOLDEN=1` for a page markup change. No package code changed.
+
+- DETECTOR: none for hosts.
+- REMEDY: none for hosts.
+- TESTS: `test/release-steps.test.mjs`.
+
 ## 0.80.0 (2026-11-29)
 
 **A new envelope: `envelope: chinese-red`, a traditional red-envelope (hongbao) paper.** A deep cinnabar paper with a fine handmade texture and small auspicious cloud scrolls pressed tone-on-tone into it, so subtle they read as texture at phone size and as ornament up close. It is lined, whatever the occasion, in a gold window lattice interlaced with cloud scrolls on the same red: a hongbao is never lined in pumpkins or ornaments. No characters, no text, no dragons. The card's share image (0.79.0) draws it on a deep cinnabar ground (`#2a0604` to `#8e140c`) under the gold-leaf name. Both textures are the package's own, generated with Supersuit's create-image (provenance, prompts and the reduction in `scripts/build-voice-ecard-assets.mjs`); every other paper is still BlessOut's. An envelope may now carry its own liner: `LINER_FOR_ENVELOPE` and `linerFor(spec)` (exported) pick the envelope's liner first, then the occasion's, and `brand` stays white. No occasion defaults to the new paper; the defaults are unchanged.

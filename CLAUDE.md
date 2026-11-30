@@ -15,6 +15,7 @@ that earned them, live in SupersuitUp/docusaurus-preset-wiki's CLAUDE.md and pub
 ```bash
 npm version patch --no-git-tag-version   # or minor/major
 # write the CHANGELOG entry: what changed, the DETECTOR, the REMEDY, the tests
+npm test                                 # the full suite, once, BEFORE the tag (issue #11)
 git add package.json package-lock.json template/hub/package.json CHANGELOG.md
 git commit -m "<version>: <one line>"
 git push origin main
@@ -22,6 +23,12 @@ git tag v<version> && git push origin v<version>
 # once the publish run is green, in each consuming host (see below):
 npm run update-artifacts -- <version>
 ```
+
+**Run the full suite before the tag.** A tag cannot move, so a suite that goes red only in the
+publish run burns the version: 0.60.0 was tagged after a run of just the tests naming the changed
+code, failed on the golden page, and 0.60.1 followed. Anything that changes a page's markup (an
+attribute on every image, a wrapper, a marker) changes `src/routes/unchanged-default.test.tsx`'s
+golden page; rewrite it on purpose with `WRITE_GOLDEN=1` and say why in the commit and the test's header.
 
 **Stage `package-lock.json` with `package.json`, always.** The workflow runs `npm ci`, which
 refuses a lockfile that disagrees with the manifest. **Stage `template/hub/package.json` too:**
