@@ -17,6 +17,12 @@ host can tell whether it is affected (DETECTOR), what a host does about it (REME
 - REMEDY: none for hosts. The maintainer either sets `HOSTS_DISPATCH_TOKEN` or removes the dispatch step; the release still ends with `update-artifacts` in each host.
 - TESTS: `test/publish-workflow.test.mjs`.
 
+**`section_viewed` no longer sends a private page's headings** (issue #6). Replays and autocapture mask all text on every page kind, but `section_viewed` still carried each section's heading, and its `section_id` (the heading as a slug), on gated, password and per-reader pages too, where a heading can itself be private. On those pages the event now carries only `section_index` (the section's place on the page, 1 for the first) and `seconds`. A public page keeps `section_id` and `heading`, and gains `section_index`. `trackSections` takes a fifth argument, `named`.
+
+- DETECTOR: an analytics dashboard grouping `section_viewed` by `heading` for pages that are not public; those rows stop.
+- REMEDY: bump. Group non-public pages by `section_index`.
+- TESTS: `src/reader/page-analytics.test.ts`.
+
 ## 0.80.0 (2026-11-29)
 
 **A new envelope: `envelope: chinese-red`, a traditional red-envelope (hongbao) paper.** A deep cinnabar paper with a fine handmade texture and small auspicious cloud scrolls pressed tone-on-tone into it, so subtle they read as texture at phone size and as ornament up close. It is lined, whatever the occasion, in a gold window lattice interlaced with cloud scrolls on the same red: a hongbao is never lined in pumpkins or ornaments. No characters, no text, no dragons. The card's share image (0.79.0) draws it on a deep cinnabar ground (`#2a0604` to `#8e140c`) under the gold-leaf name. Both textures are the package's own, generated with Supersuit's create-image (provenance, prompts and the reduction in `scripts/build-voice-ecard-assets.mjs`); every other paper is still BlessOut's. An envelope may now carry its own liner: `LINER_FOR_ENVELOPE` and `linerFor(spec)` (exported) pick the envelope's liner first, then the occasion's, and `brand` stays white. No occasion defaults to the new paper; the defaults are unchanged.

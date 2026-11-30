@@ -27,8 +27,11 @@ export const MIN_SECTION_SECONDS = 2
 type Capture = (event: string, props?: Record<string, unknown>) => void
 
 /** Times the section being read, by the contents rail's own rule, and reports each one as the
- *  reader leaves it. Only visible time counts. Returns a stop function that flushes the last one. */
-export function trackSections(ids: string[], capture: Capture, doc: Document = document, now: () => number = Date.now): { check: () => void; stop: () => void } {
+ *  reader leaves it. Only visible time counts. Returns a stop function that flushes the last one.
+ *  `named`: the event may carry the section's heading and its id (issue #6). A heading of a page that
+ *  is not public can itself be private, and a section's id is its heading as a slug, so every other
+ *  kind sends only `section_index`, the section's place on the page (1 is the first). */
+export function trackSections(ids: string[], capture: Capture, doc: Document = document, now: () => number = Date.now, named = false): { check: () => void; stop: () => void } {
   let current: string | undefined
   let since: number | null = null
   const visible = () => doc.visibilityState === 'visible'
@@ -36,8 +39,9 @@ export function trackSections(ids: string[], capture: Capture, doc: Document = d
     if (!current || since === null) return
     const seconds = Math.round((now() - since) / 1000)
     if (seconds >= MIN_SECTION_SECONDS) {
-      const heading = doc.getElementById(current)?.textContent?.trim() ?? ''
-      capture('section_viewed', { section_id: current, heading, seconds })
+      const section_index = ids.indexOf(current) + 1
+      if (named) capture('section_viewed', { section_id: current, heading: doc.getElementById(current)?.textContent?.trim() ?? '', section_index, seconds })
+      else capture('section_viewed', { section_index, seconds })
     }
     since = null
   }
@@ -102,7 +106,7 @@ export function PageAnalytics({ plan, rootId = 'artifact-narration-root' }: { pl
 
       const root = document.getElementById(rootId)
       const ids = root ? Array.from(root.querySelectorAll<HTMLElement>('h2[id], h3[id]'), (h) => h.id) : []
-      const sections = ids.length ? trackSections(ids, capture) : null
+      const sections = ids.length ? trackSections(ids, capture, document, Date.now, kind === 'public') : null
       let frame = 0
       const onScroll = () => { if (sections && !frame) frame = requestAnimationFrame(() => { frame = 0; sections.check() }) }
       const onVisibility = () => sections?.check()

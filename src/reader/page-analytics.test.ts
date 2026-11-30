@@ -19,10 +19,29 @@ describe('trackSections', () => {
     t = 12_000
     document.getElementById('two')!.getBoundingClientRect = () => ({ top: 100 } as DOMRect)
     s.check()
-    expect(events).toEqual([['section_viewed', { section_id: 'one', heading: 'Heading one', seconds: 12 }]])
+    expect(events).toEqual([['section_viewed', { section_index: 1, seconds: 12 }]])
     t = 13_000
     s.stop() // under the minimum: passed over, not read
     expect(events).toHaveLength(1)
+  })
+  it('names the section by its heading only on a public page; any other kind sends its place alone (issue #6)', () => {
+    for (const named of [true, false]) {
+      page({ one: 0, two: 900 })
+      const events: [string, Record<string, unknown>?][] = []
+      let t = 0
+      const s = trackSections(['one', 'two'], (e, p) => events.push([e, p]), document, () => t, named)
+      s.check()
+      document.getElementById('two')!.getBoundingClientRect = () => ({ top: 100 } as DOMRect)
+      document.getElementById('one')!.getBoundingClientRect = () => ({ top: -900 } as DOMRect)
+      t = 5_000
+      s.check()
+      t = 9_000
+      s.stop()
+      expect(events).toEqual(named
+        ? [['section_viewed', { section_id: 'one', heading: 'Heading one', section_index: 1, seconds: 5 }], ['section_viewed', { section_id: 'two', heading: 'Heading two', section_index: 2, seconds: 4 }]]
+        : [['section_viewed', { section_index: 1, seconds: 5 }], ['section_viewed', { section_index: 2, seconds: 4 }]])
+      expect(JSON.stringify(named ? [] : events)).not.toMatch(/Heading|"one"|"two"/)
+    }
   })
 })
 
