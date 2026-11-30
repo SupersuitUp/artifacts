@@ -249,6 +249,20 @@ describe('private media', () => {
     await a.put('abcd2345', 'cover.webp', Buffer.from('c'), 'image/webp')
     expect(await a.deletePage!('abcd2345')).toBe(1)
   })
+  // A deleted page once left every reader's voice memo in the bucket for good, unreachable by any
+  // route (PR #1).deletePage takes the whole page prefix, so the recordings go with it:
+  // comments/ and personal/ in the private bucket, and a legacy memo still in the public one.
+  it('deletePage removes the page\'s reader recordings in both buckets, and only this page\'s', async () => {
+    const { pub, priv, a } = both()
+    await priv.bucket.file('artifacts/abcd2345/comments/Zq3xY7abcDEF12345.webm').save()
+    await priv.bucket.file('artifacts/abcd2345/personal/h1/n1.m4a').save()
+    await pub.bucket.file('artifacts/abcd2345/comments/old.webm').save()
+    await priv.bucket.file('artifacts/abcd23456/comments/sibling.webm').save()
+    expect(await a.deletePage!('abcd2345')).toBe(3)
+    expect((await priv.bucket.getFiles({ prefix: 'artifacts/abcd2345/' }))[0]).toHaveLength(0)
+    expect((await pub.bucket.getFiles({ prefix: 'artifacts/abcd2345/' }))[0]).toHaveLength(0)
+    expect((await priv.bucket.getFiles({ prefix: 'artifacts/abcd23456/' }))[0]).toHaveLength(1)
+  })
 })
 
 describe('file types (any-file artifacts)', () => {
