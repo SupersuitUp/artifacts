@@ -31,3 +31,16 @@ describe('HUB_TENANT microsoft', () => {
     expect(() => parse({ microsoft: {} })).toThrow('HUB_TENANT microsoft.clientId must be a non-empty string')
   })
 })
+
+describe('HUB_TENANT shelves', () => {
+  it('carries the shelves a reader\'s home groups pages on, in order, titles trimmed', () => {
+    expect(parse({ shelves: [{ name: 'proposals', title: ' Proposals ' }, { name: 'board-papers', title: 'Board papers' }] })?.shelves)
+      .toEqual([{ name: 'proposals', title: 'Proposals' }, { name: 'board-papers', title: 'Board papers' }])
+    expect(parse({})?.shelves).toBeUndefined()
+  })
+  it('refuses a shelf with a bad name, no title, or a name used twice', () => {
+    for (const shelves of ['proposals', [{ name: 'Proposals', title: 'P' }], [{ name: 'p' }], [{ name: 'p', title: 'P' }, { name: 'p', title: 'Q' }]]) {
+      expect(() => parse({ shelves })).toThrow(/HUB_TENANT shelves/)
+    }
+  })
+})

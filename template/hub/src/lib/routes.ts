@@ -40,6 +40,8 @@ export function hubRoutes() {
     ownerEmail: ownerEmail(),
     admins: admins(),
     history: 'admins',
+    // A signed-in reader's home: the pages shared with them, on these shelves (HUB_TENANT `shelves`).
+    shelves: tenant.shelves,
   })
   return routes
 }

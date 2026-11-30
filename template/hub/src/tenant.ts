@@ -20,6 +20,8 @@ export type Tenant = {
    *  turned on (HUB_TENANT `signIn`, default Google only). `microsoftClientId` (HUB_TENANT
    *  `microsoft.clientId`) turns on trusting a Microsoft email whose domain the tenant verified. */
   localSignIn?: { firebase: FirebaseWebConfig; providers: SignInProviderId[]; microsoftClientId?: string }
+  /** The shelves a signed-in reader's home groups their pages on (HUB_TENANT `shelves`). */
+  shelves?: { name: string; title: string }[]
   /** False until HUB_TENANT is set: the app builds, and every page says so. */
   configured: boolean
 }
@@ -52,7 +54,7 @@ export function tenantFromConfig(c: HubEnvConfig | null): Tenant {
       ...(p.mark && { Mark: markFromUrl(p.mark.src, p.mark.width, p.mark.height) }),
     }),
   }
-  return { id: 'hub', siteUrl: `https://${c.host}`, pack, owner: c.owner, localSignIn: { firebase: c.firebase, providers: c.signIn ?? ['google'], ...(c.microsoft ? { microsoftClientId: c.microsoft.clientId } : {}) }, configured: true }
+  return { id: 'hub', siteUrl: `https://${c.host}`, pack, owner: c.owner, localSignIn: { firebase: c.firebase, providers: c.signIn ?? ['google'], ...(c.microsoft ? { microsoftClientId: c.microsoft.clientId } : {}) }, ...(c.shelves ? { shelves: c.shelves } : {}), configured: true }
 }
 
 let cached: Tenant | null = null

@@ -1,6 +1,7 @@
 // The hub's home. For its owner or an admin signed in it is their dashboard (the shell's HubHome: the Artifacts tile
-// over the whole hub, every page listed). Everyone else is shared pages by link, so this says whose pages these are
-// and stops.
+// over the whole hub, every page listed). For a signed-in reader it is "Shared with you" (ReaderHome: the pages this
+// hub would open for them, on its shelves). A visitor signed out gets shared pages by link: whose pages these are,
+// and stop.
 import { BrandGround, BrandMark } from '@supersuit/artifacts/brand'
 import { hubTenant } from '@/tenant'
 import { hubRoutes } from '@/lib/routes'
@@ -11,8 +12,8 @@ type Props = { searchParams?: Promise<Record<string, string | string[] | undefin
 
 export default async function Home({ searchParams }: Props) {
   const t = hubTenant()
-  const owner = t.configured ? await hubRoutes().HubHome({ searchParams }) : null
-  if (owner) return owner
+  const home = t.configured ? (await hubRoutes().ReaderHome({ searchParams })) ?? (await hubRoutes().HubHome({ searchParams })) : null
+  if (home) return home
   return (
     <BrandGround pack={t.pack}>
       <div className="mx-auto max-w-2xl px-6 pt-32 text-center">

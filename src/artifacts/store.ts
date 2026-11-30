@@ -49,6 +49,8 @@ export type ArtifactRecord = {
   /** The brand pack the page asked for by name; see ArtifactMeta.pack. */
   pack?: string
   toc?: boolean
+  /** The shelf a signed-in reader's home lists the page on; see ArtifactMeta.shelf. */
+  shelf?: string
   commentName?: 'required'
   /** Questions to readers (front-matter `asks:`), answered in the `asks` state slot. */
   asks?: AskData[]
@@ -113,8 +115,11 @@ export function newArtifactId(): string {
   return s
 }
 
-/** One line of the owner's list of pages: no body, no settings. */
-export type ArtifactListItem = { id: string; title: string; summary: string; template: ArtifactKind; createdAt: string; updatedAt: string; views: number; source?: string; file?: { name: string; type: string; bytes: number } }
+/** One line of the owner's list of pages: no body. The few settings a reader's shelves decide by
+ *  (`access`, `links`, `shelf`, and whether the page is `locked` by a password or `unpublished`)
+ *  ride along; the password itself never does. */
+export type ArtifactListItem = { id: string; title: string; summary: string; template: ArtifactKind; createdAt: string; updatedAt: string; views: number; source?: string; file?: { name: string; type: string; bytes: number }
+  access?: Access; links?: 'per-reader' | 'tracked'; shelf?: string; locked?: true; unpublished?: true }
 
 /** The kind a stored page is: anything not saved as a broadcast is a document, so pages saved
  *  before kinds existed list where they always would have. */
@@ -125,7 +130,9 @@ export function listOfKind(pages: Iterable<Partial<ArtifactRecord> & { id: strin
   return [...pages]
     .filter((p) => kindOf(p) === kind)
     .map((p) => ({ id: p.id, title: p.title ?? '', summary: p.summary ?? '', template: kind, createdAt: p.createdAt ?? '', updatedAt: p.updatedAt ?? '', views: p.views ?? 0,
-      ...(p.file ? { source: p.file.source, file: { name: p.file.name, type: p.file.type, bytes: p.file.bytes } } : {}) }))
+      ...(p.file ? { source: p.file.source, file: { name: p.file.name, type: p.file.type, bytes: p.file.bytes } } : {}),
+      ...(p.access ? { access: p.access } : {}), ...(p.links ? { links: p.links } : {}), ...(p.shelf ? { shelf: p.shelf } : {}),
+      ...(p.password ? { locked: true as const } : {}), ...(p.unpublishedAt ? { unpublished: true as const } : {}) }))
     .sort((x, y) => y.updatedAt.localeCompare(x.updatedAt) || x.id.localeCompare(y.id))
 }
 
@@ -204,7 +211,7 @@ export function createArtifactStore(db: Firestore, collection = 'artifacts'): Ar
     },
     list: async (kind) => {
       // `select` keeps every body out of the listing; a tenant's pages number in the hundreds.
-      const snap = await col().select('title', 'summary', 'template', 'createdAt', 'updatedAt', 'views', 'file').get()
+      const snap = await col().select('title', 'summary', 'template', 'createdAt', 'updatedAt', 'views', 'file', 'access', 'links', 'shelf', 'password', 'unpublishedAt').get()
       return listOfKind(snap.docs.map((d) => ({ ...(d.data() as Partial<ArtifactRecord>), id: d.id })), kind)
     },
   }
@@ -294,6 +301,7 @@ async function saveArtifact(col: Col, input: SaveInput): Promise<SaveResult> {
     ...(input.meta.theme ? { theme: input.meta.theme } : {}),
     ...(input.meta.pack ? { pack: input.meta.pack } : {}),
     ...(input.meta.toc !== undefined ? { toc: input.meta.toc } : {}),
+    ...(input.meta.shelf ? { shelf: input.meta.shelf } : {}),
     ...(input.meta.commentName ? { commentName: input.meta.commentName } : {}),
     ...(input.meta.asks?.length ? { asks: input.meta.asks } : {}),
     ...(input.meta.forward ? { forward: input.meta.forward } : {}),
@@ -358,6 +366,7 @@ async function saveArtifact(col: Col, input: SaveInput): Promise<SaveResult> {
       ...(input.meta.theme ? {} : { theme: FieldValue.delete() }),
       ...(input.meta.pack ? {} : { pack: FieldValue.delete() }),
       ...(input.meta.toc !== undefined ? {} : { toc: FieldValue.delete() }),
+      ...(input.meta.shelf ? {} : { shelf: FieldValue.delete() }),
       ...(input.meta.commentName ? {} : { commentName: FieldValue.delete() }),
       asks: input.meta.asks ?? FieldValue.delete(),
       ...(input.meta.history ? {} : { history: FieldValue.delete() }),

@@ -73,6 +73,9 @@ export type HubEnvConfig = {
   /** The hub's Microsoft app registration. With it, a Microsoft work email whose domain the tenant
    *  verified (the ID token's `xms_edov` claim) is trusted without the emailed link. */
   microsoft?: { clientId: string }
+  /** The shelves a signed-in reader's home groups the pages shared with them on, in order (issue #15):
+   *  `name` is what a page's `shelf:` says, `title` what readers see. */
+  shelves?: { name: string; title: string }[]
 }
 
 export type HubSignIn = 'google' | 'microsoft' | 'email'
@@ -94,6 +97,20 @@ function parseMicrosoft(v: unknown): { clientId: string } | undefined {
   return { clientId }
 }
 
+const SHELF_NAME = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,31}$/
+
+function parseShelves(v: unknown): { name: string; title: string }[] | undefined {
+  if (v === undefined) return undefined
+  const bad = () => new Error('HUB_TENANT shelves must be a list like [{ "name": "proposals", "title": "Proposals" }]: each name short, lowercase and used once')
+  if (!Array.isArray(v)) throw bad()
+  const out = v.map((s) => {
+    if (!s || typeof s !== 'object' || typeof s.name !== 'string' || !SHELF_NAME.test(s.name) || typeof s.title !== 'string' || !s.title.trim()) throw bad()
+    return { name: s.name as string, title: (s.title as string).trim() }
+  })
+  if (new Set(out.map((s) => s.name)).size !== out.length) throw bad()
+  return out
+}
+
 export function parseHubEnv(raw: string | undefined): HubEnvConfig | null {
   if (!raw?.trim()) return null
   const c = JSON.parse(raw)
@@ -113,5 +130,6 @@ export function parseHubEnv(raw: string | undefined): HubEnvConfig | null {
   const pack = c.pack !== undefined ? parsePack(c.pack) : undefined
   const signIn = parseSignIn(c.signIn)
   const microsoft = parseMicrosoft(c.microsoft)
-  return { host, owner, firebase: c.firebase, ...(adopt ? { adopt } : {}), ...(pack ? { pack } : {}), ...(signIn ? { signIn } : {}), ...(microsoft ? { microsoft } : {}) }
+  const shelves = parseShelves(c.shelves)
+  return { host, owner, firebase: c.firebase, ...(adopt ? { adopt } : {}), ...(pack ? { pack } : {}), ...(signIn ? { signIn } : {}), ...(microsoft ? { microsoft } : {}), ...(shelves ? { shelves } : {}) }
 }

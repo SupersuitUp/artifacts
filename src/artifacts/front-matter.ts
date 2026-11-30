@@ -65,6 +65,10 @@ export type ArtifactMeta = {
   pack?: string
   /** The table of contents: absent draws it once the page has four sections, false never. */
   toc?: boolean
+  /** `shelf: proposals` (issue #15): the shelf a signed-in reader's home lists this page on, when the
+   *  page is shared with them by name. A short lowercase name. It only says where a shared page goes;
+   *  it never shares it. Content, like `toc:`: a republish without it moves the page off its shelf. */
+  shelf?: string
   /** Terms this page defines inline: the first occurrence of each is underlined and opens its
    *  definition. Content, like the body: a republish without it removes them. */
   definitions?: Definition[]
@@ -140,7 +144,10 @@ export const PACK_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/
 /** The longest `to:` a page may carry: a name or two, never a sentence. */
 export const MAX_TO_CHARS = 60
 
-const KNOWN = new Set(['title', 'summary', 'subtitle', 'to', 'template', 'audience', 'cover', 'id', 'voice', 'narration', 'timings', 'narrationHash', 'password', 'access', 'state', 'theme', 'pack', 'toc', 'definitions', 'change', 'comments', 'comments_visible', 'links', 'media', 'comment_name', 'history', 'forward', 'goal', 'mark', 'lang', 'translations', 'file', 'asks', ...VOICE_ECARD_KEYS])
+/** A shelf's name: lowercase letters, digits and single hyphens, at most 32 characters. */
+export const SHELF_NAME = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,31}$/
+
+const KNOWN = new Set(['title', 'summary', 'subtitle', 'to', 'template', 'audience', 'cover', 'id', 'voice', 'narration', 'timings', 'narrationHash', 'password', 'access', 'state', 'theme', 'pack', 'toc', 'shelf', 'definitions', 'change', 'comments', 'comments_visible', 'links', 'media', 'comment_name', 'history', 'forward', 'goal', 'mark', 'lang', 'translations', 'file', 'asks', ...VOICE_ECARD_KEYS])
 
 export function parseArtifactSource(
   text: string,
@@ -240,6 +247,10 @@ export function parseArtifactSource(
   if (d.mark !== undefined && d.mark !== null && meta.template !== 'voice-ecard') {
     if (d.mark !== 'none') return { ok: false, error: 'mark must be none (it hides the brand mark on this page)' }
     meta.mark = 'none'
+  }
+  if (d.shelf !== undefined && d.shelf !== null) {
+    if (typeof d.shelf !== 'string' || !SHELF_NAME.test(d.shelf)) return { ok: false, error: 'shelf must be a short lowercase name, like proposals or board-papers (letters, digits and hyphens, at most 32)' }
+    meta.shelf = d.shelf
   }
   if (d.lang !== undefined && d.lang !== null) {
     const l = parseLang(d.lang)

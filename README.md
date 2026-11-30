@@ -319,6 +319,14 @@ counts an open differently from the hub's own views route.
   the owner or an admin signed in, so the host's `app/page.tsx` draws its plain front page then:
   `const owner = await routes.HubHome({ searchParams }); if (owner) return owner`. `ownerQuietDays` (default 3) sets
   Waiting on. The hub template's home does exactly this.
+- **A signed-in reader's home** is `ReaderHome({ searchParams })`: "Shared with you", the pages this hub would open
+  for them (each decided by `decide()`, as its door decides it), grouped onto shelves, newest first, a page updated in
+  the last 14 days and not opened by them since marked NEW. Never listed: password pages, `links: per-reader` pages and
+  broadcasts, unpublished pages, and public pages. It answers `null` to a visitor signed out and to the owner and
+  admins, who can pass `?as=<email>` (`&member=1` for a Supersuit user) to see exactly what that reader sees. The
+  routes config's `shelves: [{ name, title }]` names the shelves and their order; a page's `shelf:` puts it on one.
+  `GET /api/shelves?as=<email>[&member=1]` answers the same list as JSON, to the publish key or the owner signed in.
+  The hub template's home tries `ReaderHome`, then `HubHome`, then its plain front page; `HUB_TENANT.shelves` sets the shelves.
 
 ## Front matter
 
@@ -345,6 +353,7 @@ summary: Three bets, what each costs, and what we stop doing to afford them.
 | `theme` | `light`, `dark` or `system` (follow the reader's device). Overrides the brand pack's mode for this page |
 | `pack` | A brand pack the host registered by name (`packs` in the routes config). An unknown name renders in the host's default pack; a republish without the line goes back to it |
 | `toc` | The table of contents. Absent, it appears once the page has four `##` sections; `false` never; `true` from one |
+| `shelf` | A short lowercase name (`proposals`, `board-papers`): the shelf a signed-in reader's home lists this page on when it is shared with them by name. It never shares the page. A republish without it moves the page to "Other pages" |
 | `definitions` | Terms defined inline (below). A republish without it removes them |
 | `links` | `per-reader`: the page opens only through a link made for one reader (see Per-reader links). `tracked`: the page opens for anyone at its address, and a reader who arrives through a link made for them is counted as that reader (see Tracked links). `open`: clears the setting. Sticky: a republish whose file leaves the line out changes nothing, so only `tracked` or `open` sets a per-reader page back |
 | `media` | `private`: the page's body media is kept private and served through short-lived signed URLs. Needs `links: per-reader`. Sticky like `links` |

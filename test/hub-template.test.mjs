@@ -40,7 +40,7 @@ describe('the hub host template', () => {
 
   it('serves every route the setup and the publisher call', () => {
     for (const r of ['[id]/page.tsx', '[id]/share.png/route.tsx', 'api/artifacts/route.ts', 'api/reader/enter/route.ts',
-      'api/reader/ack/route.ts', 'api/reader/ask/route.ts', 'api/health/route.ts', 'api/comments/route.ts', 'api/artifact-pass/route.ts', 'api/artifact-trust-microsoft/route.ts', 'api/activity/route.ts',
+      'api/reader/ack/route.ts', 'api/reader/ask/route.ts', 'api/health/route.ts', 'api/comments/route.ts', 'api/artifact-pass/route.ts', 'api/artifact-trust-microsoft/route.ts', 'api/activity/route.ts', 'api/shelves/route.ts',
       'artifact/sign-in/page.tsx', 'brand.json/route.ts', 'frapp/route.ts']) {
       expect(existsSync(join(hub, 'app', r)), r).toBe(true)
     }
@@ -48,6 +48,9 @@ describe('the hub host template', () => {
   it('shows its owner the dashboard on the home (HubHome) and everyone else the plain front page', () => {
     const home = readFileSync(join(hub, 'app/page.tsx'), 'utf8')
     expect(home).toMatch(/hubRoutes\(\)\.HubHome\(\{ searchParams \}\)/)
+    // A signed-in reader gets their shelves first (ReaderHome is null for owner, admins and visitors).
+    expect(home).toMatch(/hubRoutes\(\)\.ReaderHome\(\{ searchParams \}\)/)
+    expect(readFileSync(join(hub, 'src/lib/routes.ts'), 'utf8')).toMatch(/shelves: tenant\.shelves/)
     expect(home).toContain('shares by link')
   })
 })

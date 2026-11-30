@@ -8,6 +8,7 @@ import { notFound, redirect } from 'next/navigation'
 import { NextRequest, NextResponse } from 'next/server'
 import { isPublisherAuthed } from '../artifacts/auth.js'
 import { keyOrOwner, type OwnerAuth } from './owner-auth.js'
+import { ReaderShelves, shelvesFor, type ShelfConfig } from './reader-home.js'
 import { ACTIVITY_MAX, activityOf, decodeCursor } from '../artifacts/activity.js'
 import { ARTIFACT_KINDS, parseArtifactSource, type ArtifactKind } from '../artifacts/front-matter.js'
 import { narrationText } from '../artifacts/narration.js'
@@ -201,6 +202,10 @@ export type ArtifactRoutesConfig = {
    *  Default true. False is a hub-wide setting for an operator who does not tell readers what
    *  made the page; a page's own `mark:` can only turn the credit off, never back on. */
   supersuitCredit?: boolean
+  /** The shelves a signed-in reader's home groups the pages shared with them on (issue #15), in
+   *  order: `name` is what a page's `shelf:` says, `title` what readers see. A page naming a shelf
+   *  not listed here still gets one, after these; a page naming none goes on "Other pages". */
+  shelves?: ShelfConfig[]
   analytics?: AnalyticsConfig | null
 }
 
@@ -1752,6 +1757,50 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     )
   }
 
+  const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+  /** The shelves one reader sees: every page of every kind, each decided by decide() as its door decides it. */
+  async function readerShelves(reader: Reader) {
+    const pages = (await Promise.all(ARTIFACT_KINDS.map(async (k) => (await store.list!(k)).map((p) => ({ ...p, kind: k }))))).flat()
+    const readers = config.readers!
+    return shelvesFor(reader, { pages, allowList: (id) => readers.allowList(id), sessions: (id) => readers.sessions(id), shelves: config.shelves, pageUrl })
+  }
+  /** Who `?as=<email>[&member=1]` names, for the owner's preview and GET /api/shelves; null when it names nobody. */
+  const asReader = (as: string | null | undefined, member: string | null | undefined): Reader | null =>
+    typeof as === 'string' && EMAIL.test(as.trim()) ? { uid: `as:${as.trim().toLowerCase()}`, email: as.trim().toLowerCase(), name: null, member: member === '1' } : null
+
+  /** The hub's home for a signed-in reader who is not the owner or an admin (issue #15): "Shared with you", the
+   *  pages this hub would open for them, on the hub's shelves, newest first. Null for a visitor signed out (the
+   *  host keeps its door) and for the owner and admins, unless they pass `?as=<email>` (and `&member=1` for a
+   *  Supersuit user) to see exactly what that reader sees. Null on a host that signs nobody in. */
+  async function ReaderHome({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
+    if (!config.readers || !store.list || !readerSecret()) return null
+    const readCookie = config.readCookie ?? defaultReadCookie
+    const me = verifyGrant(readerSecret(), await readCookie(GRANT_COOKIE).catch(() => undefined))
+    if (!me) return null
+    let reader: Reader = me
+    if (isAdmin(me)) {
+      const sp = (await searchParams) ?? {}
+      const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)
+      const as = asReader(one(sp.as), one(sp.member))
+      if (!as) return null
+      reader = as
+    }
+    return <ReaderShelves pack={pack} owner={owner} reader={reader} shelves={await readerShelves(reader)} viewingAs={reader !== me} />
+  }
+
+  /** GET /api/shelves?as=<email>[&member=1]: the shelves that reader sees on their home, as JSON. The publish key,
+   *  or the owner or an admin signed in. */
+  async function SHELVES(request: NextRequest) {
+    const refused = keyOrOwner(request, ownerAuth)
+    if (refused) return refused
+    const no = (error: string, status: number) => NextResponse.json({ error }, { status, headers: { 'cache-control': 'no-store' } })
+    const q = request.nextUrl.searchParams
+    const reader = asReader(q.get('as'), q.get('member'))
+    if (!reader) return no('as must be the email of the reader whose shelves to show', 400)
+    if (!config.readers || !store.list) return no('this host signs no readers in, so it has no shelves', 501)
+    return NextResponse.json({ as: reader.email, member: reader.member, shelves: await readerShelves(reader) }, { headers: { 'cache-control': 'no-store' } })
+  }
+
   /** GET /api/artifacts?kind=document|broadcast: the owner's list of one kind, newest first, with
    *  no bodies. Documents and broadcasts are separate lists; `kind` defaults to document, so a
    *  documents list never carries a broadcast. A broadcast's line adds its expiry, whether it is
@@ -1840,5 +1889,5 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     return new Response(html, { status: 410, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' } })
   }
 
-  return guardRouteTable({ Page, HubHome, RecordPage, ...recordRoutes, generateMetadata, VersionPage, generateVersionMetadata, VERSIONS, POST, GET, DELETE, LIST, ACTIVITY, shutPageResponse, PUT_ASSET, UPLOAD, SHARE_IMAGE, ENTER, LEAVE, TRACK, ACK, ASK, ACCESS, SETTINGS, READS, sweepReaders, TRANSCRIBE: voiceRoutes.TRANSCRIBE, ...stateRoutes, ...personalRoutes, ...recipientsRoutes, dynamic: 'force-dynamic' as const, maxDuration: 30 })
+  return guardRouteTable({ Page, HubHome, ReaderHome, SHELVES, RecordPage, ...recordRoutes, generateMetadata, VersionPage, generateVersionMetadata, VERSIONS, POST, GET, DELETE, LIST, ACTIVITY, shutPageResponse, PUT_ASSET, UPLOAD, SHARE_IMAGE, ENTER, LEAVE, TRACK, ACK, ASK, ACCESS, SETTINGS, READS, sweepReaders, TRANSCRIBE: voiceRoutes.TRANSCRIBE, ...stateRoutes, ...personalRoutes, ...recipientsRoutes, dynamic: 'force-dynamic' as const, maxDuration: 30 })
 }
