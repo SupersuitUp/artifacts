@@ -52,6 +52,7 @@ export function tenantFromConfig(c: HubEnvConfig | null): Tenant {
       type: { display: p.display ?? base.type.display, body: p.body ?? base.type.body },
       ...(p.light && { light: { ground: p.light.ground, ink: p.light.text, accent: p.light.accent } }),
       ...(p.mark && { Mark: markFromUrl(p.mark.src, p.mark.width, p.mark.height) }),
+      ...(p.mark?.pageHeight && { markHeight: p.mark.pageHeight }),
     }),
   }
   return { id: 'hub', siteUrl: `https://${c.host}`, pack, owner: c.owner, localSignIn: { firebase: c.firebase, providers: c.signIn ?? ['google'], ...(c.microsoft ? { microsoftClientId: c.microsoft.clientId } : {}) }, ...(c.shelves ? { shelves: c.shelves } : {}), configured: true }

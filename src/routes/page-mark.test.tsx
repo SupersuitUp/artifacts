@@ -74,6 +74,32 @@ describe('the brand mark in the page header', () => {
     const v = renderToStaticMarkup(await routesFor(base, marked, past).VersionPage({ params: Promise.resolve({ id: ID, n: '1' }) }))
     expect(markLink(v)).not.toBeNull()
   })
+  // supersuit-dev#5056: a hub sets its page logo size. The pack's markHeight (CSS px) sets it on
+  // every page; absent, or 32, the markup is exactly what it was (h-8), so no hub changes.
+  it('a pack markHeight draws the mark at that height on every page; the default stays h-8', async () => {
+    const tall: BrandPack = { ...marked, markHeight: 56 }
+    const html = renderToStaticMarkup(await routesFor(base, tall).Page(params))
+    const link = markLink(html)!
+    expect(link).toMatch(/<a [^>]*style="height:56px"/)
+    // The link holds the height, so even a pack Mark that takes only a className fills it.
+    expect(link).toMatch(/<img data-test-mark[^>]*class="h-full w-auto max-w-full"/)
+    expect(link).not.toMatch(/h-8/)
+    const past: VersionRecord = { version: 1, at: base.createdAt, markdown: '# old', title: 'The Plan' }
+    const v = renderToStaticMarkup(await routesFor(base, tall, past).VersionPage({ params: Promise.resolve({ id: ID, n: '1' }) }))
+    expect(markLink(v)).toMatch(/height:56px/)
+    for (const same of [undefined, 32]) {
+      const plain = markLink(renderToStaticMarkup(await routesFor(base, { ...marked, markHeight: same }).Page(params)))!
+      expect(plain).toMatch(/class="h-8 w-auto max-w-full"/)
+      expect(plain).not.toMatch(/style=/)
+    }
+  })
+  it('a markHeight that is not a sane size is ignored, never written into the page', async () => {
+    for (const bad of [0, -4, Number.NaN, 4000, '48px' as unknown as number]) {
+      const link = markLink(renderToStaticMarkup(await routesFor(base, { ...marked, markHeight: bad }).Page(params)))!
+      expect(link).toMatch(/class="h-8 w-auto max-w-full"/)
+      expect(link).not.toMatch(/style=/)
+    }
+  })
   it('a pack Cover gets the mark inside the kicker it is handed', async () => {
     const covered: BrandPack = { ...marked, Cover: ({ title, summary, kicker }) => <header>{kicker}<h1>{title}</h1><p>{summary}</p></header> }
     const html = renderToStaticMarkup(await routesFor(base, covered).Page(params))

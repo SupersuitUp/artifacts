@@ -15,7 +15,8 @@ export type HubPack = {
   body?: string
   fontsUrl?: string
   light?: { ground: string; text: string; accent: string }
-  mark?: { src: string; width: number; height: number }
+  /** `pageHeight`: the page logo's height in px on every page (supersuit-dev#5056); absent, 32. */
+  mark?: { src: string; width: number; height: number; pageHeight?: number }
   favicon?: string
 }
 
@@ -54,6 +55,8 @@ function parsePack(p: any): HubPack {
   }
   if (p.mark !== undefined) {
     out.mark = { src: https(p.mark?.src, 'pack.mark.src') ?? (() => { throw new Error('HUB_TENANT pack.mark.src must be an https: url') })(), width: num(p.mark?.width, 'pack.mark.width'), height: num(p.mark?.height, 'pack.mark.height') }
+    // The page logo's height (supersuit-dev#5056), from the workspace's artifacts.markHeight.
+    if (p.mark?.pageHeight !== undefined) out.mark.pageHeight = num(p.mark.pageHeight, 'pack.mark.pageHeight')
   }
   return out
 }

@@ -5,6 +5,12 @@ host can tell whether it is affected (DETECTOR), what a host does about it (REME
 
 ## Unreleased
 
+**A hub can set the size of its page logo** (supersuit-dev#5056, reported by a member). The mark above every page's kicker was always 32 px (`h-8`), and nothing a hub set could change it. A brand pack's new `markHeight` (CSS px, 8 to 400) draws it at that height on every page, the password door and past versions included: the mark's link holds the height and the mark fills it (`h-full`), so a pack Mark that takes only a className is sized too, and a Mark that applies the new optional `style` prop is sized even where the host's CSS lacks the class. Absent, 32, or out of range, the markup is byte for byte what it was. The hub front page's larger mark is unchanged. The hub template: `HUB_TENANT.pack.mark.pageHeight` (validated, a positive number) becomes the pack's `markHeight`, and its `markFromUrl` mark passes `style` on.
+
+- DETECTOR: a hub whose operator asked for a larger page logo, or whose `.freedom.json` sets `artifacts.markHeight`.
+- REMEDY: bump. A host with its own pack sets `markHeight`; a hub from the template gets it from `pack.mark.pageHeight`, which the hub skill writes from `artifacts.markHeight`.
+- TESTS: `src/routes/page-mark.test.tsx`, `test/hub-env-parse.test.ts`, `src/routes/unchanged-default.test.tsx`.
+
 **A signed-in reader's account now lives in the "⋯" page menu, and nowhere else on the page.** An open page drew a line under its title, "Signed in as <email> · Use a different account · Sign out", and a host could add its own fixed signed-in badge at the bottom of the screen, where on a narrated page it sat on top of the audio player's play button and scrubber. The page menu now carries all of it: the role line, the reader's email under it (when the role line uses their first name), then **Use a different account** and **Sign out**. `PageMenu` takes two new optional props, `email` and `switchAccount`; `menuItems` lists `switch-account` just before `sign-out` when both are given. The line under the title (`data-reader-line`) is gone. A gated page's banner and doors are unchanged.
 
 - DETECTOR: a host that draws its own "Signed in as …" pill fixed to the bottom of the page, or a host test that looks for `data-reader-line` or for a menu item list ending in `sign-out` without `switch-account`.

@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from 'react'
+import type { ComponentType, CSSProperties, ReactNode } from 'react'
 import { newsreader } from './default-share.js'
 import type { ThemeMode } from './theme.js'
 
@@ -36,9 +36,14 @@ export type BrandPack = {
   narratorLabel?: (voice?: string) => string
   /** Optional full-page backdrop. Receives the page as children. */
   Wrapper?: ComponentType<{ children: ReactNode }>
-  /** Optional mark, drawn small (32 px tall) above the kicker of every page and linking to the
-   *  host's front page, unless the page says `mark: none`. Also the hub front page's mark. */
-  Mark?: ComponentType<{ className?: string }>
+  /** Optional mark, drawn small (32 px tall, or `markHeight`) above the kicker of every page and
+   *  linking to the host's front page, unless the page says `mark: none`. Also the hub front page's
+   *  mark. A Mark that applies `style` too is sized even where the host's CSS lacks the class. */
+  Mark?: ComponentType<{ className?: string; style?: CSSProperties }>
+  /** The page mark's height in CSS pixels (supersuit-dev#5056). Absent or 32, the mark is drawn
+   *  exactly as before (`h-8`). A value outside 8 to 400 is ignored. The hub front page's larger
+   *  mark is not changed by it. */
+  markHeight?: number
   /** How a page with no cover unfurls: the shell draws its title over these, so a link
    *  previews as the page rather than as the brand. Absent, the instance's static default
    *  share image is used. Both loaders run once per instance. */

@@ -12,7 +12,12 @@ export default defineConfig({
       name: 'template-hub-self-import',
       enforce: 'pre',
       resolveId(id, importer) {
-        if (id === '@supersuit/artifacts' && importer?.includes('/template/hub/')) return resolve(__dirname, 'src/index.ts')
+        if (!importer?.includes('/template/hub/')) return null
+        if (id === '@supersuit/artifacts') return resolve(__dirname, 'src/index.ts')
+        // The hub's own subpath and `@/` alias (its tsconfig paths), so a test can build its tenant
+        // (test/hub-env-parse.test.ts, supersuit-dev#5056).
+        if (id === '@supersuit/artifacts/brand') return resolve(__dirname, 'src/brand/index.ts')
+        if (id.startsWith('@/')) return this.resolve(resolve(__dirname, 'template/hub/src', id.slice(2)), importer, { skipSelf: true })
         return null
       },
     },

@@ -230,6 +230,14 @@ const withoutMedia = (md: string) => md.replace(MEDIA_MD, '')
 /** A colour from a pack, only if it is plainly a colour: it is written into a raw HTML answer. */
 const SAFE_COLOUR = /^(#[0-9a-f]{3,8}|[a-z]+|rgba?\([0-9.,\s%]+\))$/i
 
+/** The page mark's height from a pack, or null for the default 32 px (`h-8`, the markup every hub
+ *  had before supersuit-dev#5056). Only a whole-ish number from 8 to 400 is written into a page. */
+export function pageMarkHeight(v: unknown): number | null {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 8 || v > 400) return null
+  const h = Math.round(v)
+  return h === 32 ? null : h
+}
+
 /** What a host with no private store answers to private media, in words that say what to set up. */
 const NO_PRIVATE_STORE = 'this host keeps no private store, so media: private is refused and nothing was published. Give createArtifactAssets a privateBucket (its own bucket, never the public one) to keep private media'
 
@@ -479,11 +487,20 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         {/* The pack's mark, small, above the kicker (supersuit-dev#2151): a reader who opens a page
             from a text sees whose page it is. Only a pack that HAS a mark draws one, so the default
             look is unchanged; `mark: none` leaves it off one page. Never the cover or the unfurl. */}
-        {brand.Mark && mark !== 'none' ? (
-          <a data-nospeak data-page-mark href={`${siteUrl}/`} aria-label={brand.name} className="mb-4 inline-block max-w-full">
-            <brand.Mark className="h-8 w-auto max-w-full" />
-          </a>
-        ) : null}
+        {brand.Mark && mark !== 'none' ? (() => {
+          // A hub's own size (supersuit-dev#5056): the link holds the height and the mark fills it,
+          // so a pack Mark that takes only a className is sized too. The default is the old markup.
+          const h = pageMarkHeight(brand.markHeight)
+          return h === null ? (
+            <a data-nospeak data-page-mark href={`${siteUrl}/`} aria-label={brand.name} className="mb-4 inline-block max-w-full">
+              <brand.Mark className="h-8 w-auto max-w-full" />
+            </a>
+          ) : (
+            <a data-nospeak data-page-mark href={`${siteUrl}/`} aria-label={brand.name} className="mb-4 inline-block max-w-full" style={{ height: `${h}px` }}>
+              <brand.Mark className="h-full w-auto max-w-full" style={{ height: `${h}px` }} />
+            </a>
+          )
+        })() : null}
         <p data-nospeak className="mb-4 text-[11px] font-medium uppercase tracking-[0.3em]" style={{ color: brand.accent }}>
           {kickerIn(brand.kicker, lang)}
           {to ? <span data-nospeak data-to>{frameWords(lang).forReader(to)}</span> : null}
