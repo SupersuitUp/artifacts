@@ -14,6 +14,7 @@
 import { randomUUID } from 'node:crypto'
 import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore'
 import { MAX_MANY_PER_READER, type Shape } from './state.js'
+import { applyReaction } from './reactions.js'
 
 export type Writer = { key: string; uid?: string; email?: string; name: string | null; anonymous: boolean }
 export type StateEntry = { id: string; artifactId: string; slot: string; shape: Shape; readerKey: string; writer: Omit<Writer, 'key'>; value: unknown; at: string }
@@ -50,6 +51,13 @@ export interface StateStore {
    *  in this slot. Only the resolve route calls it, after its own check of who is asking. Optional
    *  so a host's own store keeps working; without it the resolve route answers 501. */
   setResolved?(input: { artifactId: string; slot: string; entryId: string; resolved: unknown | null }): Promise<StateEntry | null>
+  /** Add or take away one reader's emoji mark on one `many` entry's value, whoever wrote it (a
+   *  reaction on a comment). Keeps the entry's id, writer and time; `by` is the reactor's reader key.
+   *  Null when the entry is not on this page in this slot; `full` past a cap in reactions.ts. Only
+   *  the state POST calls it, after its own check that the reactor may comment and can see the
+   *  comment. The Firestore store runs it in a transaction, so two readers reacting at once both
+   *  land. Optional so a host's own store keeps working; without it a reaction answers 501. */
+  setReaction?(input: { artifactId: string; slot: string; entryId: string; by: string; emoji: string; on: boolean }): Promise<StateEntry | { full: true } | null>
 }
 
 export const readerKeyFor = {
@@ -166,6 +174,17 @@ export function createStateStore(db: Firestore, base: string): StateStore {
       await ref.update({ json: JSON.stringify(value) })
       return { ...e, value }
     },
+    setReaction: ({ artifactId, slot, entryId, by, emoji, on }) => db.runTransaction(async (tx) => {
+      const ref = col().doc(entryId)
+      const snap = await tx.get(ref)
+      if (!snap.exists) return null
+      const e = toEntry(snap.id, snap.data() as Stored)
+      if (e.artifactId !== artifactId || e.slot !== slot || e.shape !== 'many') return null
+      const r = applyReaction(e.value, { by, emoji, on, at: new Date().toISOString() })
+      if ('full' in r) return { full: true as const }
+      if (r.changed) tx.update(ref, { json: JSON.stringify(r.value) })
+      return { ...e, value: r.value }
+    }),
   }
   return store
 }
@@ -233,6 +252,15 @@ export function createMemoryStateStore(): StateStore {
       const e = docs.get(entryId)
       if (!e || e.artifactId !== artifactId || e.slot !== slot || e.shape !== 'many') return null
       const next = { ...e, value: withResolved(e.value, resolved) }
+      docs.set(entryId, next)
+      return structuredClone(next)
+    },
+    async setReaction({ artifactId, slot, entryId, by, emoji, on }) {
+      const e = docs.get(entryId)
+      if (!e || e.artifactId !== artifactId || e.slot !== slot || e.shape !== 'many') return null
+      const r = applyReaction(e.value, { by, emoji, on, at: new Date().toISOString() })
+      if ('full' in r) return { full: true }
+      const next = { ...e, value: structuredClone(r.value) }
       docs.set(entryId, next)
       return structuredClone(next)
     },

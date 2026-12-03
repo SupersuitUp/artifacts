@@ -85,6 +85,7 @@ Readers are people outside Supersuit, so their command line is the hub's own API
 | "<Reader> says something else", then Send | reader | the same request with `"choice":null,"words":"<words>"` | `src/widgets/ask-card.test.tsx` |
 | Change or Make it (in Your answers) | reader | none: it scrolls to the card; the next tap sends the request above | `src/widgets/ask-card.test.tsx` |
 | Note at a moment in a recording | reader | `POST /api/artifacts/<id>/state {"slot":"comments","op":"append","value":{"anchor":{"kind":"time","block","at"},"body",...}}` | `src/reader/moment.test.tsx` |
+| Tap an emoji under a comment or reply (React, a quick pick, or + for any emoji) | reader | `POST /api/artifacts/<id>/state {"slot":"comments","op":"react","entry":"<entryId>","value":{"emoji":"❤️","on":true}}` (`on:false` on your own) | `src/reader/comment-layer.test.tsx`, `src/routes/comment-reactions.test.tsx` |
 | "At 0:14" on a note | reader | none: it seeks the recording on the page | `src/reader/moment.test.tsx` |
 | Sign in with Google or with Microsoft | reader | Firebase popup, then `GET /api/artifact-pass?to=/<id>` (unchanged) | `src/artifacts/sign-in.test.ts`, `test/local-sign-in.test.ts` |
 | Send the verification email again | reader | Firebase `sendEmailVerification(user)` (once for each account on this browser) | `src/artifacts/sign-in.test.ts` |

@@ -103,3 +103,19 @@ describe('slotSince: one slot across every page, by time, for the comments feed'
     expect(await mem.slotSince!('comments', '2026-09-28T13:00:00.000Z', 200)).toEqual([])
   })
 })
+
+describe('setReaction: a reader\'s mark on someone else\'s comment', () => {
+  it('adds and takes away one mark, keeps the entry\'s id, writer and time, and only on that page and slot', async () => {
+    const c = await s.append({ artifactId: 'p', slot: 'comments', writer: sam, value: { body: 'Hi' } })
+    if ('full' in c) throw new Error('unexpected')
+    const on = await s.setReaction!({ artifactId: 'p', slot: 'comments', entryId: c.id, by: anon.key, emoji: '❤️', on: true })
+    if (!on || 'full' in on) throw new Error('unexpected')
+    expect(on).toMatchObject({ id: c.id, readerKey: sam.key, at: c.at, value: { body: 'Hi', reactions: [{ by: anon.key, emoji: '❤️' }] } })
+    expect((await s.entries('p'))[0].value).toEqual(on.value)
+    const off = await s.setReaction!({ artifactId: 'p', slot: 'comments', entryId: c.id, by: anon.key, emoji: '❤️', on: false })
+    expect(off && !('full' in off) && off.value).toEqual({ body: 'Hi' })
+    expect(await s.setReaction!({ artifactId: 'q', slot: 'comments', entryId: c.id, by: anon.key, emoji: '❤️', on: true })).toBeNull()
+    expect(await s.setReaction!({ artifactId: 'p', slot: 'notes', entryId: c.id, by: anon.key, emoji: '❤️', on: true })).toBeNull()
+    expect(await s.setReaction!({ artifactId: 'p', slot: 'comments', entryId: 'nope', by: anon.key, emoji: '❤️', on: true })).toBeNull()
+  })
+})

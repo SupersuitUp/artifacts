@@ -9,6 +9,7 @@
 // Pure and server-safe, except the value types, which the reader's browser imports too.
 import type { StateConfig, Writers } from './state.js'
 import { parseAnchor, type Anchor } from './anchor.js'
+import type { ReactionMark } from './reactions.js'
 
 export const COMMENTS_SLOT = 'comments'
 export type CommentsMode = 'off' | Writers
@@ -57,6 +58,10 @@ export type CommentValue = {
    *  done (0.33.0). Written by the resolve route, never by a reader: `validateComment` refuses the
    *  key, and an edit keeps whatever the comment already carried. */
   resolved?: CommentResolution
+  /** Readers' emoji marks on this comment or reply, keyed by reader key. Written only by the state
+   *  POST's `react` op, never by a reader's comment (`validateComment` refuses the key), kept
+   *  through an edit, and never shown to a reader as stored: see reactions.ts. */
+  reactions?: ReactionMark[]
 }
 
 /** A resolved thread: when, by whom (a first name, or what the publisher called itself, never an
