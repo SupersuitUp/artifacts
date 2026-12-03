@@ -1,7 +1,8 @@
 // The state routes: what readers put into a page, and what the publisher gets back.
 //
 //   GET  /api/artifacts/<id>/state      the reader's own answers + what the page lets them see
-//   POST /api/artifacts/<id>/state      { slot, op: set|append|remove|replace, value?, entry? }
+//   POST /api/artifacts/<id>/state      { slot, op: set|append|remove|replace|react, value?, entry? }
+//                                       (react: comments only, value { emoji, on })
 //   GET  /api/artifacts/<id>/responses  publish key; every answer with who (?format=csv)
 //   DELETE /api/artifacts/<id>/responses?reader=<key>  publish key; one reader's answers
 //   GET  /api/comments?since=<ISO>      publish key; every shared comment on any page after a time
@@ -33,6 +34,7 @@ import { ASKS_SLOT, checkAskAnswer, type AskData } from '../artifacts/asks.js'
 import { MAX_QUOTE_CHARS } from '../artifacts/anchor.js'
 import { isCommentAudioPath } from '../artifacts/audio.js'
 import { readerKeyFor, type StateEntry, type StateStore, type Writer } from '../artifacts/state-store.js'
+import { REACTION_FULL, REACTION_NO_COMMENT, checkReaction, marksOf, reactionCounts, withoutReactions } from '../artifacts/reactions.js'
 import { COMMENTS_FEED_INDEX, missingIndexOf } from '../artifacts/firestore-indexes.js'
 import { NOTES_SLOT, checkNoteValue, checklistAnswerIds, hasNotesWidget } from '../artifacts/widgets.js'
 import { CHECKLIST_SLOT, checkChecklistValue } from '../artifacts/checklist.js'
@@ -210,6 +212,12 @@ export function createStateRoutes(ctx: StateRoutesContext) {
       const v = slots[COMMENTS_SLOT]
       await withAudioUrls(a.id, Array.isArray(v.mine) ? (v.mine as { value: unknown }[]) : [])
       await withAudioUrls(a.id, v.shared ?? [])
+      // Every row is shown its reactions as counts and the reader's own marks, and its value loses
+      // the stored marks: they carry reader keys, and an anonymous one can be replayed as a cookie.
+      for (const row of [...(Array.isArray(v.mine) ? (v.mine as { value: unknown }[]) : []), ...(v.shared ?? [])]) {
+        (row as { reactions?: unknown }).reactions = reactionCounts(marksOf(row.value), readerKey)
+        row.value = withoutReactions(row.value)
+      }
     }
     return {
       reader: reader ? { firstName: firstName(reader, allow) } : null,
@@ -227,6 +235,17 @@ export function createStateRoutes(ctx: StateRoutesContext) {
     for (const e of await ctx.state!.entries(a.id))
       if (e.slot === COMMENTS_SLOT && (all || e.readerKey === writerKey)) byId.set(e.id, e.value as CommentValue)
     return byId
+  }
+
+  /** The comments a reader may react to: the ones they are shown. Every one on a readers-visible
+   *  page or to the owner; else their own, and through their own link also the publisher's reply to
+   *  a comment of theirs (the one thing of someone else's that reader is shown). */
+  async function reactableComments(a: ArtifactRecord, writerKey: string, reader: Reader | null, perReader: boolean) {
+    const all = !perReader && (slotVisibility(a.state!, COMMENTS_SLOT) === 'shared' || isOwner(reader))
+    const comments = (await ctx.state!.entries(a.id)).filter((e) => e.slot === COMMENTS_SLOT)
+    const own = new Set(comments.filter((e) => e.readerKey === writerKey).map((e) => e.id))
+    return new Set(comments.filter((e) => all || own.has(e.id)
+      || (perReader && (e.value as CommentValue).publisher === true && own.has((e.value as CommentValue).parent ?? ''))).map((e) => e.id))
   }
 
   // A GET that writes, on purpose: when a signed-in reader still carries an anonymous cookie, the
@@ -283,13 +302,23 @@ export function createStateRoutes(ctx: StateRoutesContext) {
     const def = Object.hasOwn(a.state!.slots, slot) ? a.state!.slots[slot] : undefined
     if (!def) return json({ error: `no slot named ${slot} on this page` }, 400)
     const op = b.op
-    if (op !== 'set' && op !== 'append' && op !== 'remove' && op !== 'replace') return json({ error: 'op must be set, append, remove or replace' }, 400)
+    if (op !== 'set' && op !== 'append' && op !== 'remove' && op !== 'replace' && op !== 'react') return json({ error: 'op must be set, append, remove, replace or react' }, 400)
     if (op === 'set' && def.shape !== 'one') return json({ error: `slot ${slot} takes append` }, 400)
     if ((op === 'append' || op === 'replace') && def.shape !== 'many') return json({ error: `slot ${slot} takes set` }, 400)
     const entryId = typeof b.entry === 'string' ? b.entry : undefined
     if (op === 'replace' && !entryId) return json({ error: 'replace names the entry it edits' }, 400)
     if (op === 'replace' && !ctx.state!.replace) return json({ error: 'this host cannot edit an answer' }, 501)
     const isComments = slot === COMMENTS_SLOT && commentsOn(a)
+    // A reaction is checked before anything is counted or a cookie minted, so a refused one spends nothing.
+    let reaction: { emoji: string; on: boolean } | null = null
+    if (op === 'react') {
+      if (!isComments) return json({ error: 'Only a comment takes reactions.' }, 400)
+      if (!entryId || !ENTRY_ID.test(entryId)) return json({ error: REACTION_NO_COMMENT }, 404)
+      const r = checkReaction(b.value)
+      if (!r.ok) return json({ error: r.error }, 400)
+      if (!ctx.state!.setReaction) return json({ error: 'This page cannot take reactions yet.' }, 501)
+      reaction = { emoji: r.emoji, on: r.on }
+    }
     const isAsks = slot === ASKS_SLOT && !!(a as { asks?: unknown[] }).asks?.length
     // A reader whose feedback window has closed can still read and still delete their own; a new
     // comment or an edit is refused in words, so what they typed is not lost silently.
@@ -337,7 +366,13 @@ export function createStateRoutes(ctx: StateRoutesContext) {
       if (!anonId) { anonId = newAnonId(); setCookie = anonCookie(anonId, 31536000) }
       writer = { key: readerKeyFor.anonymous(anonId), name: null, anonymous: true }
     }
-    if (op === 'remove') {
+    if (reaction) {
+      // The same people who may comment, on a comment they are shown: one mark per emoji, theirs.
+      if (!(await reactableComments(a, writer.key, reader, !!recipient)).has(entryId!)) return json({ error: REACTION_NO_COMMENT }, 404)
+      const r = await ctx.state!.setReaction!({ artifactId: id, slot, entryId: entryId!, by: writer.key, ...reaction })
+      if (!r) return json({ error: REACTION_NO_COMMENT }, 404)
+      if ('full' in r) return json({ error: REACTION_FULL }, 409)
+    } else if (op === 'remove') {
       const n = await ctx.state!.remove({ artifactId: id, slot, readerKey: writer.key, entryId })
       if (isComments && entryId && !n) return json({ error: 'no comment of yours with that id' }, 404)
     } else {
@@ -372,6 +407,9 @@ export function createStateRoutes(ctx: StateRoutesContext) {
         // Resolving is the owner's, never the writer's: an edit keeps the thread as it was.
         const prev = op === 'replace' ? resolutionOf(seen.get(entryId!)) : null
         if (prev) value = { ...c.value, resolved: prev }
+        // Reactions are other readers' marks, never the writer's to change: an edit keeps them.
+        const marks = op === 'replace' ? marksOf(seen.get(entryId!)) : []
+        if (marks.length) value = { ...(value as CommentValue), reactions: marks }
       }
       if (op === 'replace') {
         const r = await ctx.state!.replace!({ artifactId: id, slot, readerKey: writer.key, entryId: entryId!, value })

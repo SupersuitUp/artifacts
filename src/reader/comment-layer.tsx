@@ -20,6 +20,10 @@
 // on load and on every hashchange the pin is scrolled into view and its thread opened; a reply's
 // id opens its parent's thread; a comment on an earlier version is scrolled to and highlighted.
 //
+// Every shared comment and reply carries a reaction row (comment-reactions.tsx): the emoji already
+// given with their counts, and for a reader who may comment, React for the six quick picks or any
+// emoji. A personal note has none.
+//
 // A RESOLVED thread (0.33.0: the owner, an admin or the publisher marked it done) draws a muted
 // check pin with no box, so the page reads clean, and opens collapsed to one line, "Resolved: <note>",
 // with the comment and its replies a tap away. The Comments count is open threads only. The owner
@@ -42,10 +46,16 @@ import { NO_ZOOM_FONT } from './no-zoom.js'
 import { frameWords } from '../artifacts/frame-words.js'
 import { addDeviceNote, deviceNotes, removeDeviceNote, replaceDeviceNote } from './device-notes.js'
 import { boxOf, headingAt, indexText, offsetAt, placeAnchor, regionFrom } from './comment-place.js'
+import { CommentReactions } from './comment-reactions.js'
+import { isSingleEmoji, type ReactionCount } from '../artifacts/reactions.js'
 
-type Item = { id: string; kind: 'shared' | 'personal'; where: 'server' | 'device'; value: CommentValue; name: string; mine: boolean; at: string; audioUrl?: string }
+type Item = { id: string; kind: 'shared' | 'personal'; where: 'server' | 'device'; value: CommentValue; name: string; mine: boolean; at: string; audioUrl?: string; reactions?: ReactionCount[] }
 type Draft = { anchor: Anchor; x: number; y: number; quote?: string }
-type RawRow = { id?: unknown; name?: unknown; value?: unknown; at?: unknown; mine?: unknown; audioUrl?: unknown }
+type RawRow = { id?: unknown; name?: unknown; value?: unknown; at?: unknown; mine?: unknown; audioUrl?: unknown; reactions?: unknown }
+/** The counts a row carries, read tolerantly: anything that is not one emoji with a count is dropped. */
+const countsOf = (raw: unknown): ReactionCount[] => (Array.isArray(raw) ? raw : [])
+  .filter((r): r is ReactionCount => !!r && typeof r === 'object' && isSingleEmoji((r as ReactionCount).emoji) && Number.isInteger((r as ReactionCount).count) && (r as ReactionCount).count > 0)
+  .map((r) => ({ emoji: r.emoji, count: r.count, mine: r.mine === true }))
 
 const isValue = (v: unknown): v is CommentValue =>
   !!v && typeof v === 'object' && typeof (v as CommentValue).body === 'string' && !!(v as CommentValue).anchor && typeof (v as CommentValue).anchor === 'object'
@@ -97,6 +107,7 @@ function sharedFrom(body: unknown): Item[] {
     out.push({
       id: String(r.id), kind: 'shared', where: 'server', value: r.value, name: r.mine === true ? 'You' : typeof r.name === 'string' ? r.name : 'a reader', mine: r.mine === true, at: String(r.at ?? ''),
       ...(typeof r.audioUrl === 'string' ? { audioUrl: r.audioUrl } : {}),
+      reactions: countsOf(r.reactions),
     })
   }
   return out.sort((a, b) => a.at.localeCompare(b.at))
@@ -593,6 +604,13 @@ export function CommentLayer({
     return null
   }
 
+  const react = async (item: Item, emoji: string, on: boolean): Promise<string | null> => {
+    const r = await call(stateUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slot: COMMENTS_SLOT, op: 'react', entry: item.id, value: { emoji, on } }) })
+    if (r.status !== 200) return typeof r.body.error === 'string' ? r.body.error : 'That reaction did not save. Try again.'
+    setShared(sharedFrom(r.body))
+    return null
+  }
+
   const resolveThread = async (item: Item, resolved: boolean, note?: string): Promise<string | null> => {
     const r = await call(resolveUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ entry: item.id, resolved, ...(note ? { note } : {}) }) })
     if (r.status !== 200) return typeof r.body.error === 'string' ? r.body.error : 'that did not save; try again'
@@ -661,7 +679,7 @@ export function CommentLayer({
         <Floating x={open.left + 28} y={open.top}>
           <Thread key={openItem.id} item={openItem} replies={items.filter((i) => i.value.parent === openItem.id)} canReply={openItem.kind === 'shared' && share} onShareNote={share && openItem.kind === 'personal' && openItem.value.body.trim() ? shareNote : undefined} awaiting={closesAt != null} askName={requireName && !knownName} onJump={jump}
             canResolve={openItem.kind === 'shared' && isOwner} startExpanded={expanded === openItem.id}
-            accent={accent} audioDb={audioDb} onClose={() => { setThread(null); setExpanded(null) }} onRemove={remove} onEdit={edit} onReply={reply} onResolve={resolveThread} />
+            accent={accent} audioDb={audioDb} onClose={() => { setThread(null); setExpanded(null) }} onRemove={remove} onEdit={edit} onReply={reply} onResolve={resolveThread} onReact={share ? react : undefined} />
         </Floating>
       ) : null}
       {drag ? (
@@ -757,8 +775,10 @@ function Floating({ x, y, children }: { x: number; y: number; children: ReactNod
   return <div className="absolute z-50" style={{ left, top: y }}>{children}</div>
 }
 
-function Thread({ item, replies, canReply, onShareNote, awaiting = false, askName = false, onJump, canResolve = false, startExpanded = false, accent, audioDb, onClose, onRemove, onEdit, onReply, onResolve }: {
+function Thread({ item, replies, canReply, onShareNote, awaiting = false, askName = false, onJump, canResolve = false, startExpanded = false, accent, audioDb, onClose, onRemove, onEdit, onReply, onResolve, onReact }: {
   item: Item; replies: Item[]; canReply: boolean; awaiting?: boolean; askName?: boolean; onJump?: (i: Item) => void; canResolve?: boolean; startExpanded?: boolean; accent: string; audioDb: DeviceAudio
+  /** Set when this reader may react (the same people who may comment). */
+  onReact?: (i: Item, emoji: string, on: boolean) => Promise<string | null>
   onClose: () => void; onRemove: (i: Item) => Promise<void>; onEdit: (i: Item, body: string) => Promise<string | null>; onReply: (i: Item, body: string, by?: string) => Promise<string | null>
   onResolve?: (i: Item, resolved: boolean, note?: string) => Promise<string | null>
   /** Set when this private note can become a shared comment: the page takes comments now. */
@@ -801,11 +821,11 @@ function Thread({ item, replies, canReply, onShareNote, awaiting = false, askNam
       {resolved ? <p data-comment-resolved-line className="m-0 mb-2 text-[13px]" style={{ color: accent }}>✓ {resolvedLine(resolved)}{resolved.by ? <span className="opacity-70">{` · ${resolved.by}`}</span> : null}</p> : null}
       {item.value.anchor.kind === 'text' ? <p className="mb-2 line-clamp-2 border-l-2 pl-2 text-[13px] italic opacity-70" style={{ borderColor: accent }}>{item.value.anchor.quote}</p> : null}
       {moment ? <button type="button" data-comment-moment onClick={moment.onSeek} className="mb-2 block text-xs font-semibold underline">{`At ${moment.label}`}</button> : null}
-      <Entry item={item} accent={accent} audioDb={audioDb} onRemove={onRemove} onEdit={onEdit} />
+      <Entry item={item} accent={accent} audioDb={audioDb} onRemove={onRemove} onEdit={onEdit} onReact={onReact} />
       {replies.length ? <ul className="m-0 mt-2 grid list-none gap-2 border-l pl-3 p-0">{replies.map((r) => {
         // A publisher reply pinned somewhere other than its thread points at the passage that changed.
         const moved = r.value.publisher === true && r.value.anchor.kind === 'text' && (item.value.anchor.kind !== 'text' || r.value.anchor.quote !== item.value.anchor.quote)
-        return <li key={r.id} className="m-0"><Entry item={r} accent={accent} audioDb={audioDb} onRemove={onRemove} onEdit={onEdit} onJump={moved ? onJump : undefined} /></li>
+        return <li key={r.id} className="m-0"><Entry item={r} accent={accent} audioDb={audioDb} onRemove={onRemove} onEdit={onEdit} onReact={onReact} onJump={moved ? onJump : undefined} /></li>
       })}</ul> : null}
       {awaiting && item.mine && item.kind === 'shared' && !resolved && !replies.some((r) => r.value.publisher === true)
         ? <p data-comment-waiting className="m-0 mt-2 text-xs opacity-70">Waiting for a reply.</p> : null}
@@ -843,7 +863,10 @@ function useAudioSrc(item: Item, audioDb: DeviceAudio): string | null {
   return item.audioUrl ?? local
 }
 
-function Entry({ item, accent, audioDb, onRemove, onEdit, onJump }: { item: Item; onJump?: (i: Item) => void; accent: string; audioDb: DeviceAudio; onRemove: (i: Item) => Promise<void>; onEdit: (i: Item, body: string) => Promise<string | null> }) {
+function Entry({ item, accent, audioDb, onRemove, onEdit, onJump, onReact }: {
+  item: Item; onJump?: (i: Item) => void; accent: string; audioDb: DeviceAudio; onRemove: (i: Item) => Promise<void>; onEdit: (i: Item, body: string) => Promise<string | null>
+  onReact?: (i: Item, emoji: string, on: boolean) => Promise<string | null>
+}) {
   const [editing, setEditing] = useState(false)
   const src = useAudioSrc(item, audioDb)
   if (editing) return <InlineForm label="Save" initial={item.value.body} onCancel={() => setEditing(false)} onSubmit={async (b) => { const e = await onEdit(item, b); if (!e) setEditing(false); return e }} />
@@ -861,6 +884,9 @@ function Entry({ item, accent, audioDb, onRemove, onEdit, onJump }: { item: Item
         ) : null}
       </p>
       {onJump ? <button type="button" data-comment-jump onClick={() => onJump(item)} className="mt-1 text-xs underline">Show what changed</button> : null}
+      {item.kind === 'shared' && item.where === 'server'
+        ? <CommentReactions reactions={item.reactions ?? []} accent={accent} onToggle={onReact ? (emoji, on) => onReact(item, emoji, on) : undefined} />
+        : null}
     </div>
   )
 }

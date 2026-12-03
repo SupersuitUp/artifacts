@@ -904,6 +904,14 @@ comments_visible: readers # every reader who can comment sees the whole thread
   checked on the server; a reply names a top-level comment its writer can see (one level only). A
   writer edits (`op: replace`) or deletes (`op: remove`) only their own. The publisher reads them
   through `/responses` like every answer.
+- **Reactions**: every shared comment and reply takes emoji reactions, the same six quick picks
+  as Cofounders' Discussion (❤️ 😂 🥹 😮 🔥 🙏) and then any one emoji. `POST /state` with
+  `{ slot: 'comments', op: 'react', entry, value: { emoji, on } }`: the same people who may comment,
+  on a comment they are shown; one mark per person per emoji, `on: false` takes it away. Marks are
+  stored on the comment (`reactions: [{ by, emoji, at }]`, `by` a reader key) and kept through an
+  edit. Readers never get the marks: each comment row carries `reactions: [{ emoji, count, mine }]`
+  instead. A host's own `StateStore` needs `setReaction` (the Firestore store runs it in a
+  transaction); without it a reaction answers 501.
 - **The owner signed in** (`ownerEmail` in the config) sees every shared comment with its
   writer's full name, whatever `comments_visible:` says.
 - **Personal notes** are for every reader on every page. Without comment access the card opens

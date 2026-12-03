@@ -250,6 +250,64 @@ describe('CommentLayer', () => {
     expect(shared.querySelector('[data-comment-reply]')).not.toBeNull()
   })
 
+  describe('reactions on every comment and reply', () => {
+    const counts = (r: unknown) => r as never
+    it('shows each emoji with its count, and React opens the six quick picks then any emoji', async () => {
+      stubFetch({ shared: [
+        { id: 's1', name: 'Sam', value: value(text('floods'), 'Theirs'), at: '2026-09-28T00:00:00Z', ...{ reactions: counts([{ emoji: '❤️', count: 2, mine: false }, { emoji: '🦄', count: 1, mine: true }]) } },
+        { id: 's2', name: 'Jo', value: value(text('floods'), 'A reply', { parent: 's1' }), at: '2026-09-28T00:00:01Z' },
+      ] })
+      await mount({ comments: 'anyone', canShare: true })
+      await act(async () => { document.querySelector<HTMLButtonElement>('[data-comment-id="s1"]')!.click() })
+      const thread = document.querySelector('[data-comment-thread]')!
+      const rows = thread.querySelectorAll('[data-comment-reactions]')
+      expect(rows).toHaveLength(2)
+      const top = rows[0]
+      const shown = [...top.querySelectorAll<HTMLButtonElement>('[data-reaction]')]
+      expect(shown.map((b) => b.textContent)).toEqual(['❤️2', '🦄1'])
+      expect(shown.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true'])
+      for (const b of top.querySelectorAll<HTMLButtonElement>('button')) expect(b.style.minHeight).toBe('44px')
+      await act(async () => { top.querySelector<HTMLButtonElement>('[data-react-open]')!.click() })
+      const picks = [...top.querySelectorAll<HTMLButtonElement>('[data-reaction]')].map((b) => b.getAttribute('data-reaction'))
+      expect(picks).toEqual(['❤️', '😂', '🥹', '😮', '🔥', '🙏', '🦄'])
+      expect(top.querySelector('[data-reaction-any]')).not.toBeNull()
+      await act(async () => { top.querySelector<HTMLButtonElement>('[data-reaction="🔥"]')!.click() })
+      const sent = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/state'))
+      expect(sent.at(-1)!.body).toEqual({ slot: 'comments', op: 'react', entry: 's1', value: { emoji: '🔥', on: true } })
+    })
+
+    it('tapping your own reaction takes it away; a reply reacts on its own id', async () => {
+      stubFetch({ shared: [
+        { id: 's1', name: 'Sam', value: value(text('floods'), 'Theirs'), at: '2026-09-28T00:00:00Z', ...{ reactions: counts([{ emoji: '🦄', count: 1, mine: true }]) } },
+        { id: 's2', name: 'Jo', value: value(text('floods'), 'A reply', { parent: 's1' }), at: '2026-09-28T00:00:01Z' },
+      ] })
+      await mount({ comments: 'anyone', canShare: true })
+      await act(async () => { document.querySelector<HTMLButtonElement>('[data-comment-id="s1"]')!.click() })
+      const [top, reply] = document.querySelectorAll('[data-comment-reactions]')
+      await act(async () => { top.querySelector<HTMLButtonElement>('[data-reaction="🦄"]')!.click() })
+      await act(async () => { reply.querySelector<HTMLButtonElement>('[data-react-open]')!.click() })
+      await act(async () => { reply.querySelector<HTMLButtonElement>('[data-reaction="🙏"]')!.click() })
+      const sent = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/state')).map((c) => c.body)
+      expect(sent).toEqual([
+        { slot: 'comments', op: 'react', entry: 's1', value: { emoji: '🦄', on: false } },
+        { slot: 'comments', op: 'react', entry: 's2', value: { emoji: '🙏', on: true } },
+      ])
+    })
+
+    it('a reader who may not comment sees the counts but cannot react; a private note has no reactions', async () => {
+      localStorage.setItem(deviceNotesKey('abc23456'), JSON.stringify([{ id: 'd-1', value: value(text('north'), 'Mine'), at: '2026-09-28T00:00:00Z' }]))
+      stubFetch({ shared: [{ id: 's1', name: 'Sam', value: value(text('floods'), 'Theirs'), at: '2026-09-28T00:00:00Z', ...{ reactions: counts([{ emoji: '❤️', count: 3, mine: false }]) } }] })
+      await mount({ comments: 'signed-in', canShare: false })
+      await act(async () => { document.querySelector<HTMLButtonElement>('[data-comment-id="s1"]')!.click() })
+      const row = document.querySelector('[data-comment-reactions]')!
+      expect(row.textContent).toContain('❤️3')
+      expect(row.querySelector('[data-react-open]')).toBeNull()
+      expect(row.querySelector<HTMLButtonElement>('[data-reaction]')!.disabled).toBe(true)
+      await act(async () => { document.querySelector<HTMLButtonElement>('[data-comment-id="d-1"]')!.click() })
+      expect(document.querySelector('[data-comment-thread] [data-comment-reactions]')).toBeNull()
+    })
+  })
+
   it('the comment button speaks the page language: Comentar on a Spanish page, Comment by default', async () => {
     stubFetch({ shared: [] })
     await mount({ comments: 'anyone', canShare: true, lang: 'es' })
