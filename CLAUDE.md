@@ -59,7 +59,8 @@ did not take. Until that step existed a release reached the Vercel host and left
 code, unnoticed until a route it shipped answered 404 there.
 
 Hosts used to update themselves through a GitHub Action, triggered by the publish workflow's
-`repository_dispatch` (still sent, and harmless) and an hourly schedule. That stopped on
+`repository_dispatch` (removed from the publish workflow on 2026-12-10, issue #2: nothing listened for
+it any more, and its token was never set) and an hourly schedule. That stopped on
 2026-10-15 when a host's org could no longer start Actions jobs, and nothing reported it: releases
 kept succeeding here while production stayed on the old version. Running the update from the
 machine that cut the release is the step that cannot fail without you seeing it.
