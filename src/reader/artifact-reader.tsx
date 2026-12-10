@@ -12,6 +12,7 @@ import type { PlayerTranslation } from './player-bar.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { nextRate, PlayerBar } from './player-bar.js'
 import { litWordIndex, type WordTiming } from './karaoke.js'
+import { bringIntoView, followWord, isUserScrollKey, watchReaderScroll } from './follow-voice.js'
 
 export { litWordIndex, type WordTiming }
 
@@ -122,15 +123,12 @@ function fmt(t: number) {
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
-const SCROLL_KEYS = new Set(['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '])
-/** Whether a key press is the reader scrolling the page themselves. Space scrolls only outside a
- *  field that takes text. */
-export function isUserScrollKey(key: string, target: EventTarget | null): boolean {
-  if (!SCROLL_KEYS.has(key)) return false
-  const el = target as HTMLElement | null
-  if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName ?? ''))) return false
-  return true
-}
+// The rules for following the voice and for the reader taking over live in follow-voice.ts, shared
+// with the voice note and the voice eCard; isUserScrollKey is re-exported for older imports.
+export { isUserScrollKey }
+
+/** What covers the bottom of the screen while it plays: the player bar. A word behind it is out of view. */
+const BAR_INSET = { bottom: 140 }
 
 /** The Play from here bar's width, so it can be kept inside the screen. */
 const OFFER_WIDTH = 168
@@ -225,17 +223,11 @@ export function ArtifactReader({
 
   // The reader scrolling on their own, while it plays, stops the page following the voice.
   useEffect(() => {
-    const mine = () => { if (playingRef.current && followingRef.current) follow(false) }
-    const onKey = (e: KeyboardEvent) => { if (isUserScrollKey(e.key, e.target)) mine() }
+    const stop = watchReaderScroll(() => { if (playingRef.current && followingRef.current) follow(false) })
     const onEsc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOffer(null) }
-    window.addEventListener('wheel', mine, { passive: true })
-    window.addEventListener('touchmove', mine, { passive: true })
-    window.addEventListener('keydown', onKey)
     window.addEventListener('keydown', onEsc)
     return () => {
-      window.removeEventListener('wheel', mine)
-      window.removeEventListener('touchmove', mine)
-      window.removeEventListener('keydown', onKey)
+      stop()
       window.removeEventListener('keydown', onEsc)
     }
   }, [])
@@ -250,7 +242,7 @@ export function ArtifactReader({
   }
   const backToVoice = () => {
     follow(true)
-    litRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (litRef.current) bringIntoView(litRef.current)
   }
 
   useEffect(() => {
@@ -266,12 +258,7 @@ export function ArtifactReader({
         litRef.current?.classList.remove('artifact-word-lit')
         el?.classList.add('artifact-word-lit')
         litRef.current = el
-        if (el && playing && followingRef.current) {
-          const r = el.getBoundingClientRect()
-          if (r.top < 80 || r.bottom > window.innerHeight - 140) {
-            el.scrollIntoView({ block: 'center', behavior: 'smooth' })
-          }
-        }
+        followWord(el, { following: followingRef.current, playing }, BAR_INSET)
       }
       raf = requestAnimationFrame(tick)
     }

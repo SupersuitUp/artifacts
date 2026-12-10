@@ -23,6 +23,13 @@ describe('the ./karaoke entry', () => {
     expect(entry.begunCount(words, 0.6)).toBe(2)
   })
 
+  it('exports the follow-the-voice rules, so another surface follows the same way', () => {
+    expect(typeof entry.shouldFollow).toBe('function')
+    expect(typeof entry.watchReaderScroll).toBe('function')
+    expect(typeof entry.followWord).toBe('function')
+    expect(entry.FOLLOW_BAND).toBe(0.6)
+  })
+
   it('loads no React and no package at all', () => {
     expect(importsUnder('src/karaoke.ts').filter((s) => !s.startsWith('.'))).toEqual([])
   })

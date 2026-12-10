@@ -231,6 +231,65 @@ describe('the letter on the open card', () => {
     t = 5.7; await advance(20)
     expect(states()).toEqual(['ve-said', 've-said', 've-saying', 've-coming'])
   })
+  // Gary, 2026-12-09: the letter follows the voice until the reader scrolls it themselves.
+  describe('a long letter follows the voice in its own scrolling page', () => {
+    const realRect = Element.prototype.getBoundingClientRect
+    let scrolled: { el: Element; o: unknown }[] = []
+    let t = 0
+    async function playing() {
+      await opened()
+      const host = q('.ve-page-host')!
+      Object.defineProperty(host, 'scrollHeight', { configurable: true, value: 1600 })
+      Object.defineProperty(host, 'clientHeight', { configurable: true, value: 600 })
+      host.getBoundingClientRect = () => ({ top: 100, bottom: 700, left: 0, right: 400, width: 400, height: 600, x: 0, y: 100, toJSON: () => ({}) }) as DOMRect
+      // Every word below the page's visible part.
+      Element.prototype.getBoundingClientRect = function (this: Element) {
+        if (!this.classList.contains('ve-word')) return realRect.call(this)
+        return { top: 1200, bottom: 1230, left: 0, right: 40, width: 40, height: 30, x: 0, y: 1200, toJSON: () => ({}) } as DOMRect
+      }
+      scrolled = []
+      Element.prototype.scrollIntoView = function (this: Element, o?: unknown) { scrolled.push({ el: this, o }) } as never
+      const a = q<HTMLAudioElement>('audio')!
+      t = 0
+      Object.defineProperty(a, 'currentTime', { configurable: true, get: () => t, set: (v) => { t = v } })
+      click(q('.ve-listen'))
+      t = 4.5; await advance(20)
+    }
+    afterEach(() => {
+      Element.prototype.getBoundingClientRect = realRect
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    })
+    const word = (i: number) => q(`.ve-word[data-word="${i}"]`)!
+    const back = () => q<HTMLButtonElement>('[data-follow-voice]')
+
+    it('scrolls the lit word to the middle of the letter\'s page', async () => {
+      await playing()
+      expect(scrolled.map((s) => s.el)).toEqual([word(1)])
+      expect(scrolled[0].o).toEqual({ block: 'center', behavior: 'smooth' })
+    })
+    it('the reader scrolling the letter stops it, and Back to the voice brings it back', async () => {
+      await playing()
+      act(() => { q('.ve-page-host')!.dispatchEvent(new WheelEvent('wheel', { deltaY: 80, bubbles: true })) })
+      scrolled = []
+      t = 5.7; await advance(20)
+      expect(scrolled).toEqual([])
+      expect(back()!.textContent).toBe('Back to the voice')
+      click(back())
+      expect(back()).toBeNull()
+      expect(scrolled.map((s) => s.el)).toEqual([word(2)])
+    })
+    it('a finger dragging the letter takes over; listening again follows again', async () => {
+      await playing()
+      act(() => { word(0).dispatchEvent(new Event('touchmove', { bubbles: true })) })
+      expect(back()).not.toBeNull()
+      click(q('.ve-listen'))
+      expect(back()).toBeNull()
+      click(q('.ve-listen'))
+      scrolled = []
+      t = 5.7; await advance(20)
+      expect(scrolled.map((s) => s.el)).toEqual([word(2)])
+    })
+  })
   it('tells the quiet view once when the play reaches the last word', async () => {
     await opened()
     const heard: unknown[] = []

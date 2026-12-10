@@ -139,6 +139,113 @@ describe('the voice note in a browser', () => {
   })
 })
 
+// Following the voice (Gary, 2026-12-09: "the karaoke text automatically scrolls if the user hasn't taken over the
+// scroll position"): the word being said stays in view while it plays; a reader scrolling on their own stops that, and
+// a "Back to the voice" pill, a tapped word, or play again brings it back.
+describe('a voice note follows its voice', () => {
+  let root: Root
+  let host: HTMLDivElement
+  let scrolled: { el: Element; o: unknown }[]
+  const realRect = Element.prototype.getBoundingClientRect
+  beforeEach(() => {
+    Object.defineProperty(HTMLMediaElement.prototype, 'play', { configurable: true, value: vi.fn(function (this: HTMLMediaElement) { this.dispatchEvent(new Event('play')); return Promise.resolve() }) })
+    Object.defineProperty(HTMLMediaElement.prototype, 'pause', { configurable: true, value: vi.fn(function (this: HTMLMediaElement) { this.dispatchEvent(new Event('pause')) }) })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 })
+    window.matchMedia = ((m: string) => ({ matches: false, media: m, addEventListener() {}, removeEventListener() {} })) as never
+    scrolled = []
+    Element.prototype.scrollIntoView = function (this: Element, o?: unknown) { scrolled.push({ el: this, o }) } as never
+    // Every word sits far below the screen, so each newly lit word is out of the comfortable band.
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (!this.classList.contains('vn-word')) return realRect.call(this)
+      return { top: 2000, bottom: 2020, left: 0, right: 40, width: 40, height: 20, x: 0, y: 2000, toJSON: () => ({}) } as DOMRect
+    }
+    host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host)
+    act(() => root.render(<ArtifactMarkdown markdown={NOTE} />))
+    Object.defineProperty(audio(), 'readyState', { configurable: true, value: 4 })
+  })
+  afterEach(() => {
+    act(() => root.unmount()); host.remove()
+    Element.prototype.getBoundingClientRect = realRect
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+  const audio = () => host.querySelector<HTMLAudioElement>('[data-artifact-voicenote] audio')!
+  const words = () => [...host.querySelectorAll<HTMLSpanElement>('.vn-word')]
+  const playButton = () => host.querySelector<HTMLButtonElement>('[data-artifact-voicenote] button')!
+  const at = (t: number) => act(() => { audio().currentTime = t; audio().dispatchEvent(new Event('timeupdate')) })
+  const back = () => document.querySelector<HTMLButtonElement>('[data-follow-voice]')
+  const wheel = () => act(() => { window.dispatchEvent(new WheelEvent('wheel', { deltaY: 120 })) })
+
+  it('while it plays, a lit word that has left the screen is scrolled to the middle, smoothly', () => {
+    act(() => { playButton().click() })
+    at(1.2)
+    expect(scrolled.map((s) => s.el)).toEqual([words()[2]])
+    expect(scrolled[0].o).toEqual({ block: 'center', behavior: 'smooth' })
+  })
+  it('reduced motion: the same scroll, with no animation', () => {
+    window.matchMedia = ((m: string) => ({ matches: m.includes('reduce'), media: m, addEventListener() {}, removeEventListener() {} })) as never
+    act(() => { playButton().click() })
+    at(1.2)
+    expect(scrolled[0].o).toEqual({ block: 'center', behavior: 'auto' })
+  })
+  it('a word already in the middle of the screen is left where it is', () => {
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (!this.classList.contains('vn-word')) return realRect.call(this)
+      return { top: 390, bottom: 410, left: 0, right: 40, width: 40, height: 20, x: 0, y: 390, toJSON: () => ({}) } as DOMRect
+    }
+    act(() => { playButton().click() })
+    at(1.2)
+    expect(scrolled).toEqual([])
+  })
+  it('a paused note never moves the page', () => {
+    act(() => { words()[2].click() })
+    act(() => { audio().pause() })
+    scrolled = []
+    at(2.5)
+    expect(scrolled).toEqual([])
+  })
+  it('the reader scrolling stops the follow and shows Back to the voice; the pill brings them back', () => {
+    act(() => { playButton().click() })
+    at(1.2)
+    expect(back()).toBeNull()
+    wheel()
+    scrolled = []
+    at(2.5)
+    expect(scrolled).toEqual([])
+    expect(back()!.textContent).toBe('Back to the voice')
+    act(() => { back()!.click() })
+    expect(back()).toBeNull()
+    expect(scrolled.map((s) => s.el)).toEqual([words()[4]])
+  })
+  it('a finger dragging the page takes over (iPhone); a drag on the seek line does not', () => {
+    act(() => { playButton().click() })
+    at(1.2)
+    act(() => { host.querySelector('input[type=range]')!.dispatchEvent(new Event('touchmove', { bubbles: true })) })
+    expect(back()).toBeNull()
+    act(() => { document.body.dispatchEvent(new Event('touchmove', { bubbles: true })) })
+    expect(back()).not.toBeNull()
+  })
+  it('a tapped word resumes the follow', () => {
+    act(() => { playButton().click() })
+    wheel()
+    expect(back()).not.toBeNull()
+    act(() => { words()[3].click() })
+    expect(back()).toBeNull()
+    scrolled = []
+    at(2.5)
+    expect(scrolled.map((s) => s.el)).toEqual([words()[4]])
+  })
+  it('pressing play again resumes the follow', () => {
+    act(() => { playButton().click() })
+    wheel()
+    act(() => { playButton().click() })
+    expect(back()).toBeNull()
+    act(() => { playButton().click() })
+    scrolled = []
+    at(2.5)
+    expect(scrolled.map((s) => s.el)).toEqual([words()[4]])
+  })
+})
+
 const REC = NOTE.replace('![Robin, to the family](https://cdn.example.com/x/hello.abc12345.m4a)', '![sound: The bug](https://cdn.example.com/x/take.abc12345.mp4)')
 
 describe('a recording on the page', () => {
