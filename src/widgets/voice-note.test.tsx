@@ -139,7 +139,7 @@ describe('the voice note in a browser', () => {
   })
 })
 
-// Following the voice (Gary, 2026-12-09: "the karaoke text automatically scrolls if the user hasn't taken over the
+// Following the voice (the operator, 2026-12-09: "the karaoke text automatically scrolls if the user hasn't taken over the
 // scroll position"): the word being said stays in view while it plays; a reader scrolling on their own stops that, and
 // a "Back to the voice" pill, a tapped word, or play again brings it back.
 describe('a voice note follows its voice', () => {
