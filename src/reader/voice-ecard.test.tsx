@@ -231,7 +231,7 @@ describe('the letter on the open card', () => {
     t = 5.7; await advance(20)
     expect(states()).toEqual(['ve-said', 've-said', 've-saying', 've-coming'])
   })
-  // Gary, 2026-12-09: the letter follows the voice until the reader scrolls it themselves.
+  // The operator, 2026-12-09: the letter follows the voice until the reader scrolls it themselves.
   describe('a long letter follows the voice in its own scrolling page', () => {
     const realRect = Element.prototype.getBoundingClientRect
     let scrolled: { el: Element; o: unknown }[] = []
