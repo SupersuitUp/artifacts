@@ -16,10 +16,15 @@
 // A note of kind "video" (a screen recording) draws the video above its words, with no native bar:
 // the same button and seek line drive it, a click on the picture toggles play, and each paragraph
 // opens with its time, a button that seeks there.
+//
+// While it plays the page follows the voice (follow-voice.ts): a word that leaves the middle of the
+// screen is scrolled back to it. A reader scrolling on their own stops that and gets a "Back to the
+// voice" pill; the pill, a tapped word or pressing play again turns it back on.
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type SyntheticEvent } from 'react'
 import type { NoteKind } from '../artifacts/voice-note.js'
 import { NOTE_AT, SEEK_TO } from '../reader/page-bridge.js'
 import { AHEAD_CLASS, begunCount, LIT_CLASS, litWordIndex, WORD_CLASS, wordStateCss, type WordTiming } from '../reader/karaoke.js'
+import { bringIntoView, followWord, watchReaderScroll } from '../reader/follow-voice.js'
 
 const CSS =
   wordStateCss('[data-artifact-voicenote]', 'var(--a-accent)') +
@@ -47,6 +52,11 @@ export function VoiceNote({ src, label, media, paragraphs, block, kind = 'audio'
   const spans = useRef<HTMLSpanElement[]>([])
   const shown = useRef({ lit: -1, begun: -1 })
   const [playing, setPlaying] = useState(false)
+  const playingRef = useRef(false)
+  // Whether the page follows the voice: off once the reader scrolls on their own.
+  const [following, setFollowing] = useState(true)
+  const followingRef = useRef(true)
+  const follow = (on: boolean) => { followingRef.current = on; setFollowing(on) }
   const [started, setStarted] = useState(false)
   const startedRef = useRef(false)
   const [t, setT] = useState(0)
@@ -79,6 +89,7 @@ export function VoiceNote({ src, label, media, paragraphs, block, kind = 'audio'
     if (was.lit !== lit) {
       spans.current[was.lit]?.classList.remove(LIT_CLASS)
       spans.current[lit]?.classList.add(LIT_CLASS)
+      followWord(spans.current[lit] ?? null, { following: followingRef.current, playing: playingRef.current })
     }
     const from = Math.max(0, Math.min(begun, was.begun < 0 ? 0 : was.begun))
     const to = was.begun < 0 ? spans.current.length : Math.max(begun, was.begun)
@@ -104,10 +115,16 @@ export function VoiceNote({ src, label, media, paragraphs, block, kind = 'audio'
     return () => cancelAnimationFrame(raf)
   })
 
+  /** Follow the voice again, and bring the word being said back into view if it is out of it. */
+  const resume = () => {
+    follow(true)
+    followWord(spans.current[shown.current.lit] ?? null, { following: true, playing: true })
+  }
   const play = () => {
     const a = mediaRef.current
     if (!a) return
     start()
+    resume()
     // One voice at a time: the narration or another note stops when this one starts.
     for (const other of Array.from(document.querySelectorAll<HTMLMediaElement>('audio, video'))) if (other !== a && !other.paused) other.pause()
     void a.play()?.catch?.(() => setPlaying(false))
@@ -130,6 +147,9 @@ export function VoiceNote({ src, label, media, paragraphs, block, kind = 'audio'
     else a.addEventListener('loadedmetadata', go, { once: true })
   }
 
+  // The reader scrolling on their own, while it plays, stops the page following the voice.
+  useEffect(() => watchReaderScroll(() => { if (playingRef.current && followingRef.current) follow(false) }), [])
+
   // A comment's "At 0:14" line moves this recording.
   useEffect(() => {
     if (!blockId) return
@@ -147,9 +167,9 @@ export function VoiceNote({ src, label, media, paragraphs, block, kind = 'audio'
     src,
     playsInline: true,
     'data-artifact-media': media,
-    onPlay: () => { start(); setPlaying(true) },
-    onPause: () => { setPlaying(false); sync() },
-    onEnded: () => { setPlaying(false); sync() },
+    onPlay: () => { start(); playingRef.current = true; setPlaying(true) },
+    onPause: () => { playingRef.current = false; setPlaying(false); sync() },
+    onEnded: () => { playingRef.current = false; setPlaying(false); sync() },
     onTimeUpdate: sync,
     onSeeked: sync,
     onLoadedMetadata: (e: SyntheticEvent<HTMLMediaElement>) => { const d = e.currentTarget.duration; if (Number.isFinite(d)) setDuration(d) },
@@ -161,6 +181,11 @@ export function VoiceNote({ src, label, media, paragraphs, block, kind = 'audio'
   const actions = useRef({ seekTo, play })
   actions.current = { seekTo, play }
   const onWord = useCallback((s: number) => { actions.current.seekTo(s); actions.current.play() }, [])
+  const backToVoice = () => {
+    follow(true)
+    const lit = spans.current[shown.current.lit]
+    if (lit) bringIntoView(lit)
+  }
 
   return (
     <div
@@ -225,6 +250,13 @@ export function VoiceNote({ src, label, media, paragraphs, block, kind = 'audio'
         ) : null}
       </div>
       <Words paragraphs={paragraphs} kind={kind} spans={spans} onWord={onWord} />
+      {playing && !following ? (
+        <button type="button" data-follow-voice onClick={backToVoice}
+          className="fixed left-1/2 z-50 -translate-x-1/2 rounded-full bg-[color:var(--a-accent)] px-4 py-2 text-sm font-medium text-[color:var(--a-on-accent)] shadow-lg"
+          style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 5.5rem)' }}>
+          Back to the voice
+        </button>
+      ) : null}
     </div>
   )
 }

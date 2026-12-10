@@ -174,6 +174,10 @@ export const VOICE_ECARD_CSS = String.raw`
 /* The page is laid out at one reference size and scaled as a unit (REF_PAGE in voice-ecard.ts), so
    nothing here answers to the screen's width: no media query sizes the letter. */
 .ve-page-host .ve-btn { flex: 1 1 auto; }
+/* "Back to the voice": once the reader scrolls the letter themselves, a small navy pill sits at the
+   bottom of the letter's page (sticky in its scroller), taking no room in the letter. */
+.ve-follow-dock { position: sticky; bottom: 0; height: 0; display: flex; justify-content: center; z-index: 3; }
+.ve-page-host .ve-follow { position: absolute; bottom: 0.9rem; flex: none; padding: 0.55rem 1.1rem; font-size: 0.85rem; background: var(--ve-navy); color: #fff; border: 2px solid var(--ve-foil); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22); white-space: nowrap; }
 
 /* ADDED: reduced motion. One gentle cross-fade in, one out; nothing flies, floats or flips. */
 @media (prefers-reduced-motion: reduce) {

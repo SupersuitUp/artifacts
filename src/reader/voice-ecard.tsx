@@ -23,6 +23,7 @@ import {
   spreadGeom, tiltHint, viewportSize, wordState, REF_PAGE, REF_LETTER_FONT, type Box, type VoiceEcardPhase, type VoiceEcardTiming,
 } from '../artifacts/voice-ecard.js'
 import { LISTENED } from './page-bridge.js'
+import { bringIntoView, shouldFollow, watchReaderScroll } from './follow-voice.js'
 import { VoiceReply, VOICE_REPLY_CSS, REPLY_SHEET_CSS, type ReplyKept } from './voice-reply.js'
 import { VOICE_ECARD_CSS } from './voice-ecard-css.js'
 
@@ -375,14 +376,24 @@ function Letter(p: VoiceEcardProps & { onReply?: (at: number) => void }) {
     return () => cancelAnimationFrame(raf)
   }, [playing, words, p.media])
 
-  // Keep the lit word in the middle third without yanking the page around.
+  // Keep the lit word in the middle of the letter's page without yanking it around (follow-voice.ts),
+  // until the reader scrolls the letter themselves: then a "Back to the voice" pill, or Listen
+  // again, brings the follow back.
+  const [following, setFollowing] = useState(true)
+  const followingRef = useRef(true)
+  const playingRef = useRef(false)
+  playingRef.current = playing
+  const follow = (on: boolean) => { followingRef.current = on; setFollowing(on) }
+  useEffect(() => watchReaderScroll(() => { if (playingRef.current && followingRef.current) follow(false) }), [])
   useEffect(() => {
     const el = litRef.current
     const host = pageRef.current?.parentElement
-    if (!playing || !el || !host || host.scrollHeight <= host.clientHeight + 1) return
+    if (!el || !host || host.scrollHeight <= host.clientHeight + 1) return
     const r = el.getBoundingClientRect(), h = host.getBoundingClientRect()
-    if (r.top < h.top + h.height / 3 || r.bottom > h.bottom - h.height / 3) el.scrollIntoView?.({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' })
-  }, [at.lit, playing])
+    if (shouldFollow({ following, playing, word: { top: r.top, bottom: r.bottom }, view: { top: h.top, bottom: h.bottom } })) bringIntoView(el)
+  }, [at.lit, playing, following])
+  // Following again re-runs the effect above, which brings the word back if it is out of view.
+  const backToVoice = () => follow(true)
 
   // The letter fits its page: the largest zoom that fits, found by halving (zoom reflows text, so
   // one ratio overshoots), never below MIN_LETTER_ZOOM; past that the page scrolls. The page is the
@@ -413,6 +424,7 @@ function Letter(p: VoiceEcardProps & { onReply?: (at: number) => void }) {
     if (!a) return
     if (playing) { a.pause(); a.currentTime = 0; setPlaying(false); setNow(0); return }
     heard.current = false
+    follow(true)
     void a.play()?.catch?.(() => setPlaying(false))
     setPlaying(true)
   }
@@ -456,6 +468,11 @@ function Letter(p: VoiceEcardProps & { onReply?: (at: number) => void }) {
           </p>
         ))}
       </blockquote>
+      {playing && !following ? (
+        <div className="ve-follow-dock" data-nospeak>
+          <button type="button" className="ve-btn ve-follow" data-follow-voice onClick={backToVoice}>Back to the voice</button>
+        </div>
+      ) : null}
       <div className="ve-foot" data-nospeak>
         <span>{p.dateLine ?? ''}</span>
         {p.mark ? <a href="https://supersuit.co" target="_blank" rel="noopener">Made with Supersuit</a> : null}

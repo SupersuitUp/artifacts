@@ -120,6 +120,29 @@ describe('scrolling while it plays', () => {
     await click(back)
     expect(document.querySelector('[data-follow-voice]')).toBeNull()
   })
+  it('a drag on the player bar\'s seek line is not the reader scrolling', async () => {
+    await act(async () => { void audio.play() })
+    await act(async () => { document.querySelector('input[type=range]')!.dispatchEvent(new Event('touchmove', { bubbles: true })) })
+    expect(document.querySelector('[data-follow-voice]')).toBeNull()
+    await act(async () => { document.body.dispatchEvent(new Event('touchmove', { bubbles: true })) })
+    expect(document.querySelector('[data-follow-voice]')).not.toBeNull()
+  })
+  it('follows the voice smoothly, and with no animation under reduced motion', async () => {
+    const calls: unknown[] = []
+    Element.prototype.scrollIntoView = function (o?: unknown) { calls.push(o) } as never
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 })
+    const real = Element.prototype.getBoundingClientRect
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (!this.classList.contains('artifact-word')) return real.call(this)
+      return { top: 2000, bottom: 2020, left: 0, right: 40, width: 40, height: 20, x: 0, y: 2000, toJSON: () => ({}) } as DOMRect
+    }
+    try {
+      window.matchMedia = ((m: string) => ({ matches: m.includes('reduce'), media: m, addEventListener() {}, removeEventListener() {} })) as never
+      await act(async () => { void audio.play() })
+      audio.currentTime = 0.4
+      await vi.waitFor(() => expect(calls).toContainEqual({ block: 'center', behavior: 'auto' }))
+    } finally { Element.prototype.getBoundingClientRect = real }
+  })
   it('a scroll while paused changes nothing', async () => {
     await act(async () => { window.dispatchEvent(new WheelEvent('wheel', { deltaY: 120 })) })
     expect(document.querySelector('[data-follow-voice]')).toBeNull()
