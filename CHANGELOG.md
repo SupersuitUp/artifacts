@@ -3,6 +3,14 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## Unreleased
+
+**The publish run no longer sends a dispatch nobody receives, and needs no `HOSTS_DISPATCH_TOKEN`** (issue #2). The "Notify consuming hosts" step sent a `repository_dispatch` to each host with a token that was never set, so every release logged that the token was missing. Setting one would not help: the hosts' update workflow was removed on 2026-10-15, when a host's org could no longer start Actions jobs, so nothing listens for the event. The step is replaced by "Update the hosts from the release machine", a notice on every real publish that names the one step that reaches them, `npm run update-artifacts -- <version>` in each host listed by `gh variable get CONSUMING_HOSTS`, and never names a host in this public run log. The secret is no longer read; the `CONSUMING_HOSTS` variable stays, read only by the person cutting the release.
+
+- DETECTOR: a publish run that warns "HOSTS_DISPATCH_TOKEN is not set".
+- REMEDY: none for hosts. The release still ends with `update-artifacts` in each host.
+- TESTS: `test/publish-workflow.test.mjs` (no dispatch, no secret, the notice step after Publish; red on the old workflow).
+
 ## 0.81.0 (2026-12-09)
 
 **Every surface that lights words as they are spoken now keeps the spoken word in view, until the reader scrolls on their own.** A voice note's words never scrolled at all: on a phone, a long note's lit word ran off the bottom of the screen. Now, while a voice note, the page's narration or a voice eCard's letter plays, a lit word that leaves the middle 60% of the view is scrolled back to the centre: smoothly, or instantly under `prefers-reduced-motion`. A transcript in its own scrolling box (the eCard's letter page) scrolls that box; words in the page scroll the page. The reader takes over by scrolling: a wheel, a finger dragging the page (iPhone's touch scrolling and its momentum), a scrolling key, or a press on a scrollbar. A tap on a word and a drag on the seek line are not a takeover, and a scroll the page starts fires none of these, so it is never mistaken for theirs. Once they take over, a **Back to the voice** pill appears (on the eCard, a navy pill at the bottom of the letter); the pill, pressing play (Listen) again, or tapping a word brings the follow back. The narration already followed and had the pill; it now uses the same rules (the 60% band, reduced motion, scrollbars, the seek-line exception). The rules are one module, `src/reader/follow-voice.ts`, and the `./karaoke` entry exports them (`shouldFollow`, `followWord`, `bringIntoView`, `watchReaderScroll`, `isUserScrollKey`, `FOLLOW_BAND`), so another surface follows the same way.
