@@ -3,7 +3,7 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
-## Unreleased
+## 0.82.0 (2026-12-12)
 
 **A voice eCard can carry a gift, tucked in a slip pocket on the inside-left page** (`gift:`). A gift card's top edge peeks out of a paper pocket with a thumb notch and foil stitching (just under the page on a phone held upright); once the voice has finished (or 2 s after a card with no voice opens) a slow glint crosses it. A tap, Enter or Space on the pocket ("Open your gift") lifts the card out, turns it over to its face, centred and enlarged over a dimmed card: who it is from, `title`, `amount` large, `note`, `how` small, and `link` as a button (`link_label`, default "Open"). A tap outside, the close button or Esc puts it back; Esc puts the gift back before it closes the card. Reduced motion fades the face in and out with no glint, flight or turn. The face is the card's own palette, never a vendor's look. **No line exists for a card's code, PIN or number**: a key named like one, or any gift line with eight or more digits in a row, is refused with "a gift card's code, PIN or number never go on a page: send them through the vendor's own email"; any other unknown key is refused in words. The stylesheet is rendered only on a card with a gift. New exports: `parseVoiceEcardGift`, `pocketSpot`, `giftFaceBox`, `nextGiftPhase`, `REF_POCKET`, `GIFT_*`, `VoiceEcardGift`, `GiftPhase`.
 
