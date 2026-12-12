@@ -269,6 +269,14 @@ export const GIFT_CSS = String.raw`
 .ve-gift-how { flex: 1 1 auto; font: 400 0.66em/1.3 system-ui, -apple-system, sans-serif; opacity: 0.78; }
 .ve-gift-link { flex: none; display: inline-flex; align-items: center; min-height: 2.3em; padding: 0 1.1em; border-radius: 999px; background: var(--ve-navy); color: #fff; border: 2px solid var(--ve-foil); font: 700 0.74em/1 system-ui, -apple-system, sans-serif; text-decoration: none; white-space: nowrap; }
 .ve-gift-link:hover { box-shadow: 0 0 10px var(--ve-foil); }
+/* "Add to Apple Wallet": Apple's badge look, black with white words and the wallet glyph at left. */
+.ve-gift-link.ve-gift-wallet { gap: 9px; min-height: 44px; padding: 6px 16px 6px 11px; border: 1px solid #a6a6a6; border-radius: 9px; background: #000; color: #fff; font: 400 16px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Helvetica Neue", system-ui, sans-serif; justify-content: center; }
+.ve-gift-link.ve-gift-wallet:hover { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25); }
+.ve-wallet-glyph { flex: none; display: block; }
+.ve-wallet-words { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; }
+.ve-wallet-small { font-size: 11px; line-height: 1.1; letter-spacing: 0.01em; }
+.ve-wallet-big { font-size: 19px; line-height: 1.05; font-weight: 500; letter-spacing: -0.01em; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro", "Helvetica Neue", system-ui, sans-serif; }
+@media (max-width: 767px) { .ve-gift-foot.has-wallet { flex-direction: column; align-items: stretch; gap: 0.55em; } .ve-gift-foot.has-wallet .ve-gift-wallet { width: 100%; } }
 .ve-gift-link:focus-visible, .ve-gift-close:focus-visible { outline: 2px solid var(--ve-foil); outline-offset: 3px; }
 .ve-gift-close { position: absolute; top: 0.6em; right: 0.6em; width: 44px; height: 44px; border-radius: 50%; padding: 0; border: 0; background: transparent; color: var(--ve-navy); display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: 0.7; }
 .ve-gift-close:hover { opacity: 1; }

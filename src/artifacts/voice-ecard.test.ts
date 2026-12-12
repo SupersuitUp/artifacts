@@ -371,6 +371,17 @@ describe('gift: a gift card tucked in the card\'s pocket', () => {
     const none = parseArtifactSource(src(BASE))
     expect(none.ok && none.meta.voiceEcard && 'gift' in none.meta.voiceEcard).toBe(false)
   })
+  it('takes link_style: apple-wallet, stored after link_label, and refuses any other style', () => {
+    const r = parseArtifactSource(src(BASE + 'gift:\n  title: Dinner\n  link: https://www.example.com/pass.pkpass\n  link_style: apple-wallet\n'))
+    if (!r.ok) throw new Error(r.error)
+    expect(r.meta.voiceEcard?.gift).toEqual({ title: 'Dinner', link: 'https://www.example.com/pass.pkpass', link_style: 'apple-wallet' })
+    expect(Object.keys(r.meta.voiceEcard!.gift!)).toEqual(['title', 'link', 'link_style'])
+    for (const bad of ['google-wallet', 'Apple-Wallet', '""', '3']) {
+      const x = parseArtifactSource(src(BASE + `gift:\n  title: Dinner\n  link: https://www.example.com/p\n  link_style: ${bad}\n`))
+      expect(x.ok, bad).toBe(false)
+      if (!x.ok) expect(x.error).toContain('gift link_style must be apple-wallet')
+    }
+  })
   const refusals: [string, string][] = [
     ['gift:\n  amount: $50\n', 'gift needs title:'],
     ['gift:\n  title: "' + 'x'.repeat(61) + '"\n', 'gift needs title:'],

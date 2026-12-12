@@ -87,3 +87,19 @@ describe('the gift\'s turn holds in WebKit', () => {
     expect(rules('.ve-gift-returning .ve-gift-side')).toMatch(/transition-delay:\s*0\.28s/)
   })
 })
+
+describe('the Add to Apple Wallet badge', () => {
+  const rule = (sel: string) => [...GIFT_CSS.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';')
+  it('is black, rounded, white text in the system font, at least 44px tall', () => {
+    const r = rule('.ve-gift-link.ve-gift-wallet')
+    expect(r).toMatch(/background:\s*#000/)
+    expect(r).toMatch(/color:\s*#fff/)
+    expect(r).toMatch(/border-radius:/)
+    expect(r).toMatch(/min-height:\s*44px/)
+    expect(r).toMatch(/-apple-system/)
+    expect(r).toMatch(/SF Pro/)
+  })
+  it('takes the whole bottom row on a phone', () => {
+    expect(GIFT_CSS).toMatch(/@media \(max-width: 767px\)[^{]*\{[^}]*\.ve-gift-foot\.has-wallet \{[^}]*flex-direction:\s*column/)
+  })
+})

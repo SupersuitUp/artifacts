@@ -1633,8 +1633,15 @@ gift:
   note: For you and the family, on me.        # optional, one line, at most 120
   link: https://example.com/menu              # optional, https only
   link_label: See the menu                    # optional, default "Open"
+  link_style: apple-wallet                    # optional: draw the link as "Add to Apple Wallet"
   how: The card code is in your email.        # optional, one line, at most 140: how to redeem it
 ```
+
+**`link_style: apple-wallet`** is for a link to an Apple Wallet pass. The link is drawn as Apple's
+"Add to Apple Wallet" badge: black, "Add to" small above "Apple Wallet", a wallet glyph at the left,
+at least 44px tall and the full width of the gift's bottom row on a phone. It opens in the same tab,
+because Safari hands a pass to Wallet only on a top-level navigation. `link_label` is ignored with
+it. Any other value is refused.
 
 **A card's codes never go on a page.** There is no line for a gift card's code, PIN or number, and a
 key named like one (`code`, `pin`, `number`, `card_number`, `cvv` ...) is refused with that reason,

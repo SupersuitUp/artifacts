@@ -53,7 +53,7 @@ const Mark = ({ className }: { className?: string }) => (
   <svg className={className} viewBox="0 0 24 24" aria-hidden><path d="M12 2l2.6 6.9L22 9.3l-5.6 4.6L18.2 21 12 17.1 5.8 21l1.8-7.1L2 9.3l7.4-.4z" fill="currentColor" /></svg>
 )
 
-// A gift in the pocket by default (?nogift=1 for none); ?poem=1 for a short poem in `layout: verse`.
+// A gift in the pocket by default (?nogift=1 for none, ?wallet=1 for the Add to Apple Wallet link); ?poem=1 for a short poem in `layout: verse`.
 const poem = q.has('poem')
 const GIFT: VoiceEcardGift = {
   title: 'Dinner for two at the Corner Table', amount: '$200', note: 'For you and the family, on me.',
@@ -76,7 +76,7 @@ async function main() {
         cover={q.has('nocover') ? undefined : `${__BLESSOUT__}/backgrounds/thanksgiving-dinner.png`}
         inner={`${__BLESSOUT__}/backgrounds/fall-leaves.png`} background={`${__BLESSOUT__}/backgrounds/${bg}.png`}
         audio={audio} media={recordingName(audio)} seal={brand ? <Mark /> : undefined} mark reply
-        gift={q.has('nogift') ? undefined : GIFT} verse={verse}
+        gift={q.has('nogift') ? undefined : q.has('wallet') ? { ...GIFT, link: 'https://example.com/pass.pkpass', link_style: 'apple-wallet' } : GIFT} verse={verse}
         blockId={letterBlockId('Robin', 'Sam')} dateLine={dateLine('2026-11-26T12:00:00Z')}
         artifactId="demo2345" version={1} ownerName="Sam" />
 
