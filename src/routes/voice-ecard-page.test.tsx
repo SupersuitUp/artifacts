@@ -15,7 +15,7 @@ import { createMemoryStateStore } from '../artifacts/state-store.js'
 import { freedomDefault } from '../brand/pack.js'
 import type { ArtifactRecord, ArtifactStore, SaveInput } from '../artifacts/store.js'
 import { ENVELOPE_PAPER, LINER_PAPER } from '../artifacts/voice-ecard-assets.js'
-import { voiceEcardLook, GILDED, recordingName, letterText } from '../artifacts/voice-ecard-page.js'
+import { voiceEcardLook, GILDED, recordingName, letterText, verseText } from '../artifacts/voice-ecard-page.js'
 import { memoryRecipientsStore, summarizeViews } from '../artifacts/recipients-store.js'
 import { ridSig } from '../artifacts/recipients.js'
 import { mergeCommentsState } from '../artifacts/comments.js'
@@ -80,6 +80,24 @@ describe('the page a voice eCard is', () => {
   it('mark: none on the page, or mark: false on the voice eCard, drops the Supersuit line', async () => {
     expect(await page(card({ mark: 'none' }))).not.toContain('Made with Supersuit')
     expect(await page(card({ voiceEcard: { ...card().voiceEcard!, mark: false } }))).not.toContain('Made with Supersuit')
+  })
+  it('a gift rides the stored spec to the page: its stylesheet only on a card with one, the template draws the words', async () => {
+    const none = await page(card())
+    expect(none).not.toContain('ve-gift')
+    const gift = { title: 'Dinner <b>for two</b>', amount: '$200' }
+    const html = await page(card({ voiceEcard: { ...card().voiceEcard!, gift } }))
+    expect(html).toContain('.ve-gift-pocket')
+    expect(html).not.toContain('<b>for two</b>')
+  })
+  it('layout: verse hands the scene the poem\'s own lines; without it, the letter as paragraphs', async () => {
+    const md = 'Roses are red,\nviolets blue,\n\nthank you\nRobin.\n'
+    expect(verseText(md)).toBe('Roses are red,\nviolets blue,\n\nthank you\nRobin.')
+    expect(verseText('> A *quiet* line  \n**bold** line\\\n')).toBe('A quiet line\nbold line')
+    const words = ['Roses', 'are', 'red,', 'violets', 'blue,', 'thank', 'you', 'Robin.'].map((w, i) => ({ w, s: i, e: i + 0.5, ...(i === 4 ? { br: 1 as const } : {}) }))
+    const verse = await page(card({ markdown: md, voiceEcard: { ...card().voiceEcard!, words, layout: 'verse' } }))
+    expect(verse).toContain('Roses are red,\nviolets blue,\nthank you\nRobin.')
+    const prose = await page(card({ markdown: md, voiceEcard: { ...card().voiceEcard!, words } }))
+    expect(prose).not.toContain('Roses are red,\nviolets blue,')
   })
   it('names: off on the card draws the page with no To or From label', async () => {
     const html = await page(card({ voiceEcard: { ...card().voiceEcard!, names: false } }))

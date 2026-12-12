@@ -5,7 +5,7 @@ import { VoiceEcard } from '../../src/reader/voice-ecard.js'
 import { voiceEcardLook, letterBlockId, recordingName, dateLine } from '../../src/artifacts/voice-ecard-page.js'
 import { freedomDefault } from '../../src/brand/pack.js'
 import { themeCss } from '../../src/brand/theme.js'
-import type { VoiceEcardSpec, VoiceEcardTiming } from '../../src/artifacts/voice-ecard.js'
+import type { VoiceEcardGift, VoiceEcardSpec, VoiceEcardTiming } from '../../src/artifacts/voice-ecard.js'
 
 declare const __BLESSOUT__: string
 // ?fakemic=1: headless Chrome cannot grant a microphone, so the reply records the demo voice file.
@@ -53,9 +53,18 @@ const Mark = ({ className }: { className?: string }) => (
   <svg className={className} viewBox="0 0 24 24" aria-hidden><path d="M12 2l2.6 6.9L22 9.3l-5.6 4.6L18.2 21 12 17.1 5.8 21l1.8-7.1L2 9.3l7.4-.4z" fill="currentColor" /></svg>
 )
 
+// A gift in the pocket by default (?nogift=1 for none); ?poem=1 for a short poem in `layout: verse`.
+const poem = q.has('poem')
+const GIFT: VoiceEcardGift = {
+  title: 'Dinner for two at the Corner Table', amount: '$200', note: 'For you and the family, on me.',
+  link: 'https://example.com/', link_label: 'See the menu', how: 'The card code is in your email from the restaurant.',
+}
+
 async function main() {
-  const words = (await (await fetch('/timings.json')).json()) as VoiceEcardTiming[]
-  const spec: VoiceEcardSpec = { from: 'Sam', occasion: 'thanksgiving', envelope: brand ? 'brand' : 'gold', audio: '/card.m4a', words, mark: true }
+  const words = (await (await fetch(poem ? '/poem.timings.json' : '/timings.json')).json()) as VoiceEcardTiming[]
+  const verse = poem ? (await (await fetch('/poem.txt')).text()).trim() : undefined
+  const audio = poem ? '/poem.m4a' : '/card.m4a'
+  const spec: VoiceEcardSpec = { from: 'Sam', occasion: 'thanksgiving', envelope: brand ? 'brand' : 'gold', audio, words, mark: true }
   const look = voiceEcardLook(spec, freedomDefault.type)
   const style = document.createElement('style')
   style.textContent = themeCss(freedomDefault)
@@ -63,10 +72,11 @@ async function main() {
   document.body.setAttribute('data-artifact-theme', 'dark')
   createRoot(document.getElementById('app')!).render(
     <>
-      <VoiceEcard rootId="voice-ecard-root" to="Robin" from="Sam" letter={words.map((w) => w.w).join(' ')} words={words} {...look}
+      <VoiceEcard rootId="voice-ecard-root" to="Robin" from="Sam" letter={verse ?? words.map((w) => w.w).join(' ')} words={words} {...look}
         cover={q.has('nocover') ? undefined : `${__BLESSOUT__}/backgrounds/thanksgiving-dinner.png`}
         inner={`${__BLESSOUT__}/backgrounds/fall-leaves.png`} background={`${__BLESSOUT__}/backgrounds/${bg}.png`}
-        audio="/card.m4a" media={recordingName('/card.m4a')} seal={brand ? <Mark /> : undefined} mark reply
+        audio={audio} media={recordingName(audio)} seal={brand ? <Mark /> : undefined} mark reply
+        gift={q.has('nogift') ? undefined : GIFT} verse={verse}
         blockId={letterBlockId('Robin', 'Sam')} dateLine={dateLine('2026-11-26T12:00:00Z')}
         artifactId="demo2345" version={1} ownerName="Sam" />
 

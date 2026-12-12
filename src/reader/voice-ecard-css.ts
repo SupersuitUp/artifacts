@@ -192,3 +192,85 @@ export const VOICE_ECARD_CSS = String.raw`
 }
 html[data-voice-ecard-open] [data-page-menu-button] { opacity: 0; pointer-events: none; }
 `
+
+/** ADDED: the gift (after 0.81.0). Rendered only on a card that carries one, so a card without a gift
+ *  draws exactly the stylesheet it drew before. The pocket and the card are laid out at reference
+ *  sizes (REF_POCKET, giftFaceBox) and scaled as units; the face's type is in em of a size set from
+ *  its width, so nothing here answers to the screen's width either. */
+export const GIFT_CSS = String.raw`
+@keyframes ve-gift-glint { 0% { transform: translateX(-130%) skewX(-18deg); } 22%, 100% { transform: translateX(230%) skewX(-18deg); } }
+@keyframes ve-gift-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+
+/* The pocket: a slip of the letter's paper glued to the inside-left page, with a thumb notch. */
+.ve-gift-pocket { position: fixed; z-index: 5; transform-origin: 0 0; padding: 0; margin: 0; border: 0; background: none; cursor: pointer; font: inherit; color: inherit; outline: none; opacity: 0; animation: ve-fade-in 0.6s ease-out 0.35s forwards; -webkit-tap-highlight-color: transparent; }
+.ve-gift-pocket:focus-visible .ve-gift-slip { outline: 2px solid var(--ve-foil); outline-offset: 4px; }
+.ve-gift-peek { position: absolute; z-index: 1; border-radius: 9px; overflow: hidden; box-shadow: 0 2px 6px rgba(9, 22, 77, 0.25); transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.ve-gift-pocket:hover .ve-gift-peek, .ve-gift-pocket:focus-visible .ve-gift-peek { transform: translateY(-7px); }
+.ve-gift-pocket[data-glint] .ve-gift-peek { animation: ve-gift-breathe 5.5s ease-in-out 1.2s infinite; }
+.ve-gift-pocket[data-glint] .ve-gift-peek::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 34%; pointer-events: none;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 250, 230, 0.55) 50%, rgba(255, 255, 255, 0) 100%); mix-blend-mode: screen; animation: ve-gift-glint 5.5s ease-in-out infinite; }
+.ve-gift-sleeve { position: absolute; inset: 0; z-index: 2; pointer-events: none; filter: drop-shadow(0 3px 5px rgba(9, 22, 77, 0.22)) drop-shadow(0 1px 1px rgba(9, 22, 77, 0.18)); }
+.ve-gift-slip { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 0 0 8px 8px;
+  background-color: #f3ead6; background-image: linear-gradient(to bottom, rgba(9, 22, 77, 0.10), rgba(9, 22, 77, 0) 14px), linear-gradient(rgba(231, 203, 117, 0.10), rgba(231, 203, 117, 0.10)), var(--ve-paper); background-size: auto, auto, cover;
+  clip-path: path('M 0 0 L 112 0 C 120 0, 122 24, 150 24 C 178 24, 180 0, 188 0 L 300 0 L 300 114 L 0 114 Z'); }
+.ve-gift-stitch { position: absolute; inset: 30px 9px 9px; border: 1px dashed color-mix(in srgb, var(--ve-foil) 75%, var(--ve-navy)); border-top: 0; border-radius: 0 0 5px 5px; opacity: 0.75; }
+
+/* The gift card's decorated side: navy, a fine foil guilloche, a ribbon. */
+.ve-gift-front { position: absolute; inset: 0; border-radius: 0.55em; overflow: hidden; color: var(--ve-foil);
+  background-color: var(--ve-navy);
+  background-image: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--ve-foil) 22%, transparent) 0%, transparent 60%),
+    repeating-linear-gradient(60deg, color-mix(in srgb, var(--ve-foil) 14%, transparent) 0 1px, transparent 1px 0.55em),
+    repeating-linear-gradient(-60deg, color-mix(in srgb, var(--ve-foil) 14%, transparent) 0 1px, transparent 1px 0.55em); }
+.ve-gift-front::before { content: ''; position: absolute; inset: 0.45em; border: 1px solid color-mix(in srgb, var(--ve-foil) 70%, transparent); border-radius: 0.35em; }
+.ve-gift-front-rule { position: absolute; left: 0; right: 0; top: 0; height: 0.35em; background: linear-gradient(90deg, color-mix(in srgb, var(--ve-foil) 55%, black), var(--ve-foil) 30%, color-mix(in srgb, var(--ve-foil) 55%, white) 50%, var(--ve-foil) 70%, color-mix(in srgb, var(--ve-foil) 55%, black)); }
+.ve-gift-front-word { position: absolute; left: 0; right: 0; top: 0.95em; margin: 0; text-align: center; font-family: var(--ve-title); font-style: italic; font-size: 1.55em; line-height: 1; letter-spacing: 0.01em; color: var(--ve-foil); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35); }
+.ve-gift-front-knot { position: absolute; left: 50%; top: 58%; width: 2.6em; height: 2.6em; margin: -1.3em 0 0 -1.3em; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--ve-foil) 70%, white) 0%, var(--ve-foil) 45%, color-mix(in srgb, var(--ve-foil) 60%, black) 100%); box-shadow: 0 0.15em 0.4em rgba(0, 0, 0, 0.45); }
+.ve-gift-front-knot i { position: absolute; top: 50%; width: 5em; height: 0.5em; margin-top: -0.25em; background: linear-gradient(to bottom, color-mix(in srgb, var(--ve-foil) 70%, white), var(--ve-foil) 50%, color-mix(in srgb, var(--ve-foil) 70%, black)); z-index: -1; }
+.ve-gift-front-knot i:nth-child(1) { right: 1.6em; }
+.ve-gift-front-knot i:nth-child(2) { left: 1.6em; }
+
+/* The lifted card and the dim behind it. */
+.ve-gift-dim { position: fixed; inset: 0; z-index: 10; background: rgba(5, 10, 38, 0.55); opacity: 0; pointer-events: none; transition: opacity 0.5s ease; -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+.ve-gift-dim.is-on { opacity: 1; pointer-events: auto; }
+.ve-gift-flyer { position: fixed; z-index: 11; transform-origin: 0 0; perspective: 1600px; will-change: transform; }
+.ve-gift-lifting { transition: transform 0.52s cubic-bezier(0.2, 0.8, 0.2, 1), clip-path 0.52s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.ve-gift-turning { transition: transform 0.76s cubic-bezier(0.22, 0.9, 0.35, 1); }
+.ve-gift-returning { transition: transform 0.56s cubic-bezier(0.45, 0.05, 0.3, 1); }
+.ve-gift-sinking { transition: transform 0.38s cubic-bezier(0.5, 0, 0.75, 0), clip-path 0.38s cubic-bezier(0.5, 0, 0.75, 0); }
+.ve-gift-turn { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform 0.76s cubic-bezier(0.22, 0.9, 0.35, 1); }
+.ve-gift-returning .ve-gift-turn { transition-duration: 0.56s; }
+.ve-gift-turn.is-turned { transform: rotateY(180deg); }
+.ve-gift-side { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 0.55em; box-shadow: 0 1.4em 3em rgba(0, 0, 0, 0.45), 0 0 1.4em rgba(255, 248, 211, 0.25); }
+.ve-gift-side-front { border-radius: 9px; }
+.ve-gift-face { transform: rotateY(180deg); display: flex; flex-direction: column; justify-content: center; gap: 0.32em; padding: 1.25em 1.55em; overflow: hidden; color: var(--ve-navy); text-align: left;
+  background-color: #fffaf0; background-image: var(--ve-paper); background-size: cover; }
+.ve-gift-face p { margin: 0; }
+.ve-gift-frame { position: absolute; inset: 0.55em; border: 1px solid color-mix(in srgb, var(--ve-foil) 55%, transparent); border-radius: 0.4em; pointer-events: none; }
+.ve-gift-frame i { position: absolute; width: 0.9em; height: 0.9em; border-color: var(--ve-foil); border-style: solid; border-width: 0; }
+.ve-gift-frame i:nth-child(1) { top: -3px; left: -3px; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 5px; }
+.ve-gift-frame i:nth-child(2) { top: -3px; right: -3px; border-top-width: 2px; border-right-width: 2px; border-top-right-radius: 5px; }
+.ve-gift-frame i:nth-child(3) { bottom: -3px; left: -3px; border-bottom-width: 2px; border-left-width: 2px; border-bottom-left-radius: 5px; }
+.ve-gift-frame i:nth-child(4) { bottom: -3px; right: -3px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 5px; }
+.ve-gift-kicker { font: 600 0.58em/1 system-ui, -apple-system, sans-serif; letter-spacing: 0.34em; text-transform: uppercase; color: color-mix(in srgb, var(--ve-foil) 70%, var(--ve-navy)); padding-right: 2.2em; }
+[data-voice-ecard] .ve-gift-title { font-family: var(--ve-face); font-style: var(--ve-face-style); font-weight: 600; font-size: 1.3em; line-height: 1.12; }
+[data-voice-ecard] .ve-gift-amount { font-family: var(--ve-title); font-size: 2.3em; line-height: 1; font-weight: 700; letter-spacing: -0.01em; color: var(--ve-navy); }
+[data-voice-ecard] .ve-gift-note { font-family: var(--ve-face); font-style: var(--ve-face-style); font-size: 0.98em; line-height: 1.25; }
+.ve-gift-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 0.9em; margin-top: 0.35em; }
+.ve-gift-how { flex: 1 1 auto; font: 400 0.66em/1.3 system-ui, -apple-system, sans-serif; opacity: 0.78; }
+.ve-gift-link { flex: none; display: inline-flex; align-items: center; min-height: 2.3em; padding: 0 1.1em; border-radius: 999px; background: var(--ve-navy); color: #fff; border: 2px solid var(--ve-foil); font: 700 0.74em/1 system-ui, -apple-system, sans-serif; text-decoration: none; white-space: nowrap; }
+.ve-gift-link:hover { box-shadow: 0 0 10px var(--ve-foil); }
+.ve-gift-link:focus-visible, .ve-gift-close:focus-visible { outline: 2px solid var(--ve-foil); outline-offset: 3px; }
+.ve-gift-close { position: absolute; top: 0.6em; right: 0.6em; width: 44px; height: 44px; border-radius: 50%; padding: 0; border: 0; background: transparent; color: var(--ve-navy); display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: 0.7; }
+.ve-gift-close:hover { opacity: 1; }
+
+/* Reduced motion: no glint, no lift, no turn. The face fades in where it ends, and out. */
+.ve-gift-calm.ve-gift-flyer { animation: ve-fade-in 0.32s ease both; }
+.ve-gift-calm.ve-gift-flyer.ve-gift-sinking { animation: none; opacity: 0; transition: opacity 0.32s ease; }
+.ve-gift-calm .ve-gift-turn { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .ve-gift-pocket[data-glint] .ve-gift-peek, .ve-gift-pocket[data-glint] .ve-gift-peek::after { animation: none; }
+  .ve-gift-peek, .ve-gift-turn, .ve-gift-flyer { transition: none !important; }
+  .ve-gift-dim { transition: opacity 0.32s ease; }
+}
+`

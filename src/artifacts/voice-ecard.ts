@@ -56,6 +56,22 @@ export type VoiceEcardSpec = {
    *  "Dear <their first name>," taken from that link's label, so one shared card greets each reader.
    *  Present only when on. Nothing for the owner's link, a group link, a forward, or no link. */
   greeting?: 'reader'
+  /** `gift:`: a gift card tucked in a slip pocket on the inside-left page. Present only
+   *  when the file has one. Never a code, a PIN or a card number: those go by the vendor's email. */
+  gift?: VoiceEcardGift
+  /** `layout: verse`: the letter keeps every line break of the body, so a poem's lines
+   *  stay lines. Present only when on. */
+  layout?: 'verse'
+}
+
+/** A gift on a card: what it is, and how to use it. Only the keys the file wrote are present. */
+export type VoiceEcardGift = {
+  title: string
+  amount?: string
+  note?: string
+  link?: string
+  link_label?: string
+  how?: string
 }
 
 /** The colour a card's envelope takes when the file does not name one: BlessOut's holiday
@@ -79,7 +95,7 @@ export function linerFor(spec: { envelope: EnvelopeChoice; occasion: VoiceEcardO
 }
 
 /** The front matter keys only a card takes. */
-export const VOICE_ECARD_KEYS = ['from', 'occasion', 'envelope', 'inner', 'background', 'cinemagraph', 'font', 'audio', 'names', 'greeting'] as const
+export const VOICE_ECARD_KEYS = ['from', 'occasion', 'envelope', 'inner', 'background', 'cinemagraph', 'font', 'audio', 'names', 'greeting', 'gift', 'layout'] as const
 
 /** Lines a card cannot carry, refused in words rather than dropped. */
 export const NOT_ON_A_VOICE_ECARD = ['voice', 'narration', 'narrationHash', 'file'] as const
@@ -96,6 +112,44 @@ export function isVoiceEcardUrl(v: unknown): v is string {
   if (typeof v !== 'string' || !v || v.length > 2000 || /\s/.test(v)) return false
   if (v.startsWith('/') && !v.startsWith('//')) return true
   try { return new URL(v).protocol === 'https:' } catch { return false }
+}
+
+/** The lines a `gift:` block takes, each one line, with its longest. */
+export const GIFT_LINES = { title: 60, amount: 24, note: 120, link_label: 30, how: 140 } as const
+/** A key that names a card's secret: refused with its own reason, before "takes no". */
+const GIFT_SECRET_KEY = /code|pin|number|cvv|cvc|serial|barcode/i
+/** Eight or more digits in a row (spaces and dashes between allowed): a card number or a code. */
+const GIFT_SECRET_VALUE = /\d(?:[\s-]?\d){7,}/
+const GIFT_SECRET = 'a gift card\'s code, PIN or number never go on a page: send them through the vendor\'s own email'
+
+/** A `gift:` block, checked: a title, and optionally an amount, a note, an https link with its
+ *  label, and a line on how to use it. Unknown keys and any card secret are refused in words. */
+export function parseVoiceEcardGift(v: unknown): { ok: true; gift: VoiceEcardGift } | { ok: false; error: string } {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false, error: 'gift must be a block: title:, and optionally amount:, note:, link:, link_label: and how:' }
+  const d = v as Record<string, unknown>
+  for (const k of Object.keys(d)) if (GIFT_SECRET_KEY.test(k)) return { ok: false, error: `gift takes no ${k}: ${GIFT_SECRET}` }
+  for (const k of Object.keys(d)) if (k !== 'link' && !(k in GIFT_LINES)) return { ok: false, error: `gift takes no ${k}: it takes title:, amount:, note:, link:, link_label: and how:` }
+  const gift: Partial<VoiceEcardGift> = {}
+  for (const [k, max] of Object.entries(GIFT_LINES) as [keyof typeof GIFT_LINES, number][]) {
+    const raw = d[k]
+    if (raw === undefined || raw === null) continue
+    const line = typeof raw === 'number' && Number.isFinite(raw) ? String(raw) : typeof raw === 'string' ? raw.trim() : null
+    if (line === null || !line || line.length > max || /[\r\n]/.test(line)) {
+      return { ok: false, error: k === 'title' ? `gift needs title: one line saying what it is, 1 to ${max} characters` : `gift ${k} must be one line, at most ${max} characters` }
+    }
+    if (GIFT_SECRET_VALUE.test(line)) return { ok: false, error: `gift ${k} holds a long number: ${GIFT_SECRET}` }
+    gift[k] = line
+  }
+  if (!gift.title) return { ok: false, error: `gift needs title: one line saying what it is, 1 to ${GIFT_LINES.title} characters` }
+  if (d.link !== undefined && d.link !== null) {
+    if (typeof d.link !== 'string' || !d.link.startsWith('https://') || !isVoiceEcardUrl(d.link)) return { ok: false, error: 'gift link must be an https address' }
+    gift.link = d.link
+  }
+  // In the order the file reads, title first, so a stored gift compares equal however it was written.
+  const order: (keyof VoiceEcardGift)[] = ['title', 'amount', 'note', 'link', 'link_label', 'how']
+  const out = {} as VoiceEcardGift
+  for (const k of order) if (gift[k] !== undefined) (out as Record<string, string>)[k] = gift[k]!
+  return { ok: true, gift: out }
 }
 
 /** Inline timings, checked: a non-empty array of `{w, s, e, br?}` in order. */
@@ -170,6 +224,16 @@ export function parseVoiceEcard(d: Record<string, unknown>, body: string): { ok:
     if (v === 'reader') spec.greeting = 'reader'
     else if (v !== 'off' && v !== false) return { ok: false, error: 'greeting must be reader or off on a voice eCard' }
   }
+  if (d.gift !== undefined && d.gift !== null) {
+    const g = parseVoiceEcardGift(d.gift)
+    if (!g.ok) return { ok: false, error: g.error }
+    spec.gift = g.gift
+  }
+  if (d.layout !== undefined && d.layout !== null) {
+    const v = typeof d.layout === 'string' ? d.layout.trim().toLowerCase() : d.layout
+    if (v !== 'verse') return { ok: false, error: 'layout must be verse on a voice eCard (or left out, for a letter in paragraphs)' }
+    spec.layout = 'verse'
+  }
   let timingsUrl: string | undefined
   if (d.timings !== undefined && d.timings !== null) {
     if (typeof d.timings === 'string') {
@@ -234,6 +298,31 @@ export function withLines(paras: { word: string; index: number }[][]): { word: s
     const cuts = letterLineBreaksIn(p.map((x) => x.word), i === 0, i === paras.length - 1)
     const lines: { word: string; index: number }[][] = [[]]
     p.forEach((x, k) => { lines[lines.length - 1].push(x); if (cuts.includes(k) && k < p.length - 1) lines.push([]) })
+    return lines
+  })
+}
+
+/** `layout: verse`: the word indexes after which each line of the text ends (stanza ends too), counting
+ *  only the words `counts` keeps, so the indexes are the timings' when `counts` is letterMismatch's
+ *  rule (a word that normalizes to nothing, a dash, is not a timed word). */
+export function verseBreaks(text: string, counts: (word: string) => boolean): number[] {
+  const out: number[] = []
+  let n = 0
+  for (const line of text.split(/\r?\n/)) {
+    const before = n
+    for (const w of line.split(/\s+/)) if (w && counts(w)) n++
+    if (n > before) out.push(n - 1)
+  }
+  return out
+}
+
+/** A letter's paragraphs as lines that end where a poem's lines end (`breaks`, from verseBreaks),
+ *  and nowhere else: the stanzas stay the paragraphs, and every word keeps its index. */
+export function withVerse(paras: { word: string; index: number }[][], breaks: number[]): { word: string; index: number }[][][] {
+  const at = new Set(breaks)
+  return paras.map((p) => {
+    const lines: { word: string; index: number }[][] = [[]]
+    p.forEach((x, k) => { lines[lines.length - 1].push(x); if (at.has(x.index) && k < p.length - 1) lines.push([]) })
     return lines
   })
 }
@@ -370,6 +459,57 @@ export function closeSpot(g: SpreadGeometry): { top: number; left: number } {
 
 /** Whether the open card says "Tilt your phone to see the whole card". */
 export const tiltHint = (phase: VoiceEcardPhase, v: ViewportSize) => phase === 'open' && onePage(v)
+
+// ---- The gift: a slip pocket on the inside-left page, and the card lifted out of it.
+
+/** The pocket is laid out at this reference size (the peeking card above its mouth included) and
+ *  scaled with the card, like the letter's page. */
+export const REF_POCKET = { w: 300, h: 170 } as const
+/** The gift card's shape, a gift card's own (wider than tall). */
+export const GIFT_ASPECT = 1.45
+
+/** Where the pocket sits: on the inside-left page of a spread, low and centred; on a portrait phone,
+ *  which shows only the letter's page, just under that page. `scale` is applied to REF_POCKET. */
+export function pocketSpot(g: SpreadGeometry, one: boolean): { top: number; left: number; scale: number } {
+  if (!one) {
+    const s = g.scale
+    return { top: g.pTop + g.ph - (REF_POCKET.h + 34) * s, left: g.spineX - g.pw + (g.pw - REF_POCKET.w * s) / 2, scale: s }
+  }
+  const below = g.vh - (g.pTop + g.ph) - 2 * g.margin
+  const s = Math.max(0.3, Math.min(g.scale * 0.8, below / REF_POCKET.h, (g.vw - 2 * g.margin) / REF_POCKET.w))
+  const fits = below >= REF_POCKET.h * s
+  // With no room under the page (a short phone), the pocket tucks over the page's lower edge.
+  const top = fits ? g.pTop + g.ph + g.margin : g.vh - g.margin - REF_POCKET.h * s
+  return { top, left: (g.vw - REF_POCKET.w * s) / 2, scale: s }
+}
+
+/** The gift's face, lifted out and turned over: centred, as large as reads well, with air round it. */
+export function giftFaceBox(v: ViewportSize): Box {
+  const air = Math.max(16, Math.min(32, Math.min(v.vw, v.vh) * 0.05))
+  const width = Math.min(440, v.vw - 2 * air, (v.vh - 2 * air) * GIFT_ASPECT)
+  const height = width / GIFT_ASPECT
+  return { top: (v.vh - height) / 2, left: (v.vw - width) / 2, width, height }
+}
+
+export type GiftPhase = 'pocket' | 'lifting' | 'turning' | 'shown' | 'returning' | 'sinking'
+/** Out of the pocket, then over and into the middle; back the same way, faster. */
+export const GIFT_LIFT_MS = 520
+export const GIFT_TURN_MS = 760
+export const GIFT_RETURN_MS = 560
+export const GIFT_SINK_MS = 380
+/** How long after the voice ends (or the card opens, with no voice) the peeking card first glints. */
+export const GIFT_GLINT_AFTER_MS = 2000
+
+/** The gift phase that follows `p` on its timer; null when it waits for the reader. */
+export function nextGiftPhase(p: GiftPhase): { next: GiftPhase; after: number } | null {
+  switch (p) {
+    case 'lifting': return { next: 'turning', after: GIFT_LIFT_MS }
+    case 'turning': return { next: 'shown', after: GIFT_TURN_MS }
+    case 'returning': return { next: 'sinking', after: GIFT_RETURN_MS }
+    case 'sinking': return { next: 'pocket', after: GIFT_SINK_MS }
+    default: return null
+  }
+}
 
 /** The wrap cover rule: a cover is a landscape image whose RIGHT half is the front cover (its left
  *  half is the back). Drawn on the 3:4 front at twice its width, pinned right. */

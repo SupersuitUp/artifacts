@@ -73,3 +73,16 @@ export function dateLine(iso: string): string {
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })
 }
+
+/** `layout: verse`: the body as a poem, every line kept. Markdown's marks are dropped (a quote's
+ *  `>`, a heading's `#`, emphasis, a hard break's trailing `\` or spaces) and blank lines between
+ *  stanzas fold to one, so the words are the words the timings say, in the lines the body has. */
+export function verseText(markdown: string): string {
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n').map((l) => l
+    .replace(/^\s*(?:>\s?)+/, '').replace(/^\s*#{1,6}\s+/, '')
+    .replace(/\\$/, '').replace(/[*_`~]+/g, '').trim())
+  const out: string[] = []
+  for (const l of lines) if (l || (out.length && out[out.length - 1] !== '')) out.push(l)
+  while (out.length && out[out.length - 1] === '') out.pop()
+  return out.join('\n')
+}

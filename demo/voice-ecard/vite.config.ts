@@ -1,7 +1,8 @@
 // The voice eCard demo: the scene straight from src/, with a sample Thanksgiving card.
 //   ./make-audio.sh            (once: the sample voice and its timings, into public/)
 //   npx vite demo/voice-ecard --config demo/voice-ecard/vite.config.ts --port 5199
-// Query: ?brand=1 (envelope: brand with a seal), ?nocover=1, ?bg=<BlessOut background name>.
+// Query: ?brand=1 (envelope: brand with a seal), ?nocover=1, ?bg=<BlessOut background name>,
+// ?nogift=1 (no gift in the pocket), ?poem=1 (a short poem, layout: verse).
 // The art is read from a BlessOut checkout beside this repo (BLESSOUT, default github-repos/other-repos/blesscompanion).
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
