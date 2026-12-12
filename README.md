@@ -1611,6 +1611,36 @@ Thank you for this year.
 | `names:` | `off` hides every "To:" and "From:" label: on the letter peeking out of the envelope, on the open card, and on a front with no `cover:`. Use it when the letter already greets the reader and signs off. `to:` is still required (it names the reader for links). Default `on`. |
 | `greeting:` | `reader` greets each reader by name: opened through one named reader's per-reader link, the letter's first line is "Dear <first name>,", the first word of that link's label, in the letter's own face. One shared card then greets every person it is sent to. The owner's link, a group link, a forward, or a label whose first word is not a name (markup, an address, a number) draws no greeting. Only that one word of the label reaches the page. Default `off`. |
 
+| `layout:` | `verse` keeps every line break of the body as a line of the letter, so a poem's lines stay lines inside a stanza. The body's words are matched to the timings' words in order (the rule the publish check uses), so the read-along still lights word by word; stanzas stay where the timings' `br: 1` paragraph ends are. A body whose words do not match the timings draws the letter as before. Without the line, the letter is drawn exactly as before. |
+| `gift:` | A gift card tucked in a slip pocket (below). |
+
+**A gift (`gift:`).** A card can carry a gift the way a paper card does: a gift card tucked in a slip
+pocket. On the open card the pocket sits low on the inside-left page (on a phone held upright, which
+shows one page, just under it), in the letter's paper with a thumb notch and foil stitching, the
+gift card's top edge peeking out. Once the letter's voice has finished (or 2 s after a card with no
+voice opens) a slow glint crosses the peeking edge every few seconds. The pocket is a button ("Open
+your gift"; Enter or Space too): the card lifts out of the pocket, turns over to its face, centred
+and enlarged over a dimmed card. The face is drawn in the card's own palette (paper, navy ink, foil,
+the letter's face), never a vendor's logo or look: who it is from, the title, the amount large, the
+note, the `how` line small, and the link as a button. A tap outside, the close button or Esc puts
+it back the same way (Esc puts the gift back before it closes the card). Reduced motion: no glint,
+no flight, no turn; the face fades in and out. A card with no `gift:` draws exactly what it drew before.
+
+```yaml
+gift:
+  title: Dinner for two at the Corner Table   # required, one line, at most 60 characters
+  amount: $200                                # optional, at most 24
+  note: For you and the family, on me.        # optional, one line, at most 120
+  link: https://example.com/menu              # optional, https only
+  link_label: See the menu                    # optional, default "Open"
+  how: The card code is in your email.        # optional, one line, at most 140: how to redeem it
+```
+
+**A card's codes never go on a page.** There is no line for a gift card's code, PIN or number, and a
+key named like one (`code`, `pin`, `number`, `card_number`, `cvv` ...) is refused with that reason,
+as is any line holding eight or more digits in a row. The sender sends the code through the
+vendor's own email; `how:` says where to find it. Any other key is refused in words too.
+
 Every address is https or a path on the host; a local file is uploaded by the publisher first. A
 voice eCard takes no `voice:` or `narration:` (its voice is `audio:`), and any voice eCard line on
 another kind of page is refused. A republish that leaves `template:` out stays a voice eCard; one

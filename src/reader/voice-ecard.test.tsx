@@ -7,6 +7,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { VoiceEcard, type VoiceEcardProps } from './voice-ecard.js'
 import { LISTENED } from './page-bridge.js'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { join, dirname } from 'node:path'
 import { REF_PAGE, REF_LETTER_FONT, closeSpot, letterFontPx, spreadGeom, type VoiceEcardTiming } from '../artifacts/voice-ecard.js'
 
 const WORDS: VoiceEcardTiming[] = [
@@ -354,5 +356,139 @@ describe('the letter on the open card', () => {
   it('draws the brand seal on the flap when it has one', () => {
     render({ seal: <svg data-test-mark /> })
     expect(q('.ve-seal [data-test-mark]')).not.toBeNull()
+  })
+})
+
+// A card with no gift: renders byte for byte as it did before `gift:` existed. The golden was
+// written by the release before the gift (0.81.0) from this same file; regenerate it only on
+// purpose, with WRITE_GOLDEN=1, and say why in the commit.
+describe('a card with no gift is unchanged', () => {
+  const GOLDEN = join(__dirname, '__golden__', 'voice-ecard-no-gift.json')
+  it('the closed envelope and the open card are the markup they were before gift: existed', async () => {
+    const closed = render().innerHTML
+    click(q('.ve-letter'))
+    await openAll()
+    const open = document.body.innerHTML
+    const got = { closed, open }
+    if (process.env.WRITE_GOLDEN) { mkdirSync(dirname(GOLDEN), { recursive: true }); writeFileSync(GOLDEN, JSON.stringify(got, null, 1) + '\n') }
+    const want = JSON.parse(readFileSync(GOLDEN, 'utf8')) as typeof got
+    expect(got.closed).toBe(want.closed)
+    expect(got.open).toBe(want.open)
+  })
+})
+
+describe('the gift in the pocket', () => {
+  const GIFT = { title: 'Dinner for two', amount: '$200', note: 'For you and Robin, on me.', link: 'https://www.example.com/menu', how: 'The code is in your email from the vendor.' }
+  const openCard = async (over: Partial<VoiceEcardProps> = {}) => { render(over); click(q('.ve-letter')); await openAll() }
+  const giftPhase = () => q('[data-gift-flyer]')?.getAttribute('data-gift-phase') ?? 'pocket'
+
+  it('no gift, no pocket; a gift draws its pocket only on the open card, as a real button', async () => {
+    await openCard()
+    expect(q('[data-gift-pocket]')).toBeNull()
+    for (const r of roots.splice(0)) act(() => r.unmount())
+    document.body.innerHTML = ''
+    render({ gift: GIFT })
+    expect(q('[data-gift-pocket]')).toBeNull()
+    click(q('.ve-letter'))
+    await openAll()
+    const btn = q<HTMLButtonElement>('[data-gift-pocket]')!
+    expect(btn.tagName).toBe('BUTTON')
+    expect(btn.getAttribute('aria-label')).toBe('Open your gift')
+  })
+  it('a tap lifts the card out, turns it over to its face, and a tap outside puts it back', async () => {
+    await openCard({ gift: GIFT })
+    click(q('[data-gift-pocket]'))
+    expect(giftPhase()).toBe('lifting')
+    await advance(520); expect(giftPhase()).toBe('turning')
+    await advance(760); expect(giftPhase()).toBe('shown')
+    const face = q('[role="dialog"][aria-label="Your gift"]')!
+    expect(face.textContent).toContain('Dinner for two')
+    expect(face.textContent).toContain('$200')
+    expect(face.textContent).toContain('For you and Robin, on me.')
+    expect(face.textContent).toContain('The code is in your email from the vendor.')
+    const a = face.querySelector<HTMLAnchorElement>('a[data-gift-link]')!
+    expect(a.href).toBe('https://www.example.com/menu')
+    expect(a.textContent).toContain('Open')
+    expect(a.target).toBe('_blank')
+    expect(a.rel).toContain('noopener')
+    click(q('[data-gift-dim]'))
+    expect(giftPhase()).toBe('returning')
+    await advance(560); expect(giftPhase()).toBe('sinking')
+    await advance(380)
+    expect(q('[data-gift-flyer]')).toBeNull()
+    expect(phase()).toBe('open')
+  })
+  it('the link takes its label; Esc puts the gift back before it closes the card', async () => {
+    await openCard({ gift: { ...GIFT, link_label: 'See the menu' } })
+    click(q('[data-gift-pocket]'))
+    await advance(520); await advance(760)
+    expect(q('a[data-gift-link]')!.textContent).toContain('See the menu')
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    expect(giftPhase()).toBe('returning')
+    expect(phase()).toBe('open')
+    click(q('[data-gift-close]'))
+    expect(phase()).toBe('open')
+  })
+  it('a gift with no link draws no button', async () => {
+    await openCard({ gift: { title: 'A book of your choosing' } })
+    click(q('[data-gift-pocket]'))
+    await advance(520); await advance(760)
+    expect(q('a[data-gift-link]')).toBeNull()
+  })
+  it('reduced motion: no flight, no turn; the face fades in and out', async () => {
+    reducedMotion = true
+    await openCard({ gift: GIFT })
+    click(q('[data-gift-pocket]'))
+    expect(giftPhase()).toBe('shown')
+    click(q('[data-gift-close]'))
+    await advance(320)
+    expect(q('[data-gift-flyer]')).toBeNull()
+  })
+  it('the peeking card glints 2 s after a card with no voice opens', async () => {
+    await openCard({ gift: GIFT, audio: undefined, words: undefined })
+    expect(q('[data-gift-pocket]')!.hasAttribute('data-glint')).toBe(false)
+    await advance(2000)
+    expect(q('[data-gift-pocket]')!.hasAttribute('data-glint')).toBe(true)
+  })
+  it('with a voice, it glints only once the voice has finished', async () => {
+    await openCard({ gift: GIFT })
+    await advance(5000)
+    expect(q('[data-gift-pocket]')!.hasAttribute('data-glint')).toBe(false)
+    act(() => { q('audio')!.dispatchEvent(new Event('ended')) })
+    await advance(2000)
+    expect(q('[data-gift-pocket]')!.hasAttribute('data-glint')).toBe(true)
+  })
+})
+
+describe('layout: verse', () => {
+  const POEM: VoiceEcardTiming[] = ['Roses', 'are', 'red,', 'violets', 'blue,', 'thank', 'you', 'Robin.'].map((w, i) => ({ w, s: 4 + i, e: 4.6 + i, ...(i === 4 ? { br: 1 } : {}) }))
+  const VERSE = 'Roses are red,\nviolets blue,\n\nthank you\nRobin.'
+  it('keeps each line of a stanza as a line, stanzas as paragraphs, every word timed', async () => {
+    render({ words: POEM, letter: VERSE, verse: VERSE })
+    expect(q('.ve-letter .ve-preview')!.textContent).toBe('Roses are red,\nviolets blue,\nthank you\nRobin.')
+    click(q('.ve-letter'))
+    await openAll()
+    const paras = [...document.querySelectorAll('[data-voice-ecard-letter] .ve-para')]
+    expect(paras.length).toBe(2)
+    expect(paras.map((p) => p.querySelectorAll('[data-letter-break]').length)).toEqual([1, 1])
+    expect(paras[0].innerHTML.indexOf('data-letter-break')).toBeGreaterThan(paras[0].innerHTML.indexOf('red,'))
+    expect(paras[0].innerHTML.indexOf('data-letter-break')).toBeLessThan(paras[0].innerHTML.indexOf('violets'))
+    expect(document.querySelectorAll('[data-voice-ecard-letter] [data-word]').length).toBe(POEM.length)
+  })
+  it('the highlight still lands word by word', async () => {
+    render({ words: POEM, letter: VERSE, verse: VERSE })
+    click(q('.ve-letter'))
+    await openAll()
+    let t = 0
+    Object.defineProperty(q<HTMLAudioElement>('audio')!, 'currentTime', { configurable: true, get: () => t, set: (v) => { t = v } })
+    click(q('.ve-listen'))
+    t = 7.2; await advance(40)
+    expect(q('.ve-saying')!.textContent!.trim()).toBe('violets')
+  })
+  it('without verse, the same letter runs as before', async () => {
+    render({ words: POEM, letter: VERSE })
+    click(q('.ve-letter'))
+    await openAll()
+    expect(q('[data-voice-ecard-letter] .ve-para')!.querySelectorAll('[data-letter-break]').length).toBe(0)
   })
 })

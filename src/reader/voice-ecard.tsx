@@ -21,11 +21,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import {
   CLOSE_MS, FADE_MS, WRAP_FRONT, cardBox, closeSpot, letterFromText, letterParagraphs, letterPreview, withLines, nextPhase, reachedLastWord, readAlong,
   spreadGeom, tiltHint, viewportSize, wordState, REF_PAGE, REF_LETTER_FONT, type Box, type VoiceEcardPhase, type VoiceEcardTiming,
+  onePage, pocketSpot, nextGiftPhase, verseBreaks, withVerse, GIFT_GLINT_AFTER_MS, type GiftPhase, type VoiceEcardGift,
 } from '../artifacts/voice-ecard.js'
+import { normalizeWord } from '../artifacts/narration.js'
+import { GiftFlyer, GiftPocket, type GiftFlight } from './voice-ecard-gift.js'
 import { LISTENED } from './page-bridge.js'
 import { bringIntoView, shouldFollow, watchReaderScroll } from './follow-voice.js'
 import { VoiceReply, VOICE_REPLY_CSS, REPLY_SHEET_CSS, type ReplyKept } from './voice-reply.js'
-import { VOICE_ECARD_CSS } from './voice-ecard-css.js'
+import { GIFT_CSS, VOICE_ECARD_CSS } from './voice-ecard-css.js'
 
 export type VoiceEcardProps = {
   /** The id of the element the comment layer reads (the letter's block lives inside it). */
@@ -75,6 +78,27 @@ export type VoiceEcardProps = {
   blockId: string
   /** The date line under the letter. */
   dateLine?: string
+  /** `gift:`: a gift card in a slip pocket on the open card's inside-left page. */
+  gift?: VoiceEcardGift
+  /** `layout: verse`: the body as written, its line breaks kept as the letter's lines. The words
+   *  are matched to the timings in order (as letterMismatch compares them), so the read-along is
+   *  unchanged; a body whose words do not match the timings falls back to the plain letter. */
+  verse?: string
+}
+
+/** A letter's lines: the poem's own when `verse` is set and its words line up with the timings,
+ *  else the letter rule (withLines). */
+function letterLinesFor(words: VoiceEcardTiming[], letter: string, verse: string | undefined) {
+  if (verse !== undefined) {
+    if (words.length) {
+      const counted = (w: string) => normalizeWord(w) !== ''
+      const n = verse.split(/\s+/).filter((w) => w && counted(w)).length
+      if (n === words.length) return withVerse(letterParagraphs(words), verseBreaks(verse, counted))
+    } else {
+      return withVerse(letterFromText(verse), verseBreaks(verse, () => true))
+    }
+  }
+  return withLines(words.length ? letterParagraphs(words) : letterFromText(letter))
 }
 
 const isTouch = () => typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 768)
@@ -232,13 +256,39 @@ export function VoiceEcard(p: VoiceEcardProps) {
   }, [sheet])
   useEffect(() => { if (phase !== 'open') setSheet(false) }, [phase])
 
-  // Esc closes the reply sheet when it is open, else the open card.
+  // The gift: in its pocket until a tap lifts it out (voice-ecard-gift.tsx). Its phases run on
+  // their own timers; reduced motion goes straight to the face and fades back.
+  const [gift, setGift] = useState<GiftPhase>('pocket')
+  const [flight, setFlight] = useState<GiftFlight | null>(null)
+  const [voiceDone, setVoiceDone] = useState(false)
+  const [glint, setGlint] = useState(false)
+  const pocketRef = useRef<HTMLButtonElement>(null)
+  const openGift = (f: GiftFlight) => { setFlight(f); setGift(calm || reduced() ? 'shown' : 'lifting') }
+  const closeGift = useCallback(() => setGift((g) => (g === 'shown' || g === 'turning' || g === 'lifting' ? (calm || reduced() ? 'sinking' : 'returning') : g)), [calm])
+  useEffect(() => {
+    const n = nextGiftPhase(gift)
+    if (!n) return
+    const t = setTimeout(() => {
+      setGift(n.next)
+      if (n.next === 'pocket') { setFlight(null); pocketRef.current?.focus() }
+    }, gift === 'sinking' && (calm || reduced()) ? FADE_MS : n.after)
+    return () => clearTimeout(t)
+  }, [gift, calm])
+  useEffect(() => { if (phase !== 'open') { setGift('pocket'); setFlight(null); setGlint(false); setVoiceDone(false) } }, [phase])
+  // The peeking card glints once the voice has finished, or soon after a card with no voice opens.
+  useEffect(() => {
+    if (phase !== 'open' || !p.gift || glint || (p.audio && !voiceDone)) return
+    const t = setTimeout(() => setGlint(true), GIFT_GLINT_AFTER_MS)
+    return () => clearTimeout(t)
+  }, [phase, p.gift, p.audio, voiceDone, glint])
+
+  // Esc puts the gift back when it is out, else closes the reply sheet when it is open, else the card.
   useEffect(() => {
     if (phase !== 'open') return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') (sheet ? closeSheet() : close()) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') (gift !== 'pocket' ? closeGift() : sheet ? closeSheet() : close()) }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [phase, close, sheet, closeSheet])
+  }, [phase, close, sheet, closeSheet, gift, closeGift])
 
   const geom = useMemo(() => (typeof window === 'undefined' ? null : spreadGeom(viewportSize(window))), [tick, phase]) // eslint-disable-line react-hooks/exhaustive-deps
   const flyer: CSSProperties | undefined = from && geom && phase !== 'idle' ? cardBox(phase, from, flown, geom) : undefined
@@ -247,19 +297,21 @@ export function VoiceEcard(p: VoiceEcardProps) {
   const pageBox: CSSProperties | undefined = phase === 'open' && geom ? { top: geom.pTop, left: geom.spineX, width: REF_PAGE.w, height: REF_PAGE.h, transform: `scale(${geom.scale})` } : undefined
   const closeBox: CSSProperties | undefined = phase === 'open' && geom ? closeSpot(geom) : undefined
   const tilt = phase === 'open' && typeof window !== 'undefined' && tiltHint(phase, viewportSize(window))
+  const pocket = phase === 'open' && p.gift && geom ? pocketSpot(geom, onePage(geom)) : null
 
   const vars = {
     '--ve-env': p.envelope, '--ve-liner': p.liner, '--ve-paper': p.paper, '--ve-foil': p.foil, '--ve-navy': p.navy,
     '--ve-face': p.face, '--ve-face-style': p.italic ? 'italic' : 'normal', '--ve-title': p.title,
   } as CSSProperties
   // The peek shows the letter's own lines: the greeting and the sign-off on lines of their own.
-  const body = p.words?.length ? letterPreview(p.words) : withLines(letterFromText(p.letter)).map((q) => q.map((l) => l.map((x) => x.word).join(' ')).join('\n')).join('\n')
+  const body = p.verse !== undefined ? letterLinesFor(p.words ?? [], p.letter, p.verse).map((q) => q.map((l) => l.map((x) => x.word).join(' ')).join('\n')).join('\n')
+    : p.words?.length ? letterPreview(p.words) : withLines(letterFromText(p.letter)).map((q) => q.map((l) => l.map((x) => x.word).join(' ')).join('\n')).join('\n')
   const peek = p.greeting ? `${p.greeting}\n${body}` : body
   const helper = touch ? 'Tap me' : 'Hover over me'
 
   return (
     <div className="ve-root" data-voice-ecard data-phase={phase} style={vars}>
-      <style dangerouslySetInnerHTML={{ __html: VOICE_ECARD_CSS + VOICE_REPLY_CSS + REPLY_SHEET_CSS }} />
+      <style dangerouslySetInnerHTML={{ __html: VOICE_ECARD_CSS + VOICE_REPLY_CSS + REPLY_SHEET_CSS + (p.gift ? GIFT_CSS : '') }} />
       <div className="ve-bg" aria-hidden>
         {p.cinemagraph ? (
           <div className="ve-cinemagraph"><div className="ve-cinemagraph-inner">
@@ -319,12 +371,16 @@ export function VoiceEcard(p: VoiceEcardProps) {
       <div id={p.rootId} role={phase === 'open' ? 'dialog' : undefined} aria-modal={phase === 'open' ? true : undefined} aria-label={phase === 'open' ? `A card for ${p.to} from ${p.from}` : undefined}>
         {phase === 'open' && pageBox ? (
           <div className="ve-page-host" style={pageBox} data-voice-ecard-page>
-            <Letter {...p} onReply={openSheet} />
+            <Letter {...p} onReply={openSheet} onVoiceEnded={() => setVoiceDone(true)} />
           </div>
         ) : null}
       </div>
       {phase === 'open' && closeBox ? (
         <button type="button" className="ve-close" style={closeBox} onClick={close} aria-label="Close card"><CloseIcon /></button>
+      ) : null}
+      {pocket && p.gift ? <GiftPocket spot={pocket} glint={glint} hidden={gift !== 'pocket'} onOpen={openGift} buttonRef={pocketRef} /> : null}
+      {phase === 'open' && p.gift && flight && gift !== 'pocket' && geom ? (
+        <GiftFlyer gift={p.gift} from={p.from} phase={gift} flight={flight} viewport={geom} calm={calm || reduced()} onClose={closeGift} />
       ) : null}
       {tilt ? (
         <div className="ve-tilt" aria-hidden><span className="ve-tilt-phone" />Tilt your phone to see the whole card</div>
@@ -347,7 +403,7 @@ export function VoiceEcard(p: VoiceEcardProps) {
 }
 
 /** The inside-right page: who it is to and from, the voice, the letter following it, the reply. */
-function Letter(p: VoiceEcardProps & { onReply?: (at: number) => void }) {
+function Letter(p: VoiceEcardProps & { onReply?: (at: number) => void; onVoiceEnded?: () => void }) {
   const audio = useRef<HTMLAudioElement>(null)
   const pageRef = useRef<HTMLDivElement>(null)
   const litRef = useRef<HTMLSpanElement | null>(null)
@@ -355,7 +411,7 @@ function Letter(p: VoiceEcardProps & { onReply?: (at: number) => void }) {
   const [now, setNow] = useState(0)
   const heard = useRef(false)
   const words = p.words ?? []
-  const paras = useMemo(() => withLines(words.length ? letterParagraphs(words) : letterFromText(p.letter)), [words, p.letter])
+  const paras = useMemo(() => letterLinesFor(words, p.letter, p.verse), [words, p.letter, p.verse])
   const at = readAlong(words, now, playing)
 
   // The frame clock, not timeupdate (four times a second is too coarse to land on a word).
@@ -481,6 +537,7 @@ function Letter(p: VoiceEcardProps & { onReply?: (at: number) => void }) {
         <audio ref={audio} src={p.audio} preload="metadata" data-artifact-media={p.media}
           onEnded={() => {
             setPlaying(false)
+            p.onVoiceEnded?.()
             // A recording with no timings counts as heard when it ends.
             if (!heard.current && !words.length && p.media) { heard.current = true; window.dispatchEvent(new CustomEvent(LISTENED, { detail: { media: p.media } })) }
           }} />

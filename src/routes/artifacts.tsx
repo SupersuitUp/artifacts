@@ -65,7 +65,7 @@ import { readerGreeting } from '../artifacts/voice-ecard.js'
 import { Recorder } from '../reader/recorder.js'
 import { createRecordRoutes } from './record-routes.js'
 import { RECORD_BATCH_ID, firstWaiting, type RecordStore } from '../artifacts/record-store.js'
-import { dateLine, letterBlockId, letterText, recordingName, voiceEcardLook, voiceEcardWords } from '../artifacts/voice-ecard-page.js'
+import { dateLine, letterBlockId, letterText, recordingName, verseText, voiceEcardLook, voiceEcardWords } from '../artifacts/voice-ecard-page.js'
 import { PageAnalytics } from '../reader/page-analytics.js'
 import { analyticsPlan, type AnalyticsConfig } from '../reader/analytics-plan.js'
 import { createPersonalRoutes } from './personal-routes.js'
@@ -1049,6 +1049,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
           seal={Mark ? <Mark className="ve-seal-mark" /> : undefined}
           mark={spec.mark && a.mark !== 'none' && config.supersuitCredit !== false} names={spec.names !== false} greeting={readerGreeting(spec, perReader) ?? undefined} reply={canShare} blockId={letterBlockId(a.to ?? '', spec.from)} dateLine={dateLine(a.createdAt)}
           artifactId={a.id} version={a.version ?? (a.versions?.length ?? 0) + 1} ownerName={owner} requireName={a.commentName === 'required' && perReader?.group === true}
+          gift={spec.gift} verse={spec.layout === 'verse' ? verseText(a.markdown) : undefined}
         />
         {perReader && !perReader.owner ? <QuietView id={a.id} rid={perReader.rid} sig={perReader.sig} token={perReader.token} /> : null}
         {await Analytics(a, { reader, perReader, untracked })}

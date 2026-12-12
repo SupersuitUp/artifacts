@@ -9,7 +9,8 @@ import {
   letterParagraphs, letterLines, letterPreview, readAlong, wordState, reachedLastWord, timingsFromJson, letterMismatch, type VoiceEcardPhase, type VoiceEcardTiming,
 } from './voice-ecard.js'
 import { ENVELOPE_PAPER, LINER_PAPER, LETTER_PAPER } from './voice-ecard-assets.js'
-import { LINER_FOR, LINER_FOR_ENVELOPE, linerFor, readerGreeting } from './voice-ecard.js'
+import { LINER_FOR, LINER_FOR_ENVELOPE, linerFor, readerGreeting, pocketSpot, giftFaceBox, REF_POCKET, verseBreaks, withVerse } from './voice-ecard.js'
+import { normalizeWord } from './narration.js'
 
 const WORDS: VoiceEcardTiming[] = [
   { w: 'Dear', s: 4.0, e: 4.3 }, { w: 'Robin,', s: 4.35, e: 4.9, br: 1 },
@@ -350,5 +351,94 @@ describe('a letter\'s greeting and sign-off keep their lines (the operator, 2026
   })
   it('the envelope\'s peek shows the same lines', () => {
     expect(letterPreview(timed('Dear Robin,\nThank you.\nWith love, Sam.'))).toBe('Dear Robin,\nThank you.\nWith love,\nSam.')
+  })
+})
+
+describe('gift: a gift card tucked in the card\'s pocket', () => {
+  const GIFT = 'gift:\n  title: Dinner for two at the Corner Table\n  amount: $200\n  note: For you and Robin, on me.\n  link: https://www.example.com/menu\n  link_label: See the menu\n  how: The card code is in your email from the vendor.\n'
+  it('takes a whole gift block, every line as written', () => {
+    const r = parseArtifactSource(src(BASE + GIFT))
+    if (!r.ok) throw new Error(r.error)
+    expect(r.meta.voiceEcard?.gift).toEqual({
+      title: 'Dinner for two at the Corner Table', amount: '$200', note: 'For you and Robin, on me.',
+      link: 'https://www.example.com/menu', link_label: 'See the menu', how: 'The card code is in your email from the vendor.',
+    })
+  })
+  it('needs only a title; the rest is left out, never stored empty', () => {
+    const r = parseArtifactSource(src(BASE + 'gift:\n  title: A book of your choosing\n'))
+    if (!r.ok) throw new Error(r.error)
+    expect(r.meta.voiceEcard?.gift).toEqual({ title: 'A book of your choosing' })
+    const none = parseArtifactSource(src(BASE))
+    expect(none.ok && none.meta.voiceEcard && 'gift' in none.meta.voiceEcard).toBe(false)
+  })
+  const refusals: [string, string][] = [
+    ['gift:\n  amount: $50\n', 'gift needs title:'],
+    ['gift:\n  title: "' + 'x'.repeat(61) + '"\n', 'gift needs title:'],
+    ['gift: a dinner\n', 'gift must be a block'],
+    ['gift:\n  title: Dinner\n  link: http://www.example.com\n', 'gift link must be an https address'],
+    ['gift:\n  title: Dinner\n  link: /menu\n', 'gift link must be an https address'],
+    ['gift:\n  title: Dinner\n  colour: red\n', 'gift takes no colour'],
+    ['gift:\n  title: Dinner\n  code: ABCD-EFGH\n', 'never go on a page'],
+    ['gift:\n  title: Dinner\n  pin: 1234\n', 'never go on a page'],
+    ['gift:\n  title: Dinner\n  card_number: 1234\n', 'never go on a page'],
+    ['gift:\n  title: Dinner\n  how: Use 6011 0000 1234 5678 at the till\n', 'never go on a page'],
+    ['gift:\n  title: Dinner\n  note: "' + 'y'.repeat(121) + '"\n', 'gift note'],
+  ]
+  for (const [fm, why] of refusals) {
+    it(`refuses, in words: ${why}`, () => {
+      const r = parseArtifactSource(src(BASE + fm))
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.error).toContain(why)
+    })
+  }
+  it('is a card\'s line only', () => {
+    const doc = parseArtifactSource('---\ntitle: T\nsummary: S\ngift:\n  title: Dinner\n---\nx\n')
+    expect(!doc.ok && doc.error).toContain('template: voice-ecard')
+  })
+  it('the pocket sits on the inside-left page of a spread, and under the one page on a portrait phone', () => {
+    const wide = spreadGeom({ vw: 1280, vh: 800 })
+    const p = pocketSpot(wide, false)
+    expect(p.left).toBeGreaterThanOrEqual(wide.spineX - wide.pw)
+    expect(p.left + REF_POCKET.w * p.scale).toBeLessThanOrEqual(wide.spineX)
+    expect(p.top + REF_POCKET.h * p.scale).toBeLessThanOrEqual(wide.pTop + wide.ph)
+    const phone = spreadGeom({ vw: 375, vh: 812 })
+    const q = pocketSpot(phone, true)
+    expect(q.top).toBeGreaterThanOrEqual(phone.pTop + phone.ph)
+    expect(q.top + REF_POCKET.h * q.scale).toBeLessThanOrEqual(812)
+    expect(q.left).toBeGreaterThanOrEqual(0)
+    expect(q.left + REF_POCKET.w * q.scale).toBeLessThanOrEqual(375)
+  })
+  it('the gift\'s face is centred and fits a phone and a desktop with air round it', () => {
+    for (const v of [{ vw: 375, vh: 812 }, { vw: 1280, vh: 800 }, { vw: 844, vh: 390 }]) {
+      const f = giftFaceBox(v)
+      expect(f.left).toBeGreaterThanOrEqual(12)
+      expect(f.left + f.width).toBeLessThanOrEqual(v.vw - 12)
+      expect(f.top).toBeGreaterThanOrEqual(12)
+      expect(f.top + f.height).toBeLessThanOrEqual(v.vh - 12)
+      expect(Math.abs(f.left + f.width / 2 - v.vw / 2)).toBeLessThan(1)
+    }
+  })
+})
+
+describe('layout: verse keeps a poem\'s lines', () => {
+  it('accepts verse, and refuses anything else', () => {
+    const r = parseArtifactSource(src(BASE + 'layout: verse\n'))
+    if (!r.ok) throw new Error(r.error)
+    expect(r.meta.voiceEcard?.layout).toBe('verse')
+    const none = parseArtifactSource(src(BASE))
+    expect(none.ok && none.meta.voiceEcard && 'layout' in none.meta.voiceEcard).toBe(false)
+    const bad = parseArtifactSource(src(BASE + 'layout: prose\n'))
+    expect(!bad.ok && bad.error).toContain('layout must be verse')
+    const doc = parseArtifactSource('---\ntitle: T\nsummary: S\nlayout: verse\n---\nx\n')
+    expect(!doc.ok && doc.error).toContain('template: voice-ecard')
+  })
+  it('verseBreaks: the word after which each line of a stanza ends, counting only the words the timings count', () => {
+    expect(verseBreaks('Roses are red,\nviolets blue —\nthank you.\n\nWith love,\nSam', (w) => normalizeWord(w) !== '')).toEqual([2, 4, 6, 8, 9])
+    expect(verseBreaks('one two\nthree', () => true)).toEqual([1, 2])
+  })
+  it('withVerse: timings\' paragraphs split at the poem\'s line ends, each word keeping its index', () => {
+    const ws: VoiceEcardTiming[] = ['Roses', 'are', 'red,', 'violets', 'blue,', 'thank', 'you.'].map((w, i) => ({ w, s: i, e: i + 0.5, ...(i === 4 ? { br: 1 } : {}) }))
+    const lines = withVerse(letterParagraphs(ws), [2, 4, 6])
+    expect(lines.map((p) => p.map((l) => l.map((x) => `${x.index}:${x.word}`).join(' ')))).toEqual([['0:Roses 1:are 2:red,', '3:violets 4:blue,'], ['5:thank 6:you.']])
   })
 })
