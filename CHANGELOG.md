@@ -3,7 +3,7 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
-## Unreleased
+## 0.83.0 (2026-12-12)
 
 **A gift's link can be an "Add to Apple Wallet" button** (`link_style: apple-wallet` in `gift:`). For a link to a Wallet pass: the face draws Apple's badge look (black rounded rectangle, "Add to" small above "Apple Wallet", a wallet-card glyph drawn in code at the left), at least 44px tall, the full width of the face's bottom row on a phone, with aria-label "Add to Apple Wallet". It opens in the same tab (no `target=_blank`), because Safari hands a pass to Wallet only on a top-level navigation. `link_label` is ignored with it; any other `link_style` is refused in words. Exports `GIFT_LINK_STYLES` and `GiftLinkStyle`.
 
