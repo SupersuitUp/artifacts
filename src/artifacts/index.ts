@@ -37,7 +37,7 @@ export { fileLinks, fileNoun, sizeWords, parseFileBody, type FileBody, type Priv
 export { SIGN_IN_PROVIDERS, SIGN_IN_WORDS, providersFor, signInOutcome, providerOf, shouldLink, shouldSendVerification, isFreshSignIn, FRESH_SIGN_IN_SECONDS, isPopupProvider, shouldTryMicrosoftTrust, emailLinkContinueUrl, looksLikeEmail, EMAIL_LINK_STORAGE_KEY, type SignInProviderId, type SignInProvider, type SignInShow } from './sign-in.js'
 export {
   parseVoiceEcard, parseVoiceEcardTimings, timingsFromJson, readerGreeting, GREETING_NAME, letterParagraphs, letterMismatch, readAlong, wordState, reachedLastWord,
-  spreadGeom, viewportSize, cardBox, closeSpot, tiltHint, wrapFrontCrop, nextPhase, WRAP_FRONT,
+  spreadGeom, viewportSize, cardBox, closeSpot, CLOSE_SIZE, CLOSE_BAND, tiltHint, wrapFrontCrop, nextPhase, WRAP_FRONT,
   parseVoiceEcardGift, GIFT_LINES, verseBreaks, withVerse, pocketSpot, giftFaceBox, GIFT_RESERVE, TILT_RESERVE, nextGiftPhase, REF_POCKET, GIFT_ASPECT, GIFT_LIFT_MS, GIFT_TURN_MS, GIFT_RETURN_MS, GIFT_SINK_MS, GIFT_GLINT_AFTER_MS, type VoiceEcardGift, type GiftPhase, GIFT_LINK_STYLES, type GiftLinkStyle,
   VOICE_ECARD_OCCASIONS, VOICE_ECARD_FONTS, VOICE_ECARD_KEYS, ENVELOPE_COLORS, DEFAULT_ENVELOPE, LINER_FOR, LINER_FOR_ENVELOPE, linerFor, RISE_MS, OPEN_MS, ZOOM_MS, CLOSE_MS, OPENING_MS,
   type VoiceEcardSpec, type VoiceEcardTiming, type VoiceEcardOccasion, type VoiceEcardFont, type VoiceEcardPhase, type EnvelopeChoice, type EnvelopeColor, type SpreadGeometry,

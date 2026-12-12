@@ -3,7 +3,13 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
-## Unreleased
+## 0.83.1 (2026-12-12)
+
+**On a portrait phone, the open card's close button no longer covers the "From:" name.** The page fills a phone's width, so the medallion perched on its top-right corner sat on the name. A portrait phone now keeps a 48 px band above the page for it (`spreadGeom`), and `closeSpot` places it there; a spread keeps the corner perch. New exports `CLOSE_SIZE`, `CLOSE_BAND`.
+
+- DETECTOR: open a voice eCard on a phone held upright; the close button covers "From: <name>".
+- REMEDY: bump. Nothing to change.
+- TESTS: `src/artifacts/voice-ecard.test.ts` (on five phone sizes, with and without a gift, the medallion ends above the page and on screen, and the page still clears the reserve).
 
 **A voice eCard with WebP art unfurls with its art** (issue #24). Satori (next/og) cannot draw WebP, so the card's share image skipped WebP art and unfurled bare. A WebP cover, inner or background is now decoded on the server and handed to Satori as PNG, scaled down to at most 1600 px a side (a box average), with the wrap's front crop kept. The decoder is libwebp v1.6.0 compiled to WebAssembly, vendored in `vendor/libwebp-wasm/` (build recipe, SHA-256, BSD licence) and carried as base64 in `src/brand/webp-wasm.ts`, so there is no new dependency, no file read at run time and nothing for a host's file tracing to miss. Each image is decoded in a fresh instance; a WebP whose header claims more than 16 megapixels is skipped without decoding. `imageSize` now reads WebP (VP8, VP8L and VP8X) as well as PNG and JPEG. New exports from `src/brand/card-share.tsx`: `MAX_ART_SIDE`, `MAX_WEBP_PIXELS`, `shrink`, `encodePng`.
 
