@@ -3,7 +3,7 @@
 // `font:` said, because its paragraphs only INHERITED the card's face. Every text element the card
 // sets in its face must DECLARE `--ve-face` with a selector that beats a pack's `[data-pack] p`.
 import { describe, it, expect } from 'vitest'
-import { VOICE_ECARD_CSS } from './voice-ecard-css.js'
+import { GIFT_CSS, VOICE_ECARD_CSS } from './voice-ecard-css.js'
 
 /** [ids, classes + attributes + pseudo-classes, elements] of one simple compound-chain selector. */
 function specificity(sel: string): [number, number, number] {
@@ -45,5 +45,45 @@ describe('the letter keeps the card\'s face on a pack that styles every paragrap
     const css = VOICE_ECARD_CSS.replace(/\/\*[\s\S]*?\*\//g, '')
     const rule = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => /\.ve-para\b/.test(m[1]) && /--ve-face\)/.test(m[2]))
     expect(rule?.[2]).toMatch(/font-style:\s*var\(--ve-face-style\)/)
+  })
+})
+
+// WebKit (iPhone Safari) flattened the gift's turn: mid-flip the face showed mirrored through the
+// front. A 3D context dies in WebKit when the element holding it, or the turning element, also
+// clips, hides overflow, fades or filters; and a side needs its own layer (translateZ) for
+// backface-visibility to hold. The face and the front also swap visibility at half the turn, so
+// the right side shows even where backface-visibility fails.
+describe('the gift\'s turn holds in WebKit', () => {
+  const rules = (sel: string) => {
+    const css = GIFT_CSS.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]*\{([\s\S]*?\})\s*\}/g, '')
+    return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel)).map((m) => m[2]).join(';')
+  }
+  it('the stage and the turning element hold 3D, and never clip, hide overflow, fade or filter', () => {
+    expect(rules('.ve-gift-stage')).toMatch(/perspective:/)
+    expect(rules('.ve-gift-turn')).toMatch(/-webkit-transform-style:\s*preserve-3d/)
+    expect(rules('.ve-gift-turn')).toMatch(/(^|;|\s)transform-style:\s*preserve-3d/)
+    for (const sel of ['.ve-gift-stage', '.ve-gift-turn', '.ve-gift-turn.is-turned']) expect(rules(sel), sel).not.toMatch(/overflow|opacity|filter|clip-path|will-change/)
+    expect(rules('.ve-gift-flyer')).not.toMatch(/perspective|preserve-3d/)
+  })
+  it('each side hides its back the WebKit way, on a layer of its own', () => {
+    expect(rules('.ve-gift-side')).toMatch(/-webkit-backface-visibility:\s*hidden/)
+    expect(rules('.ve-gift-side')).toMatch(/(^|;|\s)backface-visibility:\s*hidden/)
+    expect(rules('.ve-gift-side-front')).toMatch(/translateZ\(/)
+    expect(rules('.ve-gift-face')).toMatch(/rotateY\(180deg\)\s*translateZ\(/)
+  })
+  it('the face and the front swap at half the turn, whatever backface-visibility does', () => {
+    expect(rules('.ve-gift-face')).toMatch(/visibility:\s*hidden/)
+    expect(rules('.ve-gift-turn.is-turned .ve-gift-face')).toMatch(/visibility:\s*visible/)
+    expect(rules('.ve-gift-turn.is-turned .ve-gift-side-front')).toMatch(/visibility:\s*hidden/)
+    expect(rules('.ve-gift-side')).toMatch(/transition:\s*visibility 0s linear 0\.38s/)
+  })
+  it('the turn eases symmetrically, so its edge-on moment is exactly half its time, both ways', () => {
+    const m = rules('.ve-gift-turn').match(/transition:\s*transform 0\.76s cubic-bezier\(([^)]*)\)/)
+    expect(m).not.toBeNull()
+    const [x1, y1, x2, y2] = m![1].split(',').map(Number)
+    expect(x1 + x2).toBeCloseTo(1)
+    expect(y1 + y2).toBeCloseTo(1)
+    expect(rules('.ve-gift-returning .ve-gift-turn')).toMatch(/transition-duration:\s*0\.56s/)
+    expect(rules('.ve-gift-returning .ve-gift-side')).toMatch(/transition-delay:\s*0\.28s/)
   })
 })
