@@ -9,7 +9,7 @@ import { VoiceEcard, type VoiceEcardProps } from './voice-ecard.js'
 import { LISTENED } from './page-bridge.js'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
-import { REF_PAGE, REF_LETTER_FONT, closeSpot, letterFontPx, spreadGeom, type VoiceEcardTiming } from '../artifacts/voice-ecard.js'
+import { REF_PAGE, REF_LETTER_FONT, closeSpot, letterFontPx, spreadGeom, pocketSpot, GIFT_RESERVE, type VoiceEcardTiming } from '../artifacts/voice-ecard.js'
 
 const WORDS: VoiceEcardTiming[] = [
   { w: 'Dear', s: 4.0, e: 4.3 }, { w: 'Robin,', s: 4.35, e: 4.9, br: 1 },
@@ -428,6 +428,29 @@ describe('the gift in the pocket', () => {
     expect(phase()).toBe('open')
     click(q('[data-gift-close]'))
     expect(phase()).toBe('open')
+  })
+  it('the flyer clips, the stage inside it turns: no clip on the 3D context (WebKit)', async () => {
+    await openCard({ gift: GIFT })
+    click(q('[data-gift-pocket]'))
+    const flyer = q('[data-gift-flyer]')!
+    expect(flyer.style.clipPath).toMatch(/inset/)
+    const stage = flyer.querySelector<HTMLElement>(':scope > .ve-gift-stage')!
+    expect(stage).not.toBeNull()
+    expect(stage.style.clipPath).toBe('')
+    expect(stage.querySelector(':scope > .ve-gift-turn')).not.toBeNull()
+  })
+  it('on a portrait phone with a gift, the open card sits higher to keep the pocket clear of the tilt pill', async () => {
+    size(393, 659)
+    await openCard({ gift: GIFT })
+    const g = spreadGeom({ vw: 393, vh: 659 }, GIFT_RESERVE)
+    expect(parseFloat(q('[data-voice-ecard-page]')!.style.top)).toBeCloseTo(g.pTop)
+    const p = pocketSpot(g, true)
+    expect(parseFloat(q<HTMLElement>('[data-gift-pocket]')!.style.top)).toBeCloseTo(p.top)
+  })
+  it('without a gift the open card keeps its place', async () => {
+    size(393, 659)
+    await openCard()
+    expect(parseFloat(q('[data-voice-ecard-page]')!.style.top)).toBeCloseTo(spreadGeom({ vw: 393, vh: 659 }).pTop)
   })
   it('a gift with no link draws no button', async () => {
     await openCard({ gift: { title: 'A book of your choosing' } })

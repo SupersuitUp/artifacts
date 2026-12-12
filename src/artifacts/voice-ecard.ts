@@ -418,17 +418,22 @@ export const onePage = ({ vw, vh }: ViewportSize) => vw < 768 && vh > vw
  *  cover swings open, then the spread zooms to its size. The open card is REF_PAGE (one page on a
  *  portrait phone, two either side of the spine otherwise) at the largest scale that fits the
  *  visible screen with a small margin, so nothing is ever cut off. The flight (fw, fh, riseTop)
- *  keeps BlessOut's sizes, at 3:4, held inside the screen. */
-export function spreadGeom(v: ViewportSize): SpreadGeometry {
+ *  keeps BlessOut's sizes, at 3:4, held inside the screen.
+ *
+ *  `reserve` (px, a portrait phone only) keeps a band free under the page: a card with a gift keeps
+ *  GIFT_RESERVE for its pocket and the tilt pill below it. The page stays centred when the band
+ *  fits without moving it, and rises (and shrinks, past that) when it does not. 0 changes nothing. */
+export function spreadGeom(v: ViewportSize, reserve = 0): SpreadGeometry {
   const { vw, vh } = v
   const m = onePage(v)
+  const r = m ? Math.max(0, reserve) : 0
   const margin = Math.max(8, Math.min(24, Math.min(vw, vh) * 0.03))
   const across = m ? REF_PAGE.w : 2 * REF_PAGE.w
-  const scale = Math.max(0.05, Math.min((vw - 2 * margin) / across, (vh - 2 * margin) / REF_PAGE.h))
+  const scale = Math.max(0.05, Math.min((vw - 2 * margin) / across, (vh - 2 * margin - r) / REF_PAGE.h))
   const pw = REF_PAGE.w * scale
   const ph = REF_PAGE.h * scale
   const spineX = m ? (vw - pw) / 2 : vw / 2
-  const pTop = (vh - ph) / 2
+  const pTop = r ? Math.min((vh - ph) / 2, vh - r - margin - ph) : (vh - ph) / 2
   const fh = Math.min(m ? Math.min(vw * 0.44, 240) / 0.75 : Math.min(vh * 0.5, 460), vh - 2 * margin)
   const fw = fh * 0.75
   const riseTop = Math.min(Math.max(20, vh * 0.12), vh - margin - fh)
@@ -468,18 +473,26 @@ export const REF_POCKET = { w: 300, h: 170 } as const
 /** The gift card's shape, a gift card's own (wider than tall). */
 export const GIFT_ASPECT = 1.45
 
+/** The band the tilt pill ("Tilt your phone to see the whole card") takes at the bottom of a portrait
+ *  phone: 18 px under it, about 39 px of pill, and air above it (voice-ecard-css.ts, .ve-tilt). */
+export const TILT_RESERVE = 66
+/** Air between the page, the pocket and the pill. */
+const POCKET_GAP = 8
+/** What a card with a gift keeps free under the page on a portrait phone (spreadGeom's `reserve`):
+ *  the pill's band, and a pocket at 0.42 of its reference size with air above and below. */
+export const GIFT_RESERVE = Math.ceil(TILT_RESERVE + REF_POCKET.h * 0.42 + 2 * POCKET_GAP)
+
 /** Where the pocket sits: on the inside-left page of a spread, low and centred; on a portrait phone,
- *  which shows only the letter's page, just under that page. `scale` is applied to REF_POCKET. */
+ *  which shows only the letter's page, in the band between that page and the tilt pill (laid out
+ *  with spreadGeom(v, GIFT_RESERVE), so the band is there). `scale` is applied to REF_POCKET. */
 export function pocketSpot(g: SpreadGeometry, one: boolean): { top: number; left: number; scale: number } {
   if (!one) {
     const s = g.scale
     return { top: g.pTop + g.ph - (REF_POCKET.h + 34) * s, left: g.spineX - g.pw + (g.pw - REF_POCKET.w * s) / 2, scale: s }
   }
-  const below = g.vh - (g.pTop + g.ph) - 2 * g.margin
-  const s = Math.max(0.3, Math.min(g.scale * 0.8, below / REF_POCKET.h, (g.vw - 2 * g.margin) / REF_POCKET.w))
-  const fits = below >= REF_POCKET.h * s
-  // With no room under the page (a short phone), the pocket tucks over the page's lower edge.
-  const top = fits ? g.pTop + g.ph + g.margin : g.vh - g.margin - REF_POCKET.h * s
+  const top = g.pTop + g.ph + POCKET_GAP
+  const room = g.vh - TILT_RESERVE - POCKET_GAP - top
+  const s = Math.max(0.2, Math.min(g.scale * 0.8, room / REF_POCKET.h, (g.vw - 2 * g.margin) / REF_POCKET.w))
   return { top, left: (g.vw - REF_POCKET.w * s) / 2, scale: s }
 }
 

@@ -9,7 +9,7 @@ import {
   letterParagraphs, letterLines, letterPreview, readAlong, wordState, reachedLastWord, timingsFromJson, letterMismatch, type VoiceEcardPhase, type VoiceEcardTiming,
 } from './voice-ecard.js'
 import { ENVELOPE_PAPER, LINER_PAPER, LETTER_PAPER } from './voice-ecard-assets.js'
-import { LINER_FOR, LINER_FOR_ENVELOPE, linerFor, readerGreeting, pocketSpot, giftFaceBox, REF_POCKET, verseBreaks, withVerse } from './voice-ecard.js'
+import { LINER_FOR, LINER_FOR_ENVELOPE, linerFor, readerGreeting, pocketSpot, giftFaceBox, REF_POCKET, verseBreaks, withVerse, GIFT_RESERVE, TILT_RESERVE } from './voice-ecard.js'
 import { normalizeWord } from './narration.js'
 
 const WORDS: VoiceEcardTiming[] = [
@@ -441,4 +441,25 @@ describe('layout: verse keeps a poem\'s lines', () => {
     const lines = withVerse(letterParagraphs(ws), [2, 4, 6])
     expect(lines.map((p) => p.map((l) => l.map((x) => `${x.index}:${x.word}`).join(' ')))).toEqual([['0:Roses 1:are 2:red,', '3:violets 4:blue,'], ['5:thank 6:you.']])
   })
+})
+
+describe('the gift on a portrait phone keeps clear of the tilt pill (WebKit, iPhone 15)', () => {
+  const PHONES = [{ vw: 375, vh: 812 }, { vw: 393, vh: 852 }, { vw: 393, vh: 659 }, { vw: 375, vh: 667 }, { vw: 320, vh: 568 }]
+  it('a bottom reserve changes nothing when it is 0, or on a spread', () => {
+    for (const v of [...PHONES, { vw: 1280, vh: 800 }, { vw: 844, vh: 390 }]) expect(spreadGeom(v, 0)).toEqual(spreadGeom(v))
+    expect(spreadGeom({ vw: 1280, vh: 800 }, GIFT_RESERVE)).toEqual(spreadGeom({ vw: 1280, vh: 800 }))
+  })
+  for (const v of PHONES) {
+    it(`${v.vw}x${v.vh}: the page, then the pocket, then the pill's band, none overlapping`, () => {
+      const g = spreadGeom(v, GIFT_RESERVE)
+      expect(g.pTop).toBeGreaterThanOrEqual(g.margin - 0.01)
+      const p = pocketSpot(g, true)
+      const h = REF_POCKET.h * p.scale, w = REF_POCKET.w * p.scale
+      expect(p.top).toBeGreaterThanOrEqual(g.pTop + g.ph)
+      expect(p.top + h).toBeLessThanOrEqual(v.vh - TILT_RESERVE)
+      expect(p.left).toBeGreaterThanOrEqual(0)
+      expect(p.left + w).toBeLessThanOrEqual(v.vw)
+      expect(p.scale).toBeGreaterThanOrEqual(0.35)
+    })
+  }
 })

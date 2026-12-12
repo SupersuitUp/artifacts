@@ -233,17 +233,26 @@ export const GIFT_CSS = String.raw`
 /* The lifted card and the dim behind it. */
 .ve-gift-dim { position: fixed; inset: 0; z-index: 10; background: rgba(5, 10, 38, 0.55); opacity: 0; pointer-events: none; transition: opacity 0.5s ease; -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 .ve-gift-dim.is-on { opacity: 1; pointer-events: auto; }
-.ve-gift-flyer { position: fixed; z-index: 11; transform-origin: 0 0; perspective: 1600px; will-change: transform; }
+.ve-gift-flyer { position: fixed; z-index: 11; transform-origin: 0 0; will-change: transform; }
+/* WebKit keeps a 3D context only where nothing on the stage or the turning card clips, hides
+   overflow, fades or filters (the flyer above clips; the stage below it holds the perspective), and
+   hides a side's back only when that side is a layer of its own (translateZ). The sides also swap
+   visibility at half the turn, so the right side shows even where backface-visibility fails. */
+.ve-gift-stage { position: absolute; inset: 0; -webkit-perspective: 1600px; perspective: 1600px; }
 .ve-gift-lifting { transition: transform 0.52s cubic-bezier(0.2, 0.8, 0.2, 1), clip-path 0.52s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .ve-gift-turning { transition: transform 0.76s cubic-bezier(0.22, 0.9, 0.35, 1); }
 .ve-gift-returning { transition: transform 0.56s cubic-bezier(0.45, 0.05, 0.3, 1); }
 .ve-gift-sinking { transition: transform 0.38s cubic-bezier(0.5, 0, 0.75, 0), clip-path 0.38s cubic-bezier(0.5, 0, 0.75, 0); }
-.ve-gift-turn { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform 0.76s cubic-bezier(0.22, 0.9, 0.35, 1); }
+.ve-gift-turn { position: absolute; inset: 0; -webkit-transform-style: preserve-3d; transform-style: preserve-3d; transition: transform 0.76s cubic-bezier(0.45, 0, 0.55, 1); }
 .ve-gift-returning .ve-gift-turn { transition-duration: 0.56s; }
 .ve-gift-turn.is-turned { transform: rotateY(180deg); }
-.ve-gift-side { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 0.55em; box-shadow: 0 1.4em 3em rgba(0, 0, 0, 0.45), 0 0 1.4em rgba(255, 248, 211, 0.25); }
-.ve-gift-side-front { border-radius: 9px; }
-.ve-gift-face { transform: rotateY(180deg); display: flex; flex-direction: column; justify-content: center; gap: 0.32em; padding: 1.25em 1.55em; overflow: hidden; color: var(--ve-navy); text-align: left;
+.ve-gift-side { position: absolute; inset: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; border-radius: 0.55em; box-shadow: 0 1.4em 3em rgba(0, 0, 0, 0.45), 0 0 1.4em rgba(255, 248, 211, 0.25); transition: visibility 0s linear 0.38s; }
+.ve-gift-side-front { border-radius: 9px; -webkit-transform: translateZ(0.1px); transform: translateZ(0.1px); }
+.ve-gift-turn.is-turned .ve-gift-side-front { visibility: hidden; }
+.ve-gift-turn.is-turned .ve-gift-face { visibility: visible; }
+.ve-gift-returning .ve-gift-side { transition-delay: 0.28s; }
+.ve-gift-calm .ve-gift-side { transition: none; }
+.ve-gift-face { -webkit-transform: rotateY(180deg) translateZ(0.1px); transform: rotateY(180deg) translateZ(0.1px); visibility: hidden; display: flex; flex-direction: column; justify-content: center; gap: 0.32em; padding: 1.25em 1.55em; overflow: hidden; color: var(--ve-navy); text-align: left;
   background-color: #fffaf0; background-image: var(--ve-paper); background-size: cover; }
 .ve-gift-face p { margin: 0; }
 .ve-gift-frame { position: absolute; inset: 0.55em; border: 1px solid color-mix(in srgb, var(--ve-foil) 55%, transparent); border-radius: 0.4em; pointer-events: none; }

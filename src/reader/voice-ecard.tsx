@@ -21,7 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import {
   CLOSE_MS, FADE_MS, WRAP_FRONT, cardBox, closeSpot, letterFromText, letterParagraphs, letterPreview, withLines, nextPhase, reachedLastWord, readAlong,
   spreadGeom, tiltHint, viewportSize, wordState, REF_PAGE, REF_LETTER_FONT, type Box, type VoiceEcardPhase, type VoiceEcardTiming,
-  onePage, pocketSpot, nextGiftPhase, verseBreaks, withVerse, GIFT_GLINT_AFTER_MS, type GiftPhase, type VoiceEcardGift,
+  onePage, pocketSpot, nextGiftPhase, verseBreaks, withVerse, GIFT_GLINT_AFTER_MS, GIFT_RESERVE, type GiftPhase, type VoiceEcardGift,
 } from '../artifacts/voice-ecard.js'
 import { normalizeWord } from '../artifacts/narration.js'
 import { GiftFlyer, GiftPocket, type GiftFlight } from './voice-ecard-gift.js'
@@ -290,7 +290,7 @@ export function VoiceEcard(p: VoiceEcardProps) {
     return () => window.removeEventListener('keydown', onKey)
   }, [phase, close, sheet, closeSheet, gift, closeGift])
 
-  const geom = useMemo(() => (typeof window === 'undefined' ? null : spreadGeom(viewportSize(window))), [tick, phase]) // eslint-disable-line react-hooks/exhaustive-deps
+  const geom = useMemo(() => (typeof window === 'undefined' ? null : spreadGeom(viewportSize(window), p.gift ? GIFT_RESERVE : 0)), [tick, phase, p.gift]) // eslint-disable-line react-hooks/exhaustive-deps
   const flyer: CSSProperties | undefined = from && geom && phase !== 'idle' ? cardBox(phase, from, flown, geom) : undefined
   const foldOpen = phase === 'opening' || phase === 'zooming' || phase === 'open' || phase === 'closing'
   // The letter's page is laid out at its reference size and scaled as one unit with the card.

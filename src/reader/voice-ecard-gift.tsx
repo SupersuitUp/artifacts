@@ -96,6 +96,9 @@ export function GiftFlyer(p: {
       <div className={`ve-gift-flyer ve-gift-${p.phase}${p.calm ? ' ve-gift-calm' : ''}`} data-gift-flyer data-gift-phase={p.phase}
         role="dialog" aria-modal="true" aria-label="Your gift"
         style={{ top: box.top, left: box.left, width: box.width, height: box.height, ...where }}>
+        {/* The flyer clips and flies; the stage inside it holds the 3D. WebKit flattens a 3D context
+            on any element that also clips, so the clip and the perspective never share one. */}
+        <div className="ve-gift-stage">
         <div className={`ve-gift-turn${turned ? ' is-turned' : ''}`}>
           <div className="ve-gift-side ve-gift-side-front"><GiftFront size={box.width} /></div>
           <div className="ve-gift-side ve-gift-face" style={{ fontSize: box.width / 22 }}>
@@ -112,6 +115,7 @@ export function GiftFlyer(p: {
             ) : null}
             <button type="button" ref={closeRef} className="ve-gift-close" aria-label="Put the gift back" data-gift-close onClick={p.onClose}><CloseIcon /></button>
           </div>
+        </div>
         </div>
       </div>
     </>
