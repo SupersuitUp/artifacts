@@ -19,6 +19,20 @@ const MOUTH = 56
 
 export type GiftFlight = { from: Box; covered: number }
 
+/** A wallet-card stack drawn in code for the "Add to Apple Wallet" badge: four cards in Wallet's
+ *  colour bands tucked into a pocket. Our own drawing, recognisable, never Apple's artwork file. */
+function WalletGlyph() {
+  return (
+    <svg className="ve-wallet-glyph" width="34" height="27" viewBox="0 0 34 27" aria-hidden="true" focusable="false">
+      <rect x="2" y="1" width="30" height="20" rx="3.5" fill="#2f9bf0" />
+      <rect x="2" y="4.5" width="30" height="20" rx="3.5" fill="#f3b72e" />
+      <rect x="2" y="8" width="30" height="18" rx="3.5" fill="#f2803a" />
+      <rect x="2" y="11.5" width="30" height="14.5" rx="3.5" fill="#e8495a" />
+      <path d="M2 15.5h9.2c1.4 0 2.2.9 2.9 2.1.8 1.3 1.6 2.1 2.9 2.1s2.1-.8 2.9-2.1c.7-1.2 1.5-2.1 2.9-2.1H32v7a3.5 3.5 0 0 1-3.5 3.5h-23A3.5 3.5 0 0 1 2 22.5z" fill="#d8d8dc" />
+    </svg>
+  )
+}
+
 function CloseIcon() { return <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg> }
 
 /** The decorated side of the gift card: what peeks out of the pocket, and what turns over. */
@@ -90,6 +104,7 @@ export function GiftFlyer(p: {
   const turned = p.calm || p.phase === 'turning' || p.phase === 'shown'
   const dim = p.phase === 'turning' || p.phase === 'shown'
   const link = p.gift.link
+  const wallet = p.gift.link_style === 'apple-wallet'
   return (
     <>
       <div className={`ve-gift-dim${dim ? ' is-on' : ''}${p.calm ? ' ve-gift-calm' : ''}`} data-gift-dim onClick={p.onClose} />
@@ -108,9 +123,15 @@ export function GiftFlyer(p: {
             {p.gift.amount ? <p className="ve-gift-amount">{p.gift.amount}</p> : null}
             {p.gift.note ? <p className="ve-gift-note">{p.gift.note}</p> : null}
             {p.gift.how || link ? (
-              <div className="ve-gift-foot">
+              <div className={`ve-gift-foot${link && wallet ? ' has-wallet' : ''}`}>
                 {p.gift.how ? <p className="ve-gift-how">{p.gift.how}</p> : <span />}
-                {link ? <a className="ve-gift-link" href={link} target="_blank" rel="noopener noreferrer" data-gift-link>{p.gift.link_label ?? 'Open'}</a> : null}
+                {link && wallet ? (
+                  // Same tab on purpose: Safari hands a .pkpass to Wallet only on a top-level navigation.
+                  <a className="ve-gift-link ve-gift-wallet" href={link} aria-label="Add to Apple Wallet" data-gift-link>
+                    <WalletGlyph />
+                    <span className="ve-wallet-words" aria-hidden="true"><span className="ve-wallet-small">Add to</span><span className="ve-wallet-big">Apple Wallet</span></span>
+                  </a>
+                ) : link ? <a className="ve-gift-link" href={link} target="_blank" rel="noopener noreferrer" data-gift-link>{p.gift.link_label ?? 'Open'}</a> : null}
               </div>
             ) : null}
             <button type="button" ref={closeRef} className="ve-gift-close" aria-label="Put the gift back" data-gift-close onClick={p.onClose}><CloseIcon /></button>

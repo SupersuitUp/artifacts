@@ -71,8 +71,15 @@ export type VoiceEcardGift = {
   note?: string
   link?: string
   link_label?: string
+  /** How the link is drawn. `apple-wallet`: Apple's "Add to Apple Wallet" badge, opened in the
+   *  same tab (Safari hands a pass to Wallet only on a top-level navigation); link_label is ignored. */
+  link_style?: GiftLinkStyle
   how?: string
 }
+
+/** The styles a gift's link takes besides the default pill. */
+export const GIFT_LINK_STYLES = ['apple-wallet'] as const
+export type GiftLinkStyle = (typeof GIFT_LINK_STYLES)[number]
 
 /** The colour a card's envelope takes when the file does not name one: BlessOut's holiday
  *  defaults (gold for Thanksgiving, red for Christmas), and the Gilded Stationer's navy otherwise. */
@@ -125,10 +132,10 @@ const GIFT_SECRET = 'a gift card\'s code, PIN or number never go on a page: send
 /** A `gift:` block, checked: a title, and optionally an amount, a note, an https link with its
  *  label, and a line on how to use it. Unknown keys and any card secret are refused in words. */
 export function parseVoiceEcardGift(v: unknown): { ok: true; gift: VoiceEcardGift } | { ok: false; error: string } {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false, error: 'gift must be a block: title:, and optionally amount:, note:, link:, link_label: and how:' }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false, error: 'gift must be a block: title:, and optionally amount:, note:, link:, link_label:, link_style: and how:' }
   const d = v as Record<string, unknown>
   for (const k of Object.keys(d)) if (GIFT_SECRET_KEY.test(k)) return { ok: false, error: `gift takes no ${k}: ${GIFT_SECRET}` }
-  for (const k of Object.keys(d)) if (k !== 'link' && !(k in GIFT_LINES)) return { ok: false, error: `gift takes no ${k}: it takes title:, amount:, note:, link:, link_label: and how:` }
+  for (const k of Object.keys(d)) if (k !== 'link' && k !== 'link_style' && !(k in GIFT_LINES)) return { ok: false, error: `gift takes no ${k}: it takes title:, amount:, note:, link:, link_label:, link_style: and how:` }
   const gift: Partial<VoiceEcardGift> = {}
   for (const [k, max] of Object.entries(GIFT_LINES) as [keyof typeof GIFT_LINES, number][]) {
     const raw = d[k]
@@ -145,8 +152,12 @@ export function parseVoiceEcardGift(v: unknown): { ok: true; gift: VoiceEcardGif
     if (typeof d.link !== 'string' || !d.link.startsWith('https://') || !isVoiceEcardUrl(d.link)) return { ok: false, error: 'gift link must be an https address' }
     gift.link = d.link
   }
+  if (d.link_style !== undefined && d.link_style !== null) {
+    if (!(GIFT_LINK_STYLES as readonly unknown[]).includes(d.link_style)) return { ok: false, error: `gift link_style must be ${GIFT_LINK_STYLES.join(' or ')}, or left out for the plain link` }
+    gift.link_style = d.link_style as GiftLinkStyle
+  }
   // In the order the file reads, title first, so a stored gift compares equal however it was written.
-  const order: (keyof VoiceEcardGift)[] = ['title', 'amount', 'note', 'link', 'link_label', 'how']
+  const order: (keyof VoiceEcardGift)[] = ['title', 'amount', 'note', 'link', 'link_label', 'link_style', 'how']
   const out = {} as VoiceEcardGift
   for (const k of order) if (gift[k] !== undefined) (out as Record<string, string>)[k] = gift[k]!
   return { ok: true, gift: out }

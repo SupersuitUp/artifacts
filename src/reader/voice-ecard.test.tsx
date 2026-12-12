@@ -418,6 +418,33 @@ describe('the gift in the pocket', () => {
     expect(q('[data-gift-flyer]')).toBeNull()
     expect(phase()).toBe('open')
   })
+  it('link_style apple-wallet draws the Add to Apple Wallet badge, in the same tab, label ignored', async () => {
+    await openCard({ gift: { ...GIFT, link: 'https://www.example.com/pass.pkpass', link_label: 'See the menu', link_style: 'apple-wallet' } })
+    click(q('[data-gift-pocket]'))
+    await advance(520); await advance(760)
+    const a = q<HTMLAnchorElement>('a[data-gift-link]')!
+    expect(a.href).toBe('https://www.example.com/pass.pkpass')
+    expect(a.getAttribute('aria-label')).toBe('Add to Apple Wallet')
+    expect(a.classList.contains('ve-gift-wallet')).toBe(true)
+    expect(a.hasAttribute('target')).toBe(false)
+    expect(a.textContent).not.toContain('See the menu')
+    expect(a.querySelector('.ve-wallet-small')!.textContent).toBe('Add to')
+    expect(a.querySelector('.ve-wallet-big')!.textContent).toBe('Apple Wallet')
+    const glyph = a.querySelector('svg')!
+    expect(glyph.getAttribute('aria-hidden')).toBe('true')
+    expect(glyph.querySelectorAll('rect').length).toBeGreaterThanOrEqual(4)
+    expect(q('.ve-gift-foot')!.classList.contains('has-wallet')).toBe(true)
+  })
+  it('without link_style the link is the plain pill, opening a new tab', async () => {
+    await openCard({ gift: GIFT })
+    click(q('[data-gift-pocket]'))
+    await advance(520); await advance(760)
+    const a = q<HTMLAnchorElement>('a[data-gift-link]')!
+    expect(a.classList.contains('ve-gift-wallet')).toBe(false)
+    expect(a.target).toBe('_blank')
+    expect(a.querySelector('svg')).toBeNull()
+    expect(q('.ve-gift-foot')!.classList.contains('has-wallet')).toBe(false)
+  })
   it('the link takes its label; Esc puts the gift back before it closes the card', async () => {
     await openCard({ gift: { ...GIFT, link_label: 'See the menu' } })
     click(q('[data-gift-pocket]'))
