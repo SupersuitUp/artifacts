@@ -228,6 +228,17 @@ describe('geometry', () => {
       expect(c.left).toBeCloseTo(Math.min(vw - 52, g.spineX + g.pw - 24))
     }
   })
+  it('on a portrait phone the close medallion sits above the page, never over the names on it', () => {
+    for (const [vw, vh] of [[390, 844], [393, 659], [375, 553], [430, 739], [320, 480]] as [number, number][]) {
+      for (const reserve of [0, GIFT_RESERVE]) {
+        const g = spreadGeom({ vw, vh }, reserve)
+        const c = closeSpot(g)
+        expect(c.top + 42).toBeLessThanOrEqual(g.pTop)
+        expect(c.top).toBeGreaterThanOrEqual(g.margin - 0.001)
+        expect(g.pTop + g.ph).toBeLessThanOrEqual(vh - reserve - g.margin + 0.001)
+      }
+    }
+  })
   it('the visual viewport wins over stale layout numbers, except while pinch-zoomed', () => {
     expect(viewportSize(win(390, 844, { width: 390, height: 727, scale: 1 }))).toEqual({ vw: 390, vh: 727 })
     expect(viewportSize(win(390, 844, { width: 195, height: 400, scale: 2 }))).toEqual({ vw: 390, vh: 844 })

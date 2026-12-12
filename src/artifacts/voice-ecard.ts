@@ -438,13 +438,17 @@ export function spreadGeom(v: ViewportSize, reserve = 0): SpreadGeometry {
   const { vw, vh } = v
   const m = onePage(v)
   const r = m ? Math.max(0, reserve) : 0
+  // A portrait phone's page fills the width, so the close medallion has no corner to perch on
+  // without covering the "From:" name; it gets its own band above the page instead.
+  const top = m ? CLOSE_BAND : 0
   const margin = Math.max(8, Math.min(24, Math.min(vw, vh) * 0.03))
   const across = m ? REF_PAGE.w : 2 * REF_PAGE.w
-  const scale = Math.max(0.05, Math.min((vw - 2 * margin) / across, (vh - 2 * margin - r) / REF_PAGE.h))
+  const scale = Math.max(0.05, Math.min((vw - 2 * margin) / across, (vh - 2 * margin - r - top) / REF_PAGE.h))
   const pw = REF_PAGE.w * scale
   const ph = REF_PAGE.h * scale
   const spineX = m ? (vw - pw) / 2 : vw / 2
-  const pTop = r ? Math.min((vh - ph) / 2, vh - r - margin - ph) : (vh - ph) / 2
+  const centred = r ? Math.min((vh - ph) / 2, vh - r - margin - ph) : (vh - ph) / 2
+  const pTop = Math.max(margin + top, centred)
   const fh = Math.min(m ? Math.min(vw * 0.44, 240) / 0.75 : Math.min(vh * 0.5, 460), vh - 2 * margin)
   const fw = fh * 0.75
   const riseTop = Math.min(Math.max(20, vh * 0.12), vh - margin - fh)
@@ -468,9 +472,16 @@ export function cardBox(phase: VoiceEcardPhase, from: Box, flown: boolean, g: Sp
   return { top: g.pTop, left: g.spineX, width: g.pw, height: g.ph }
 }
 
-/** The close control perched on the open card's top-right corner, kept on screen. */
+/** The close medallion's size, and the band a portrait phone keeps free above the page for it. */
+export const CLOSE_SIZE = 42
+export const CLOSE_BAND = CLOSE_SIZE + 6
+
+/** The close control: perched on the open card's top-right corner on a spread, and in its own band
+ *  above the page on a portrait phone, where the corner holds the "From:" name. Kept on screen. */
 export function closeSpot(g: SpreadGeometry): { top: number; left: number } {
-  return { top: Math.max(10, g.pTop - 18), left: Math.min(g.vw - 52, g.spineX + g.pw - 24) }
+  const left = Math.min(g.vw - 52, g.spineX + g.pw - 24)
+  if (onePage(g)) return { top: g.pTop - CLOSE_BAND, left }
+  return { top: Math.max(10, g.pTop - 18), left }
 }
 
 /** Whether the open card says "Tilt your phone to see the whole card". */
