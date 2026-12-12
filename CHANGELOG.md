@@ -3,6 +3,16 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## Unreleased
+
+**A voice eCard with WebP art unfurls with its art** (issue #24). Satori (next/og) cannot draw WebP, so the card's share image skipped WebP art and unfurled bare. A WebP cover, inner or background is now decoded on the server and handed to Satori as PNG, scaled down to at most 1600 px a side (a box average), with the wrap's front crop kept. The decoder is libwebp v1.6.0 compiled to WebAssembly, vendored in `vendor/libwebp-wasm/` (build recipe, SHA-256, BSD licence) and carried as base64 in `src/brand/webp-wasm.ts`, so there is no new dependency, no file read at run time and nothing for a host's file tracing to miss. Each image is decoded in a fresh instance; a WebP whose header claims more than 16 megapixels is skipped without decoding. `imageSize` now reads WebP (VP8, VP8L and VP8X) as well as PNG and JPEG. New exports from `src/brand/card-share.tsx`: `MAX_ART_SIDE`, `MAX_WEBP_PIXELS`, `shrink`, `encodePng`.
+
+**A republish that changes only the art or a front-matter line now changes the unfurl image** (issue #25). The share image URL was `share.png?v=<updatedAt>`, and `updatedAt` moves only when the markdown body changes, so a new cover, envelope, `to`, `from`, occasion, voice or `lang` kept the old URL, and link previews kept the old image for the year the URL is cached. It is now `share.png?v=<updatedAt>.<hash>`, a 10-hex sha256 of everything the image draws. The plain title card had the same bug (a new `title`, `to` or `lang` kept its URL) and is fixed the same way. New module `src/brand/share-version.ts` (`shareVersion`).
+
+- DETECTOR: a voice eCard whose art is WebP unfurls with no art; or a link preview that shows an old card or title after a republish that did not change the body.
+- REMEDY: bump. Nothing to change. Pages already shared get the new image the next time a preview is fetched, since their URL now differs.
+- TESTS: `src/brand/card-share.test.tsx` (WebP sizes for all three forms, lossy, lossless and alpha decoded to PNG with the right pixels, a wide wrap shrunk and cropped, an oversize claim skipped, the render with WebP art equal to the same art in PNG; real WebP fixtures in `test/fixture/webp/`), `src/routes/card-share-image.test.tsx` (`?v=` changes for each of cover, inner, background, envelope, to, from, occasion, voice, lang and wordmark, and not for summary, body or greeting; the title card's moves with title, to and lang), `src/routes/artifacts.test.tsx` (the title card URL shape).
+
 ## 0.83.0 (2026-12-12)
 
 **A gift's link can be an "Add to Apple Wallet" button** (`link_style: apple-wallet` in `gift:`). For a link to a Wallet pass: the face draws Apple's badge look (black rounded rectangle, "Add to" small above "Apple Wallet", a wallet-card glyph drawn in code at the left), at least 44px tall, the full width of the face's bottom row on a phone, with aria-label "Add to Apple Wallet". It opens in the same tab (no `target=_blank`), because Safari hands a pass to Wallet only on a top-level navigation. `link_label` is ignored with it; any other `link_style` is refused in words. Exports `GIFT_LINK_STYLES` and `GiftLinkStyle`.

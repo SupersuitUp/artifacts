@@ -31,13 +31,56 @@ describe('a voice eCard unfurls as its share image', () => {
   it('og:image and twitter:image are the host-drawn share.png, versioned, never the raw wrap', async () => {
     const r = createArtifactRoutes(testConfig({ store: memoryArtifactStore([card()]) }))
     const m = await r.generateMetadata(params('card2345'))
-    const share = `${site}/card2345/share.png?v=${encodeURIComponent('2026-11-27T10:00:00.000Z')}`
     const og = (m.openGraph?.images as { url: string; width?: number; height?: number; alt?: string }[])[0]
-    expect(og.url).toBe(share)
+    const share = og.url
+    expect(share).toMatch(new RegExp(`^${site}/card2345/share\\.png\\?v=${encodeURIComponent('2026-11-27T10:00:00.000Z')}\\.[0-9a-f]{10}$`))
     expect([og.width, og.height]).toEqual([1200, 630])
     expect(og.alt).toContain('Robin')
     expect(m.twitter?.images).toEqual([share])
     expect(JSON.stringify(m)).not.toContain('wrap.jpg')
+  })
+  it('the ?v= moves whenever anything the share image draws changes, even when the page version does not (issue #25)', async () => {
+    const v = async (over: Partial<ArtifactRecord>) => {
+      const r = createArtifactRoutes(testConfig({ store: memoryArtifactStore([card(over)]) }))
+      const m = await r.generateMetadata(params('card2345'))
+      return new URL((m.openGraph?.images as { url: string }[])[0].url).searchParams.get('v')!
+    }
+    const base = await v({})
+    expect(await v({})).toBe(base)
+    const spec = card().voiceEcard!
+    const changes: [string, Partial<ArtifactRecord>][] = [
+      ['cover', { cover: '/media/wrap.2b7e9f01.jpg' }],
+      ['inner', { voiceEcard: { ...spec, inner: 'https://cdn.example.com/inner.9a8b7c6d.png' } }],
+      ['background', { voiceEcard: { ...spec, background: 'https://cdn.example.com/bg.png' } }],
+      ['envelope', { voiceEcard: { ...spec, envelope: 'red' } }],
+      ['to', { to: 'Robin Lee' }],
+      ['from', { voiceEcard: { ...spec, from: 'Samuel' } }],
+      ['occasion', { voiceEcard: { ...spec, occasion: 'christmas' } }],
+      ['audio', { voiceEcard: { ...spec, audio: undefined } }],
+      ['lang', { lang: 'es' }],
+      ['wordmark', { mark: 'none' }],
+    ]
+    const seen = new Set([base])
+    for (const [what, over] of changes) {
+      const got = await v(over)
+      expect(got, what).not.toBe(base)
+      expect(got.startsWith('2026-11-27T10:00:00.000Z.'), what).toBe(true)
+      seen.add(got)
+    }
+    expect(seen.size).toBe(changes.length + 1)
+    // What the image does not draw leaves it alone: the summary, the letter, a reader greeting.
+    for (const over of [{ summary: 'Another line' }, { markdown: 'Dear Robin, again\n' }, { voiceEcard: { ...spec, greeting: 'reader' as const } }]) expect(await v(over)).toBe(base)
+  })
+  it('the plain title card had the same bug: its ?v= moves with the title, to: and language, not the summary', async () => {
+    const doc = (over: Partial<ArtifactRecord> = {}) => ({ id: 'dcx23456', title: 'Doc', updatedAt: '2026-11-27T10:00:00.000Z', ...over })
+    const v = async (over: Partial<ArtifactRecord>) => {
+      const m = await createArtifactRoutes(testConfig({ store: memoryArtifactStore([doc(over)]) })).generateMetadata(params('dcx23456'))
+      return new URL((m.openGraph?.images as { url: string }[])[0].url).searchParams.get('v')!
+    }
+    const base = await v({})
+    expect(base).toMatch(/^2026-11-27T10:00:00\.000Z\.[0-9a-f]{10}$/)
+    for (const over of [{ title: 'Doc two' }, { to: 'Robin' }, { lang: 'es' }]) expect(await v(over), JSON.stringify(over)).not.toBe(base)
+    expect(await v({ summary: 'Another line' })).toBe(base)
   })
   it('a page that is not a card keeps its cover as the unfurl, as before', async () => {
     const r = createArtifactRoutes(testConfig({ store: memoryArtifactStore([{ id: 'dcx23456', title: 'Doc', cover: 'https://cdn.example.com/c.jpg' }]) }))
