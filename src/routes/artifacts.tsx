@@ -27,7 +27,8 @@ import { BrandGround } from '../brand/wrapper.js'
 import { themedPack } from '../brand/theme.js'
 import { showToc, tocOf, TocInline, TocRail } from '../artifacts/toc.js'
 import { renderShareCard } from '../brand/share-card.js'
-import { renderCardShare, cardGround } from '../brand/card-share.js'
+import { renderCardShare, cardGround, type CardShareInput } from '../brand/card-share.js'
+import { shareVersion } from '../brand/share-version.js'
 import type { BrandPack } from '../brand/pack.js'
 import { ArtifactReader, type WordTiming } from '../reader/artifact-reader.js'
 import { CommentLayer } from '../reader/comment-layer.js'
@@ -320,7 +321,26 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   // Signing out alone cannot change the account: the authority still holds the Google session
   // and vouches for it again on the next sign-in. This leaves AND sends them to choose one.
   const switchUrl = (id: string) => (signInOrigin ? `${signOutUrl(id)}&switch=1` : signOutUrl(id))
-  const shareCardUrl = (id: string, updatedAt: string) => `${pageUrl(id)}/share.png?v=${encodeURIComponent(updatedAt)}`
+  // `v` is shareVersion(): the page's updatedAt and a hash of what the image draws (issue #25).
+  const shareCardUrl = (id: string, v: string) => `${pageUrl(id)}/share.png?v=${encodeURIComponent(v)}`
+  /** What a voice eCard's share image draws: the page's to:, its from:, occasion, envelope and art,
+   *  the voice cue, the language and the credit. One function for the image and for its ?v=. */
+  function cardShareInput(a: ArtifactRecord, look: { pack: BrandPack; brand: BrandPack }): CardShareInput {
+    const spec = a.voiceEcard!
+    const credit = spec.mark && a.mark !== 'none' && config.supersuitCredit !== false
+    const art = [{ url: a.cover, wrap: true }, { url: spec.inner, wrap: false }, { url: spec.background, wrap: false }]
+      .flatMap((s) => (s.url ? [{ url: absolute(s.url)!, wrap: s.wrap }] : []))
+    return {
+      to: a.to ?? '', from: spec.from, occasion: spec.occasion, audio: !!spec.audio, lang: a.lang,
+      ground: cardGround(spec.envelope, look.pack), wordmark: credit ? frameWords(a.lang).card.madeWith : look.brand.name, art,
+    }
+  }
+  /** The ?v= of a page's share image: for a card what cardShareInput draws, else the title card's
+   *  inputs (the title, to:, the language), each with the look it is drawn in. */
+  function shareImageVersion(a: ArtifactRecord, look: { pack: BrandPack; brand: BrandPack }): string {
+    const drawn = kindOf(a) === 'voice-ecard' && a.voiceEcard ? cardShareInput(a, look) : { title: a.title, to: a.to, lang: a.lang }
+    return shareVersion(a.updatedAt, { look: look.pack.name, ...drawn })
+  }
   // Readers' recordings are played through short-lived signed URLs, issued only beside the comment
   // or note they belong to; a host whose assets cannot sign them shows no play control.
   const audioUrl = config.assets?.audioUrl ? (id: string, path: string) => config.assets!.audioUrl!(id, path) : undefined
@@ -553,12 +573,13 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     const a = ARTIFACT_ID.test(id) ? await store.get(id) : null
     if (!a) return { title: 'Not found', robots: { index: false, follow: false } }
     const url = pageUrl(a.id)
-    const { brand } = lookOf(a)
+    const look = lookOf(a)
+    const { brand } = look
     const langs = languagesOf(a)
     // A voice eCard unfurls as its own share image, always: its cover is a wrap whose left half is
     // blank paper, so the raw cover unfurled as half an empty page (brand/card-share.tsx).
     const card = kindOf(a) === 'voice-ecard' && a.voiceEcard ? a.voiceEcard : null
-    const image = card ? shareCardUrl(a.id, a.updatedAt) : absolute(a.cover) ?? (brand.share ? shareCardUrl(a.id, a.updatedAt) : absolute(config.defaultShareImage))
+    const image = card ? shareCardUrl(a.id, shareImageVersion(a, look)) : absolute(a.cover) ?? (brand.share ? shareCardUrl(a.id, shareImageVersion(a, look)) : absolute(config.defaultShareImage))
     const alt = card ? `${a.title}: a card for ${a.to ?? ''} from ${card.from}` : a.cover ? a.title : brand.name
     // Who it is for leads the unfurl, so a thread shows it before the reader opens anything.
     const title = a.to ? `For ${a.to}: ${a.title}` : a.title
@@ -1674,16 +1695,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     // has none. It is PUBLIC on purpose, per-reader or not: an unfurl fetcher holds no link, and the
     // image carries only what the unfurl's own title already does (the page's to:, its from:, and
     // its art). Nothing from a reader's link (a label, a greeting) is ever read here.
-    if (a && kindOf(a) === 'voice-ecard' && a.voiceEcard) {
-      const spec = a.voiceEcard
-      const credit = spec.mark && a.mark !== 'none' && config.supersuitCredit !== false
-      const art = [{ url: a.cover, wrap: true }, { url: spec.inner, wrap: false }, { url: spec.background, wrap: false }]
-        .flatMap((s) => (s.url ? [{ url: absolute(s.url)!, wrap: s.wrap }] : []))
-      return renderCardShare(look.pack, {
-        to: a.to ?? '', from: spec.from, occasion: spec.occasion, audio: !!spec.audio, lang: a.lang,
-        ground: cardGround(spec.envelope, look.pack), wordmark: credit ? frameWords(a.lang).card.madeWith : look.brand.name, art,
-      })
-    }
+    if (a && kindOf(a) === 'voice-ecard' && a.voiceEcard) return renderCardShare(look.pack, cardShareInput(a, look))
     if (!look.brand.share) return new NextResponse('no share card for this host', { status: 404 })
     if (!a) return new NextResponse(`no artifact with id ${id}`, { status: 404 })
     return renderShareCard(look.pack, a.title, { to: a.to, lang: a.lang })

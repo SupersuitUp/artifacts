@@ -64,15 +64,16 @@ describe('createArtifactRoutes', () => {
     expect((m.openGraph as { url?: string }).url).toBe('https://example.com/abc23456')
     expect((m.openGraph as { siteName?: string }).siteName).toBe('Supersuit')
   })
-  it('a pack with a share card unfurls every page as its own title card, versioned by updatedAt', async () => {
+  it('a pack with a share card unfurls every page as its own title card, versioned by updatedAt and what it draws', async () => {
     // Order: a cover the author supplied, then the pack's title card, then the instance's static
-    // default. The card URL carries updatedAt so a re-publish changes it and unfurl caches miss.
+    // default. The card URL carries updatedAt plus a hash of what the card draws (issue #25), so a
+    // re-publish that changes either one changes it and unfurl caches miss.
     const pack = { ...freedomDefault, share: { font: async () => ({ name: 'F', data: new ArrayBuffer(0), weight: 600 }) } }
     const r = createArtifactRoutes({ store, brand: pack, siteUrl: 'https://example.com', publishKey: () => 'k', defaultShareImage: '/og/x.jpg' })
     const m = await r.generateMetadata(params('abc23456'))
     const images = (m.openGraph as { images?: { url: string }[] }).images
-    expect(images?.[0].url).toBe('https://example.com/abc23456/share.png?v=2026-09-11T00%3A00%3A00Z')
-    expect((m.twitter as { images?: string[] }).images?.[0]).toBe('https://example.com/abc23456/share.png?v=2026-09-11T00%3A00%3A00Z')
+    expect(images?.[0].url).toMatch(/^https:\/\/example\.com\/abc23456\/share\.png\?v=2026-09-11T00%3A00%3A00Z\.[0-9a-f]{10}$/)
+    expect((m.twitter as { images?: string[] }).images?.[0]).toBe(images?.[0].url)
     // A cover still wins over the card.
     store.get = vi.fn(async () => ({ ...rec, cover: '/covers/a.webp' }))
     const withCover = await r.generateMetadata(params('abc23456'))

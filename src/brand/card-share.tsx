@@ -7,13 +7,16 @@
 // of the card as a card with depth, the reader's name large, who it is from, a wax seal, a voice
 // cue when there is audio, on the envelope's colour with a scrim and a foil frame.
 //
-// Satori (next/og) lays out flex only, inline styles, and silently drops an image format it cannot
-// decode. So the art is fetched here, its bytes sniffed (PNG and JPEG only, the formats resvg
-// decodes), and the crop is done in layout: the whole image sits inside a clipped box, offset so
-// only the front shows. No image library is needed. Anything that fails (a 404, a timeout, WebP)
-// moves to the next art (cover, then inner, then background), and with none the card draws with no
-// art panel rather than a broken image.
+// Satori (next/og) lays out flex only, inline styles, and draws PNG and JPEG (it throws on WebP).
+// So the art is fetched here and its bytes sniffed. PNG and JPEG go to Satori as they are. WebP
+// (what most tools and the card-art step save) is decoded on the server with libwebp in
+// WebAssembly (webp.ts), scaled down to at most MAX_ART_SIDE, and re-encoded as PNG (issue #24;
+// before 0.84.0 a WebP card unfurled with no art). The crop is done in layout: the whole image sits
+// inside a clipped box, offset so only the front shows. Anything that fails (a 404, a timeout, a
+// WebP that will not decode or claims too many pixels) moves to the next art (cover, then inner,
+// then background), and with none the card draws with no art panel rather than a broken image.
 import { ImageResponse } from 'next/og'
+import { deflateSync } from 'node:zlib'
 import type { BrandPack } from './pack.js'
 import { newsreader } from './default-share.js'
 import { frameWords } from '../artifacts/frame-words.js'
@@ -57,8 +60,16 @@ export function cardGround(envelope: EnvelopeChoice, pack: Pick<BrandPack, 'grou
   return { ...g, foil: FOIL, ink: IVORY, leaf: true }
 }
 
-/** A PNG's or a JPEG's size from its bytes, or null for anything else (resvg decodes only these). */
-export function imageSize(b: Uint8Array): { type: 'png' | 'jpeg'; width: number; height: number } | null {
+/** A PNG's, a JPEG's or a WebP's size from its bytes, or null for anything else. */
+export function imageSize(b: Uint8Array): { type: 'png' | 'jpeg' | 'webp'; width: number; height: number } | null {
+  // WebP: RIFF....WEBP, then one of three chunks that carries the size.
+  if (b.length >= 30 && ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 12) === 'WEBP') {
+    const kind = ascii(b, 12, 16)
+    if (kind === 'VP8X') return { type: 'webp', width: 1 + (b[24] | (b[25] << 8) | (b[26] << 16)), height: 1 + (b[27] | (b[28] << 8) | (b[29] << 16)) }
+    if (kind === 'VP8L' && b[20] === 0x2f) return { type: 'webp', width: 1 + (b[21] | ((b[22] & 0x3f) << 8)), height: 1 + ((b[22] >> 6) | (b[23] << 2) | ((b[24] & 0x0f) << 10)) }
+    if (kind === 'VP8 ' && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) return { type: 'webp', width: (b[26] | (b[27] << 8)) & 0x3fff, height: (b[28] | (b[29] << 8)) & 0x3fff }
+    return null
+  }
   if (b.length > 24 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
     const v = new DataView(b.buffer, b.byteOffset, b.byteLength)
     return { type: 'png', width: v.getUint32(16), height: v.getUint32(20) }
@@ -79,6 +90,8 @@ export function imageSize(b: Uint8Array): { type: 'png' | 'jpeg'; width: number;
   }
   return null
 }
+
+const ascii = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, to))
 
 export type Crop = { x: number; y: number; w: number; h: number }
 
@@ -108,6 +121,55 @@ export type CardArt = { src: string; width: number; height: number; crop: Crop }
 export type ArtSource = { url: string; wrap: boolean }
 
 const MAX_ART_BYTES = 12 * 1024 * 1024
+/** WebP art is scaled down to at most this many pixels on its longer side before it is drawn:
+ *  the card panel is 378 x 504, and a wrap's front is half its width. */
+export const MAX_ART_SIDE = 1600
+/** A WebP claiming more pixels than this is never decoded (its RGBA would be 64 MB). */
+export const MAX_WEBP_PIXELS = 16 * 1024 * 1024
+
+/** RGBA scaled down by a whole factor, each pixel the average of the k x k block it covers. */
+export function shrink(img: { width: number; height: number; data: Uint8Array }, k: number) {
+  if (k <= 1) return img
+  const width = Math.max(1, Math.floor(img.width / k)), height = Math.max(1, Math.floor(img.height / k))
+  const data = new Uint8Array(width * height * 4)
+  const n = k * k
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const sum = [0, 0, 0, 0]
+    for (let dy = 0; dy < k; dy++) {
+      let i = ((y * k + dy) * img.width + x * k) * 4
+      for (let dx = 0; dx < k; dx++, i += 4) { sum[0] += img.data[i]; sum[1] += img.data[i + 1]; sum[2] += img.data[i + 2]; sum[3] += img.data[i + 3] }
+    }
+    const o = (y * width + x) * 4
+    for (let c = 0; c < 4; c++) data[o + c] = Math.round(sum[c] / n)
+  }
+  return { width, height, data }
+}
+
+const CRC = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0 })
+const crc32 = (b: Uint8Array) => { let c = 0xffffffff; for (const x of b) c = CRC[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0 }
+/** An 8-bit RGBA PNG of `img`, with no filtering: what Satori reads, not what a file should be. */
+export function encodePng(img: { width: number; height: number; data: Uint8Array }): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(8); head.writeUInt32BE(data.length, 0); head.write(type, 4, 'latin1')
+    const tail = Buffer.alloc(4); tail.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0)
+    return Buffer.concat([head, data, tail])
+  }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(img.width, 0); ihdr.writeUInt32BE(img.height, 4); ihdr[8] = 8; ihdr[9] = 6
+  const stride = img.width * 4
+  const raw = Buffer.alloc((stride + 1) * img.height)
+  for (let y = 0; y < img.height; y++) raw.set(img.data.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1)
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+}
+
+/** WebP art as a PNG data URI Satori can draw, scaled down, or null when it will not decode. */
+async function webpAsPng(bytes: Uint8Array, size: { width: number; height: number }) {
+  if (size.width * size.height > MAX_WEBP_PIXELS) return null
+  const { decodeWebp } = await import('./webp.js')
+  const img = decodeWebp(bytes)
+  if (!img || !img.width || !img.height) return null
+  const small = shrink(img, Math.ceil(Math.max(img.width, img.height) / MAX_ART_SIDE))
+  return { src: `data:image/png;base64,${encodePng(small).toString('base64')}`, width: small.width, height: small.height }
+}
 
 /** The first of `sources` that fetches and decodes, as a data URI with its front crop; null when
  *  none does. Never throws: a share image with no art beats no share image. */
@@ -120,6 +182,11 @@ export async function loadCardArt(sources: ArtSource[], fetchImpl: typeof fetch 
       if (!bytes.length || bytes.length > MAX_ART_BYTES) continue
       const size = imageSize(bytes)
       if (!size || !size.width || !size.height) continue
+      if (size.type === 'webp') {
+        const png = await webpAsPng(bytes, size)
+        if (!png) continue
+        return { ...png, crop: frontOf(png.width, png.height, s.wrap) }
+      }
       const src = `data:image/${size.type};base64,${Buffer.from(bytes).toString('base64')}`
       return { src, width: size.width, height: size.height, crop: frontOf(size.width, size.height, s.wrap) }
     } catch {
