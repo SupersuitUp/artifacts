@@ -3,6 +3,14 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.83.2 (2026-12-15)
+
+**A private video with a poster plays** (PR #26). On a `media: private` page, a video with a preview image was drawn as a broken image with no src. The publisher writes `![sound: x](private:v.mp4 "poster: private:v.jpg")`, and `withPrivateUrls` in `src/routes/per-reader.ts` signed a private ref only when `)` came right after it, so the title left both the video and its poster unsigned. A private ref is now signed with or without a title, and a `private:` poster inside the title is signed too.
+
+- DETECTOR: a `media: private` page whose video has a poster shows a broken image (`<img data-artifact-image="true" alt="sound: ...">` with no src) where the video should be.
+- REMEDY: bump. Nothing to change; the page plays on its next load.
+- TESTS: `src/routes/per-reader.test.tsx` (a private video with a private poster title gets both URLs signed).
+
 ## 0.83.1 (2026-12-12)
 
 **On a portrait phone, the open card's close button no longer covers the "From:" name.** The page fills a phone's width, so the medallion perched on its top-right corner sat on the name. A portrait phone now keeps a 48 px band above the page for it (`spreadGeom`), and `closeSpot` places it there; a spread keeps the corner perch. New exports `CLOSE_SIZE`, `CLOSE_BAND`.
