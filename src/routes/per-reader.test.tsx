@@ -68,6 +68,14 @@ describe('withPrivateUrls', () => {
     expect(out).toContain('](https://signed.example.com/river-1234abcd.mp4?sig=1)')
     expect(out).toContain('](https://cdn.example.com/c.jpg)')
   })
+  // 2026-12-15: a video with a preview image is written `![sound: x](private:v.mp4 "poster: private:v.jpg")`
+  // by the publisher. The ref was matched only when `)` followed it, so the title left the video unsigned:
+  // it drew as a broken image with no src, and its poster stayed `private:` too.
+  it('signs a video whose image title carries a private poster, and the poster too', async () => {
+    const md = '![sound: Film](private:film-1234abcd.mp4 "poster: private:film-1234abcd.poster.jpg")'
+    const out = await withPrivateUrls(md, 'abcd2345', async (_id, s) => `https://signed.example.com/${s}?sig=1`)
+    expect(out).toBe('![sound: Film](https://signed.example.com/film-1234abcd.mp4?sig=1 "poster: https://signed.example.com/film-1234abcd.poster.jpg?sig=1")')
+  })
   it('without a signer a private ref renders as nothing playable', async () => {
     expect(await withPrivateUrls('![x](private:a-1234abcd.mp4)', 'abcd2345', undefined)).not.toContain('private:')
   })
