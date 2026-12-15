@@ -40,7 +40,10 @@ export async function perReaderGate(o: { id: string; param: string | undefined; 
   return { state: 'open', rid: pick.rid, sig: pick.sig, label: r.label, note: r.note ?? null, owner: r.owner === true, group: r.group === true, closesAt: r.closesAt ?? null, fromLink: pick.fromLink, forwarded: !!r.parent }
 }
 
-const REF_IN_MD = /\]\((private:[A-Za-z0-9][A-Za-z0-9._-]{0,140})\)/g
+// A private ref is the link target of an image (`](private:x)`), with or without a title after it, or
+// the `poster:` named in that title (`"poster: private:x.jpg"`), the shape the publisher writes for a
+// video with a preview image. Matching only `](ref)` left such a video unsigned (2026-12-15).
+const REF_IN_MD = /(?:\]\(|poster:\s*)(private:[A-Za-z0-9][A-Za-z0-9._-]{0,140})(?=[\s)"])/g
 
 export async function withPrivateUrls(markdown: string, id: string, privateUrl: ((id: string, stored: string) => Promise<string>) | undefined): Promise<string> {
   const refs = [...new Set([...markdown.matchAll(REF_IN_MD)].map((m) => m[1]))]
@@ -48,7 +51,7 @@ export async function withPrivateUrls(markdown: string, id: string, privateUrl: 
   for (const ref of refs) {
     const stored = PRIVATE_REF.exec(ref)?.[1]
     const url = stored && privateUrl ? await privateUrl(id, stored) : '#'
-    out = out.split(`](${ref})`).join(`](${url})`)
+    out = out.replace(new RegExp(`(\\]\\(|poster:\\s*)${ref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\s)"])`, 'g'), (_m, lead) => `${lead}${url}`)
   }
   return out
 }
