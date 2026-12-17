@@ -139,6 +139,28 @@ describe('the page', () => {
     expect(renderToStaticMarkup(await routes(recipients, { recipientSecret: () => '' }).Page(props(link(ada.rid))))).toContain(UNAVAILABLE)
     expect(renderToStaticMarkup(await routes(recipients).Page(props(link(ada.rid))))).not.toContain(UNAVAILABLE)
   })
+  // supersuit-dev#2834: Messages builds a link's preview card from og:url, so a per-reader page
+  // whose og:url was the bare address turned a reader's ?r= link into the sign-in door on retry.
+  it('keeps a valid reader link in og:url and canonical, and never echoes an invalid one', async () => {
+    const { recipients, ada, bea, link } = await seeded()
+    const r = routes(recipients)
+    const meta = async (q?: string) => {
+      const m = await r.generateMetadata(props(q))
+      return { og: (m.openGraph as { url?: string }).url, canonical: m.alternates?.canonical }
+    }
+    const good = link(ada.rid)
+    expect(await meta(good)).toEqual({ og: `https://artifacts.example.com/abcd2345?r=${good}`, canonical: `/abcd2345?r=${good}` })
+    // No link, a forged link, junk and a revoked link all unfurl as the bare page, as before.
+    for (const q of [undefined, `${ada.rid}.0000000000000000`, '<script>', `${good}.extra`]) {
+      expect(await meta(q)).toEqual({ og: 'https://artifacts.example.com/abcd2345', canonical: '/abcd2345' })
+    }
+    await recipients.revoke('abcd2345', [ada.rid])
+    expect(await meta(good)).toEqual({ og: 'https://artifacts.example.com/abcd2345', canonical: '/abcd2345' })
+    expect((await meta(link(bea.rid))).og).toBe(`https://artifacts.example.com/abcd2345?r=${link(bea.rid)}`)
+    // An open page never carries ?r=, even with a link that would verify on a per-reader page.
+    const open = createArtifactRoutes(testConfig({ store: memoryArtifactStore([{ ...page, links: undefined }]), recipients: recipients as never, recipientSecret: () => S }))
+    expect(((await open.generateMetadata(props(link(bea.rid)))).openGraph as { url?: string }).url).toBe('https://artifacts.example.com/abcd2345')
+  })
   it('the owner signed in gets through without a link, with media but no reader note', async () => {
     const { recipients } = await seeded()
     const RS = 'rs'

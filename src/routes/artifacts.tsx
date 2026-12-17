@@ -568,11 +568,27 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     )
   }
 
-  async function generateMetadata({ params }: Params): Promise<Metadata> {
+  /** The reader's own `?r=` on a page that opens by link, or '' when there is none or it does not
+   *  verify. Checked by the same gate the page uses, and rebuilt from the verified rid and sig, so
+   *  nothing the visitor typed is echoed. Messages builds a link's preview from og:url, and a bare
+   *  og:url turned a reader's link into the sign-in door when a held text was retried (supersuit-dev#2834). */
+  async function readerQuery(a: ArtifactRecord, searchParams: PageProps['searchParams']): Promise<string> {
+    if (a.access) return ''
+    const kind = kindOf(a)
+    if (!(a.links === 'per-reader' || a.links === 'tracked' || kind === 'broadcast' || kind === 'file')) return ''
+    const sp = (await searchParams) ?? {}
+    const param = Array.isArray(sp.r) ? sp.r[0] : sp.r
+    if (!param) return ''
+    const g = await perReaderGate({ id: a.id, param, cookie: undefined, secret: usableSecret(config.recipientSecret?.()), recipients: config.recipients }).catch(() => null)
+    return g?.state === 'open' && g.fromLink ? `?r=${encodeURIComponent(`${g.rid}.${g.sig}`)}` : ''
+  }
+
+  async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
     const { id } = await params
     const a = ARTIFACT_ID.test(id) ? await store.get(id) : null
     if (!a) return { title: 'Not found', robots: { index: false, follow: false } }
-    const url = pageUrl(a.id)
+    const rq = await readerQuery(a, searchParams)
+    const url = pageUrl(a.id) + rq
     const look = lookOf(a)
     const { brand } = look
     const langs = languagesOf(a)
@@ -586,7 +602,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     return {
       title,
       description: a.summary,
-      alternates: { canonical: pagePath(a.id), ...(langs ? { languages: langs } : {}) },
+      alternates: { canonical: pagePath(a.id) + rq, ...(langs ? { languages: langs } : {}) },
       robots: { index: false, follow: false },
       openGraph: {
         title,
