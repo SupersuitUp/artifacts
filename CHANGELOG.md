@@ -3,6 +3,14 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.83.3 (2026-12-16)
+
+**A reader's link keeps its `?r=` in the page's unfurl** (supersuit-dev#2834). On a page that opens by link (`links: per-reader` or `tracked`, a broadcast, a file page), `generateMetadata` set `og:url` and the canonical to the bare page address. Messages builds a link's preview card from `og:url`, so a held text's retry could arrive as the bare address, which opens the no-link door. `generateMetadata` now reads `searchParams.r`, checks it with `perReaderGate` (the same check the page runs), and on a valid, unrevoked, unexpired link puts `?r=<rid>.<sig>` on both, rebuilt from the verified rid and sig so nothing a visitor typed is echoed. Anything else (no link, forged, revoked, expired, an open or gated page) unfurls as the bare page, as before.
+
+- DETECTOR: send a reader link to a per-reader page and look at the page's `<meta property="og:url">`: before this version it has no `?r=`.
+- REMEDY: bump. Nothing to change; a host's `[id]/page.tsx` already passes `searchParams` through to `generateMetadata`.
+- TESTS: `src/routes/per-reader.test.tsx` (a valid link kept in og:url and canonical; no link, a forged sig, junk, an extra segment and a revoked link give the bare address; an open page never carries `?r=`).
+
 ## 0.83.2 (2026-12-15)
 
 **A private video with a poster plays** (PR #26). On a `media: private` page, a video with a preview image was drawn as a broken image with no src. The publisher writes `![sound: x](private:v.mp4 "poster: private:v.jpg")`, and `withPrivateUrls` in `src/routes/per-reader.ts` signed a private ref only when `)` came right after it, so the title left both the video and its poster unsigned. A private ref is now signed with or without a title, and a `private:` poster inside the title is signed too.
