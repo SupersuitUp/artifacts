@@ -3,6 +3,14 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.83.4 (2026-12-17)
+
+**A host's update no longer ends in an error because its account may not read the private bucket** (issue #27). `npm run update-artifacts -- 0.83.3` deployed, but the CORS step got a 403 (no `storage.buckets.get`) and the update reported failure, though the bucket's rule had been in place all along. Two new exports from `@supersuit/artifacts/artifacts` let a host tell that apart: `isPermissionDenied(error)` (a 401 or 403 from the bucket, against any other failure) and `probePrivateBucketCors(bucket, hosts)`, which asks Cloud Storage, as a reader's browser would, whether each hub address may PUT (an OPTIONS preflight, no credentials) and answers `{ covered, missing, unknown }`. `scripts/ensure-private-bucket-cors.mjs` now reports a refusal as skipped with the existing rule kept, and exits 1 only when the preflight shows an address with no rule. The host side of the same issue (the update's Vercel check reading the commit's GitHub status when the Vercel API answers 404, and the host's CORS step reporting skipped) is in the host.
+
+- DETECTOR: an update or a by-hand CORS run as an account without `storage.buckets.get` on the private bucket ends with `gs://<bucket>: 403 ...` and exit 1.
+- REMEDY: bump. A host's CORS step can call `probePrivateBucketCors` when every account is refused; a host that does not keeps its current behaviour.
+- TESTS: `src/artifacts/bucket-cors.test.ts` (a refusal told from a 404 or a network error; the preflight sends OPTIONS with no credentials and sorts each address into covered or missing; an address it could not ask is unknown).
+
 ## 0.83.3 (2026-12-16)
 
 **A reader's link keeps its `?r=` in the page's unfurl** (supersuit-dev#2834). On a page that opens by link (`links: per-reader` or `tracked`, a broadcast, a file page), `generateMetadata` set `og:url` and the canonical to the bare page address. Messages builds a link's preview card from `og:url`, so a held text's retry could arrive as the bare address, which opens the no-link door. `generateMetadata` now reads `searchParams.r`, checks it with `perReaderGate` (the same check the page runs), and on a valid, unrevoked, unexpired link puts `?r=<rid>.<sig>` on both, rebuilt from the verified rid and sig so nothing a visitor typed is echoed. Anything else (no link, forged, revoked, expired, an open or gated page) unfurls as the bare page, as before.

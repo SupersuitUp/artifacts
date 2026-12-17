@@ -72,3 +72,43 @@ export async function ensurePrivateBucketCors(bucket: Pick<Bucket, 'name' | 'get
   if (!dryRun) await bucket.setCorsConfiguration(rules as Parameters<Bucket['setCorsConfiguration']>[0])
   return { bucket: bucket.name, changed: true, rules }
 }
+
+// WHEN THE BUCKET CANNOT BE READ (SupersuitUp/artifacts#27). Reading or writing a bucket's CORS rules needs
+// storage.buckets.get and storage.buckets.update, and the account an update runs as may have neither while
+// the rule has been in place for weeks. That is not a failure of the rule, so a caller tells a refusal apart
+// and then checks the rule the way a reader's browser does: a CORS preflight, which needs no credentials.
+
+/** Whether an error is the bucket refusing this account (401 or 403), as against any other failure. */
+export function isPermissionDenied(e: unknown): boolean {
+  if (!e) return false
+  const err = e as { code?: unknown; status?: unknown; message?: unknown }
+  if ([401, 403, '401', '403'].includes(err.code as never) || [401, 403].includes(err.status as never)) return true
+  const msg = String(err.message ?? e)
+  return /(^|\D)40[13](\D|$)/.test(msg) || /does not have storage\.[a-z]+\.[a-z]+ access|permission denied|PERMISSION_DENIED/i.test(msg)
+}
+
+export type PrivateCorsProbe = { bucket: string; covered: string[]; missing: string[]; unknown: string[] }
+
+/**
+ * Ask Cloud Storage, as a reader's browser would, whether each hub address may PUT to the bucket: an
+ * OPTIONS preflight from that origin. `covered` answered with the origin allowed, `missing` answered
+ * without it, `unknown` could not be asked (a network failure or a non-2xx answer). No credentials.
+ */
+export async function probePrivateBucketCors(bucketName: string, hosts: string[], { fetcher = fetch }: { fetcher?: typeof fetch } = {}): Promise<PrivateCorsProbe> {
+  const out: PrivateCorsProbe = { bucket: bucketName, covered: [], missing: [], unknown: [] }
+  const url = `https://storage.googleapis.com/${encodeURIComponent(bucketName)}/supersuit-cors-probe`
+  for (const origin of hubOriginsOf(hosts)) {
+    try {
+      const res = await fetcher(url, {
+        method: 'OPTIONS',
+        headers: { origin, 'access-control-request-method': 'PUT', 'access-control-request-headers': 'content-type' },
+      })
+      if (!res.ok) { out.unknown.push(origin); continue }
+      const allowed = res.headers.get('access-control-allow-origin')
+      ;(allowed === origin || allowed === '*' ? out.covered : out.missing).push(origin)
+    } catch {
+      out.unknown.push(origin)
+    }
+  }
+  return out
+}

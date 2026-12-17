@@ -979,6 +979,9 @@ nothing says why. `ensurePrivateBucketCors(bucket, hosts)` (from `@supersuit/art
 reads the bucket's rules and sets the missing one; a re-run changes nothing. A shared host calls it
 for each tenant's private bucket in its tenant setup and in `update-artifacts`;
 `scripts/ensure-private-bucket-cors.mjs --bucket <b> --host <host>` does the same by hand.
+An account the bucket refuses (`isPermissionDenied`) is not a failure of the rule: report the step
+skipped and check the rule with `probePrivateBucketCors(bucket, hosts)`, a browser preflight per
+address that needs no credentials and answers `{ covered, missing, unknown }`.
 
 To transcribe on the server, pass `transcribe` and add the route. The key stays on the server;
 without `transcribe` the route answers 404 and readers keep the browser's live transcript (or an
