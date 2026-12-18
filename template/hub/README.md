@@ -24,6 +24,7 @@ real values into an `apphosting.hub.yaml` override at deploy time.
 | `ARTIFACT_RECIPIENT_SECRET` | Signs per-reader links (a secret). |
 | `TENANT_OWNER_EMAIL_HUB` | The address the owner signs in with. Optional. |
 | `TENANT_ADMINS_HUB` | Comma-separated admin sign-in addresses. Optional. |
+| `TENANT_MINT_PASS_SECRET_HUB` | Lets the owner and the admins above publish and make reader links on their own Supersuit sign-in, with no shared key. The sign-in portal holds the same value for this hub's address, and no other hub's. Optional; unset, only the publish key works. |
 
 With `HUB_TENANT` unset the app still builds, and every page says the hub is not configured yet.
 

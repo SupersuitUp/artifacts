@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { RID_RE, usableSecret, beatKey, isUnfurlAgent, ridLink, ridCookieName, verifyRenderToken, verifyRid } from '../artifacts/recipients.js'
 import { GRANT_COOKIE, signInUrl, verifyGrant } from '../artifacts/reader.js'
 import { perReaderGate } from './per-reader.js'
-import { summarizeViews, type ForwardedBy, type Provenance, type RecipientsStore } from '../artifacts/recipients-store.js'
+import { LEGACY_KEY, summarizeViews, type ForwardedBy, type Provenance, type RecipientsStore } from '../artifacts/recipients-store.js'
 import { COMMENTS_SLOT } from '../artifacts/comments.js'
 import { CTA_ID, ctasIn, outcomeThresholds, type OutcomeThresholds } from '../artifacts/goal.js'
 import type { ArtifactStore } from '../artifacts/store.js'
@@ -12,6 +12,12 @@ import type { ArtifactAssets } from '../artifacts/assets.js'
 import { ARTIFACT_ID_RE } from './ids.js'
 import { keyOrOwner } from './owner-auth.js'
 import type { Reader } from '../artifacts/reader.js'
+import type { Caller } from '../artifacts/auth.js'
+
+/** Is the holder of this pass on the list for this host, right now? Throw when the list cannot be
+ *  reached: the mint is then refused with a 503, never let through. `status` 401 is a pass the list
+ *  itself will not take, so the caller may ask for a new one; anything else is a 403. */
+export type CheckMinter = (pass: string) => Promise<{ allowed: true; uid: string } | { allowed: false; reason: string; status?: 401 | 403 }>
 
 type Params = { params: Promise<{ id: string }> }
 export type RecipientsRoutesCtx = {
@@ -23,6 +29,11 @@ export type RecipientsRoutesCtx = {
   assets?: ArtifactAssets
   pageUrl: (id: string) => string
   authed: (r: Request) => boolean
+  /** Who the Bearer is (artifacts/auth.ts callerOf). With it, a mint is checked against this host's
+   *  list and recorded under the minter's account id. Absent, `authed` alone decides, as before. */
+  caller?: (r: Request) => Caller | null
+  /** A host whose list lives elsewhere asks it on every mint by pass (config `checkMinter`). */
+  checkMinter?: CheckMinter
   /** Where the sweep reports a page it skipped or could not finish. Defaults to console.warn. */
   log?: (message: string) => void
   /** For FORWARD: who is signed in (the grant cookie's secret), where to send someone to sign in,
@@ -140,12 +151,24 @@ export function createRecipientsRoutes(given: RecipientsRoutesCtx) {
     const rec = (await ctx.recipients!.get(id)) ?? { recipients: {}, expireAt: null, keep: false }
     return {
       id, expireAt: rec.expireAt, keep: rec.keep,
-      recipients: Object.values(rec.recipients).map((r) => ({ rid: r.rid, label: r.label, addedAt: r.addedAt, group: r.group === true, owner: r.owner === true, revoked: !!r.revokedAt, closesAt: r.closesAt ?? null, sentAt: r.sentAt ?? null, provenance: r.provenance ?? null, parent: r.parent ?? null, forwardedBy: r.forwardedBy ?? null, url: ridLink(ctx.pageUrl(id), id, r.rid, secret) })),
+      recipients: Object.values(rec.recipients).map((r) => ({ rid: r.rid, label: r.label, addedAt: r.addedAt, group: r.group === true, owner: r.owner === true, revoked: !!r.revokedAt, closesAt: r.closesAt ?? null, sentAt: r.sentAt ?? null, provenance: r.provenance ?? null, parent: r.parent ?? null, forwardedBy: r.forwardedBy ?? null, mintedBy: r.mintedBy ?? null, url: ridLink(ctx.pageUrl(id), id, r.rid, secret) })),
     }
+  }
+  /** A refused mint is recorded and never minted: which page, whose account, why. A record that cannot
+   *  be kept is still logged, and never turns the refusal into anything else. */
+  async function refuseMint(id: string, by: string, reason: string, status: 401 | 403 | 503, error: string) {
+    const r = { artifactId: ARTIFACT_ID_RE.test(id) ? id : 'unknown', by, reason, at: new Date().toISOString() }
+    ;(ctx.log ?? ((m: string) => console.warn(m)))(`mint refused: ${JSON.stringify(r)}`)
+    try { await ctx.recipients?.recordRefusal?.(r) } catch { /* logged above */ }
+    return json({ error }, status)
   }
   /** GET and POST /api/artifacts/<id>/recipients: who a per-reader page was sent to (publish key). */
   async function RECIPIENTS(req: NextRequest, { params }: Params) {
     const { id } = await params
+    const caller = ctx.caller?.(req) ?? null
+    // Signed in is not enough: the pass says who they are, this host's list says whether they may.
+    if (req.method !== 'GET' && caller?.via === 'pass' && !caller.listed)
+      return refuseMint(id, caller.publisher.uid, 'not-on-the-list', 403, "you are not on this hub's list of people who may make reader links; its owner adds you")
     const refused = gate(req, req.method !== 'GET')
     if (refused) return refused
     if (!ctx.recipients || !ctx.recipientSecret?.()) return json({ error: 'this host keeps no per-reader links' }, 501)
@@ -192,12 +215,26 @@ export function createRecipientsRoutes(given: RecipientsRoutesCtx) {
       sentAt = new Date(atMs).toISOString()
     }
     if (adds.length) {
+      let mintedBy: string | undefined
+      if (caller?.via === 'pass') {
+        mintedBy = caller.publisher.uid
+        if (ctx.checkMinter) {
+          let verdict: Awaited<ReturnType<CheckMinter>>
+          try { verdict = await ctx.checkMinter(caller.pass) } catch {
+            return refuseMint(id, mintedBy, 'list-unreachable', 503, "this hub's list of who may make reader links cannot be reached, so no link was made; try again")
+          }
+          if (!verdict.allowed) return refuseMint(id, mintedBy, verdict.reason, verdict.status ?? 403, verdict.status === 401 ? 'that pass is not good' : "you are not on this hub's list of people who may make reader links; an admin adds you")
+          mintedBy = verdict.uid
+        }
+      } else if (caller) mintedBy = LEGACY_KEY
+      // Neither: the owner or an admin signed in on the hub itself, already held to its list by the gate.
+      else mintedBy = verifyGrant(ctx.readerSecret?.(), req.cookies.get(GRANT_COOKIE)?.value)?.uid
       const made = await ctx.recipients.add(id, adds.map((x, i) => ({
         label: x.label as string,
         ...(typeof x.note === 'string' ? { note: x.note } : {}), ...(x.owner === true ? { owner: true } : {}), ...(x.group === true ? { group: true } : {}),
         // Never for the owner, whatever store the host brought: their link has no window.
         ...(typeof x.closes === 'string' && x.owner !== true ? { closesAt: new Date(x.closes).toISOString() } : {}),
-        ...(provenances[i] ? { provenance: provenances[i] } : {}),
+        ...(provenances[i] ? { provenance: provenances[i] } : {}), ...(mintedBy ? { mintedBy } : {}),
       })))
       added = made.map((r) => ({ rid: r.rid, label: r.label, url: ridLink(ctx.pageUrl(id), id, r.rid, secret), provenance: r.provenance ?? null }))
     }

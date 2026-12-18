@@ -3,6 +3,14 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## Unreleased
+
+**A personal hub takes its owner's own sign-in in place of the shared key, and every reader link says who made it** (supersuit-dev#6557). New config `ownPassSecret`: a pass signed for this hub alone proves who is asking, and the hub's own list (`ownerEmail` and `admins`) decides, on every call. New config `checkMinter`: a host whose list lives elsewhere is asked on every reader link made by pass, and nothing is made when it cannot answer. Making a link with a good pass and no place on the list answers 403, makes nothing, and is kept in `<base>RecipientRefusals` and on the log. `GET .../recipients` and `GET .../views` carry `mintedBy`: an account id, or `legacy-key` for the publish key, which keeps working. How links are signed and opened is unchanged, so every link already sent opens as before. Until a host sets one of the two fields, only `mintedBy` changes.
+
+- DETECTOR: `GET /api/artifacts/<id>/recipients` has no `mintedBy` on its readers.
+- REMEDY: bump. A personal hub then sets `TENANT_MINT_PASS_SECRET_HUB` (its own secret, at least 32 characters, held by the sign-in portal for its address) when it wants its owner to work without the key.
+- TESTS: `src/routes/host-list.test.tsx` (not on the list, taken off the list, another hub's pass, a forged or expired pass, a list that cannot be reached: each refused with nothing made; the owner, an added admin and the key recorded).
+
 ## 0.83.4 (2026-12-17)
 
 **A host's update no longer ends in an error because its account may not read the private bucket** (issue #27). `npm run update-artifacts -- 0.83.3` deployed, but the CORS step got a 403 (no `storage.buckets.get`) and the update reported failure, though the bucket's rule had been in place all along. Two new exports from `@supersuit/artifacts/artifacts` let a host tell that apart: `isPermissionDenied(error)` (a 401 or 403 from the bucket, against any other failure) and `probePrivateBucketCors(bucket, hosts)`, which asks Cloud Storage, as a reader's browser would, whether each hub address may PUT (an OPTIONS preflight, no credentials) and answers `{ covered, missing, unknown }`. `scripts/ensure-private-bucket-cors.mjs` now reports a refusal as skipped with the existing rule kept, and exits 1 only when the preflight shows an address with no rule. The host side of the same issue (the update's Vercel check reading the commit's GitHub status when the Vercel API answers 404, and the host's CORS step reporting skipped) is in the host.

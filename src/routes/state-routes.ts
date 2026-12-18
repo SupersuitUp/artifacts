@@ -20,7 +20,7 @@
 // its own reader: the same anonymous cookie, and a key this server derives from the link and it.
 import { createHmac, randomBytes } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
-import { isPublisherAuthed } from '../artifacts/auth.js'
+import { isPublisherAuthed, type OwnPass } from '../artifacts/auth.js'
 import { ARTIFACT_ID_RE } from './ids.js'
 import { keyOrOwner } from './owner-auth.js'
 import { GRANT_COOKIE, decide, firstName, signInUrl, verifyGrant, type Reader } from '../artifacts/reader.js'
@@ -83,6 +83,7 @@ export type StateRoutesContext = {
   /** Publisher passes, as in ArtifactRoutesConfig. Both absent means passes are refused. */
   publisherSecret?: () => string | undefined
   publisherHost?: string
+  ownPass?: OwnPass
   pageUrl: (id: string) => string
   signInOrigin?: string
   siteUrl: string

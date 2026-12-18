@@ -6,7 +6,7 @@ import type { Metadata } from 'next'
 import { revalidatePath } from 'next/cache'
 import { notFound, redirect } from 'next/navigation'
 import { NextRequest, NextResponse } from 'next/server'
-import { isPublisherAuthed } from '../artifacts/auth.js'
+import { callerOf, isPublisherAuthed, type OwnPass, type PublishAuth } from '../artifacts/auth.js'
 import { keyOrOwner, type OwnerAuth } from './owner-auth.js'
 import { ReaderShelves, shelvesFor, type ShelfConfig } from './reader-home.js'
 import { ACTIVITY_MAX, activityOf, decodeCursor } from '../artifacts/activity.js'
@@ -58,7 +58,7 @@ import { Fragment } from 'react'
 import { ogLocale } from '../artifacts/language.js'
 import { frameWords, kickerIn, readInLabel } from '../artifacts/frame-words.js'
 import { createStateRoutes } from './state-routes.js'
-import { createRecipientsRoutes } from './recipients-routes.js'
+import { createRecipientsRoutes, type CheckMinter } from './recipients-routes.js'
 import type { OutcomeThresholds } from '../artifacts/goal.js'
 import { QuietView } from '../reader/quiet-view.js'
 import { VoiceEcard } from '../reader/voice-ecard.js'
@@ -120,6 +120,14 @@ export type ArtifactRoutesConfig = {
   /** The hostname a publisher pass must name, e.g. artifacts.example.com. Set it only on a host
    *  that opts in to passes. */
   publisherHost?: string
+  /** A personal hub's own door for passes (supersuit-dev#6557): the secret the sign-in authority signs
+   *  passes for THIS hub with, and no other hub's. A pass must name this hub (siteUrl's hostname), and
+   *  its holder must be `ownerEmail` or one of `admins`, checked on every call. Read at request time;
+   *  without it only the publish key works. Not for a host that sets publisherSecret. */
+  ownPassSecret?: () => string | undefined
+  /** On a host whose list lives elsewhere (a company hub), asked on EVERY reader link made by pass, so
+   *  someone removed is refused on their next mint. Throw when it cannot be reached: nothing is made. */
+  checkMinter?: CheckMinter
   /** Share image when an artifact has no cover. Absolute or site-relative. */
   defaultShareImage?: string
   /** Where a page lives under the origin. '/' on a dedicated host (artifacts.<name>/<id>);
@@ -344,18 +352,22 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   // Readers' recordings are played through short-lived signed URLs, issued only beside the comment
   // or note they belong to; a host whose assets cannot sign them shows no play control.
   const audioUrl = config.assets?.audioUrl ? (id: string, path: string) => config.assets!.audioUrl!(id, path) : undefined
-  const publishAuth = { publishKey: config.publishKey, publisherSecret: config.publisherSecret, publisherHost: config.publisherHost }
+  // The hub's own list is its owner and admins, the same people its panel already trusts.
+  const ownPass: OwnPass | undefined = config.ownPassSecret
+    ? { secret: config.ownPassSecret, host: new URL(siteUrl).hostname, allows: (email) => admins.has(email) }
+    : undefined
+  const publishAuth: PublishAuth = { publishKey: config.publishKey, publisherSecret: config.publisherSecret, publisherHost: config.publisherHost, ownPass }
   const authed = (request: Request) => isPublisherAuthed(request, publishAuth)
   /** The owner panel's endpoints: the publish key, or the owner or an admin signed in (owner-auth.ts). */
   const ownerAuth: OwnerAuth = { authed, readerSecret, isAdmin, siteUrl }
   const stateRoutes = createStateRoutes({
     store, state: config.state, readers: config.readers, readerSecret, recipients: config.recipients, recipientSecret: config.recipientSecret, publishKey: config.publishKey,
-    publisherSecret: config.publisherSecret, publisherHost: config.publisherHost, pageUrl, signInOrigin, siteUrl,
+    publisherSecret: config.publisherSecret, publisherHost: config.publisherHost, ownPass, pageUrl, signInOrigin, siteUrl,
     clientIp: config.clientIp, ownerEmail: config.ownerEmail, admins: config.admins, audioUrl, onResolve: config.onResolve,
   })
   const recipientsRoutes = createRecipientsRoutes({
     store, recipients: config.recipients, recipientSecret: config.recipientSecret, publishKey: config.publishKey,
-    state: config.state, assets: config.assets, pageUrl, authed, readerSecret, isAdmin, signInOrigin, siteUrl, outcomes: config.outcomeThresholds,
+    state: config.state, assets: config.assets, pageUrl, authed, caller: (request) => callerOf(request, publishAuth), checkMinter: config.checkMinter, readerSecret, isAdmin, signInOrigin, siteUrl, outcomes: config.outcomeThresholds,
   })
   const recordRoutes = createRecordRoutes({ record: config.record, assets: config.assets, ownerAuth, siteUrl })
   const personalRoutes = createPersonalRoutes({ store, personal: config.personal, readers: config.readers, readerSecret, pageUrl, signInOrigin, siteUrl, audioUrl })

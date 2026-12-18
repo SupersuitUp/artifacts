@@ -2,7 +2,7 @@
 // Every app/ route file is a thin call into what this returns.
 import { createArtifactAssets, createArtifactRoutes, createArtifactStore, createPersonalStore, createReadersStore, createRecipientsStore, createRecordStore, createStateStore } from '@supersuit/artifacts'
 import { getAdminBucket, getAdminDb, getAdminPrivateBucket } from '@/lib/firebase-admin'
-import { admins, ownerEmail, publishKey } from '@/lib/hub-env'
+import { admins, mintPassSecret, ownerEmail, publishKey } from '@/lib/hub-env'
 import { hubTenant } from '@/tenant'
 import { signInNoteFor } from '@/lib/door-note'
 
@@ -20,6 +20,9 @@ export function hubRoutes() {
     brand: tenant.pack,
     siteUrl: tenant.siteUrl,
     publishKey: () => publishKey(),
+    // The owner's and admins' Supersuit sign-in works here in place of the key, held to this hub's
+    // own list (ownerEmail and admins below). Off until TENANT_MINT_PASS_SECRET_HUB is set.
+    ownPassSecret: () => mintPassSecret(),
     // Gated pages (`access:` in front matter): readers sign in on this host and get a pass.
     readers: createReadersStore(getAdminDb(), base),
     readerSecret: () => process.env.ARTIFACT_PASS_SECRET,

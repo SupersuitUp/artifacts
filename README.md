@@ -557,6 +557,32 @@ a reader pass or grant never verifies as a publisher pass (nor the reverse), bec
 and version differ. `mintPublisherPass(secret, { uid, email, name, host }, exp)` builds one;
 `PUBLISHER_PASS_TTL_SECONDS` is 3600.
 
+**A personal hub checks its own list.** With `publisherSecret`, the authority that mints the pass
+decides who may publish. A hub that keeps the list itself sets `ownPassSecret` instead:
+
+```ts
+createArtifactRoutes({
+  // ...
+  ownerEmail: 'owner@example.com',
+  admins: ['assistant@example.com'],
+  ownPassSecret: () => process.env.TENANT_MINT_PASS_SECRET_HUB, // this hub's own, shared with the portal
+})
+```
+
+The pass then proves only who is asking, for `siteUrl`'s hostname. Its holder must be `ownerEmail`
+or one of `admins`, checked on every call, so someone taken off the list is refused at once even
+while their pass is still good. Making a reader link with a good pass and no place on the list
+answers 403 and makes nothing.
+
+**A host whose list lives elsewhere** (a company hub) sets `checkMinter: async (pass) => ...`, asked
+on every reader link made by pass. It answers `{ allowed: true, uid }` or
+`{ allowed: false, reason }`; when it throws, the route answers 503 and makes nothing.
+
+**Who made each link.** `GET .../recipients` and `GET .../views` carry `mintedBy` on each reader: the
+minter's account id, or `legacy-key` for the shared publish key, never an email. A refused mint is
+kept in `<base>RecipientRefusals` (page, account id, reason, time) and logged. The publish key keeps
+working beside both.
+
 ## Reader answers (`state:`)
 
 A page can take answers from the people reading it: a vote, a reaction, a short response.

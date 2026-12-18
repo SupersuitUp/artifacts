@@ -2,6 +2,7 @@
 // access list: the file never names a reader. Collections under `base`:
 //   <base>Recipients/<artifactId>                 { recipients: { <rid>: Recipient }, expireAt, keep }
 //   <base>RecipientViews/<artifactId>__<rid>__<session>  ViewDoc
+//   <base>RecipientRefusals/<auto>                MintRefusal (supersuit-dev#6557)
 //   <base>RecipientTokens/<key>                   { expireAt } (a Firestore TTL policy may sweep it)
 import type { Firestore } from 'firebase-admin/firestore'
 import { newRid, ridOfReaderKey } from './recipients.js'
@@ -9,7 +10,12 @@ import { DEFAULT_GOAL, MAX_CLICKS_PER_SESSION, goalCta, outcomeThresholds, type 
 
 /** `sentAt`: when the sender says the link reached the reader (the publish key marks it). A view
  *  that began before then was not the reader's, whoever rendered it. */
-export type Recipient = { rid: string; label: string; note?: string; owner?: true; group?: true; addedAt: string; revokedAt?: string; closesAt?: string | null; sentAt?: string; provenance?: Provenance; parent?: string; forwardedBy?: ForwardedBy }
+/** `mintedBy` (supersuit-dev#6557): the account id of whoever this host let make the link, or
+ *  LEGACY_KEY for the shared publish key. Never an email. Absent on a link made before it was kept. */
+export const LEGACY_KEY = 'legacy-key'
+export type Recipient = { rid: string; label: string; note?: string; owner?: true; group?: true; addedAt: string; revokedAt?: string; closesAt?: string | null; sentAt?: string; provenance?: Provenance; parent?: string; forwardedBy?: ForwardedBy; mintedBy?: string }
+/** A mint this host refused: which page, whose account (never an email), why and when. */
+export type MintRefusal = { artifactId: string; by: string; reason: string; at: string }
 /** Who made a forward link (0.56.0): the signed-in reader, or on a `forward: open` page the link
  *  they made it from. */
 export type ForwardedBy = { uid: string; email: string; name: string | null } | { rid: string; label: string }
@@ -31,7 +37,7 @@ export type BeforeSend = { sessions: number; devices: number; activeSeconds: num
  *  of them under the before-send rule: `opens` is each of the reader's sessions, `clicks` each CTA
  *  they pressed, `outcome` the highest rung of OUTCOMES the send reached, `succeeded` whether it
  *  reached the page's `goal`, and `daysSinceSent` whole days from `sentAt` (null with no send). */
-export type RecipientSummary = { rid: string; label: string; group: boolean; revoked: boolean; closesAt: string | null; sentAt: string | null; provenance: Provenance | null; parent: string | null; forwardedBy: ForwardedBy | null; beforeSend: BeforeSend; opened: boolean; firstOpenAt: string | null; cameBack: boolean; activeSeconds: number; plays: number; devices: number; comments: { id: string | null; parent: string | null; at: string; text: string }[]
+export type RecipientSummary = { rid: string; label: string; group: boolean; revoked: boolean; closesAt: string | null; sentAt: string | null; provenance: Provenance | null; parent: string | null; forwardedBy: ForwardedBy | null; mintedBy: string | null; beforeSend: BeforeSend; opened: boolean; firstOpenAt: string | null; cameBack: boolean; activeSeconds: number; plays: number; devices: number; comments: { id: string | null; parent: string | null; at: string; text: string }[]
   lastOpenAt: string | null; sessions: number; opens: { at: string; activeSeconds: number; device: string }[]; clicks: { cta: string; at: string }[]
   /** (0.74.0) Whether a play of the page's recording reached its last word. */
   listened: boolean
@@ -39,7 +45,7 @@ export type RecipientSummary = { rid: string; label: string; group: boolean; rev
 /** What summarizeViews measures outcomes by: the page's goal (default read), the thresholds (default
  *  OUTCOME_THRESHOLDS) and the clock `daysSinceSent` counts to (default now). */
 export type SummarizeOptions = { goal?: ArtifactGoal; thresholds?: Partial<OutcomeThresholds>; now?: Date }
-type NewRecipient = { label: string; note?: string; owner?: boolean; group?: boolean; closesAt?: string; provenance?: Provenance; parent?: string; forwardedBy?: ForwardedBy }
+type NewRecipient = { label: string; note?: string; owner?: boolean; group?: boolean; closesAt?: string; provenance?: Provenance; parent?: string; forwardedBy?: ForwardedBy; mintedBy?: string }
 export interface RecipientsStore {
   get(artifactId: string): Promise<RecipientsRecord | null>
   add(artifactId: string, input: NewRecipient[]): Promise<Recipient[]>
@@ -59,6 +65,9 @@ export interface RecipientsStore {
   views(artifactId: string): Promise<ViewDoc[]>
   expiring(nowIso: string): Promise<string[]>
   forget(artifactId: string): Promise<void>
+  /** Keep a refused mint. Optional so a host's own store keeps working; the route logs it either way. */
+  recordRefusal?(r: MintRefusal): Promise<void>
+  refusals?(artifactId: string): Promise<MintRefusal[]>
 }
 
 export const CAME_BACK_MS = 3_600_000
@@ -76,7 +85,7 @@ function makeRecipients(input: NewRecipient[], taken: Set<string>): Recipient[] 
     const note = typeof i.note === 'string' && i.note.trim() ? i.note.trim().slice(0, NOTE_MAX) : undefined
     // The owner never carries a window: setCloses skips them and the page hides the closed state
     // from them, so one stored here would offer Share on their link and then refuse it.
-    return { rid, label, addedAt: at, ...(note ? { note } : {}), ...(i.owner ? { owner: true as const } : {}), ...(i.group ? { group: true as const } : {}), ...(typeof i.closesAt === 'string' && !i.owner ? { closesAt: i.closesAt } : {}), ...(i.provenance ? { provenance: { ...i.provenance } } : {}), ...(i.parent ? { parent: i.parent } : {}), ...(i.forwardedBy ? { forwardedBy: { ...i.forwardedBy } } : {}) }
+    return { rid, label, addedAt: at, ...(note ? { note } : {}), ...(i.owner ? { owner: true as const } : {}), ...(i.group ? { group: true as const } : {}), ...(typeof i.closesAt === 'string' && !i.owner ? { closesAt: i.closesAt } : {}), ...(i.provenance ? { provenance: { ...i.provenance } } : {}), ...(i.parent ? { parent: i.parent } : {}), ...(i.forwardedBy ? { forwardedBy: { ...i.forwardedBy } } : {}), ...(i.mintedBy ? { mintedBy: i.mintedBy } : {}) }
   })
 }
 
@@ -131,6 +140,7 @@ export function memoryRecipientsStore(): RecipientsStore {
   const recs = new Map<string, RecipientsRecord>()
   const views = new Map<string, ViewDoc>()
   const tokens = new Set<string>()
+  const refused: MintRefusal[] = []
   return {
     async get(id) { const r = recs.get(id); return r ? structuredClone(r) : null },
     async add(id, input) {
@@ -154,6 +164,8 @@ export function memoryRecipientsStore(): RecipientsStore {
     async views(id) { return [...views.values()].filter((v) => v.artifactId === id).map((v) => structuredClone(v)) },
     async expiring(now) { return [...recs.entries()].filter(([, r]) => r.expireAt && r.expireAt <= now).map(([id]) => id) },
     async forget(id) { recs.delete(id); for (const k of [...views.keys()]) if (k.startsWith(`${id}__`)) views.delete(k) },
+    async recordRefusal(r) { refused.push({ ...r }) },
+    async refusals(id) { return refused.filter((r) => r.artifactId === id).map((r) => ({ ...r })) },
   }
 }
 
@@ -161,6 +173,7 @@ export function createRecipientsStore(db: Firestore, base: string): RecipientsSt
   const recsCol = () => db.collection(`${base}Recipients`)
   const viewsCol = () => db.collection(`${base}RecipientViews`)
   const tokensCol = () => db.collection(`${base}RecipientTokens`)
+  const refusalsCol = () => db.collection(`${base}RecipientRefusals`)
   const read = async (id: string): Promise<RecipientsRecord | null> => {
     const snap = await recsCol().doc(id).get()
     if (!snap.exists) return null
@@ -232,6 +245,11 @@ export function createRecipientsStore(db: Firestore, base: string): RecipientsSt
       const snap = await viewsCol().where('artifactId', '==', id).get()
       for (const d of snap.docs) await d.ref.delete()
     },
+    async recordRefusal(r) { await refusalsCol().add({ ...r }) },
+    async refusals(id) {
+      const snap = await refusalsCol().where('artifactId', '==', id).get()
+      return snap.docs.map((d) => d.data() as MintRefusal).sort((a, b) => a.at.localeCompare(b.at))
+    },
   }
 }
 
@@ -274,6 +292,7 @@ export function summarizeViews(rec: RecipientsRecord, views: ViewDoc[], comments
       provenance: r.provenance ?? null,
       parent: r.parent ?? null,
       forwardedBy: r.forwardedBy ?? null,
+      mintedBy: r.mintedBy ?? null,
       beforeSend: Number.isFinite(sentMs) ? { sessions: early.length, devices: preDevices.size, activeSeconds: early.reduce((n, v) => n + v.activeSeconds, 0), firstAt: early[0]?.firstAt ?? null } : null,
       opened: mine.length > 0,
       firstOpenAt: mine[0]?.firstAt ?? null,
