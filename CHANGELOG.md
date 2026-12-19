@@ -3,7 +3,7 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
-## Unreleased
+## 0.84.0 (2026-12-19)
 
 **A personal hub takes its owner's own sign-in in place of the shared key, and every reader link says who made it** (supersuit-dev#6557). New config `ownPassSecret`: a pass signed for this hub alone proves who is asking, and the hub's own list (`ownerEmail` and `admins`) decides, on every call. New config `checkMinter`: a host whose list lives elsewhere is asked on every reader link made by pass, and nothing is made when it cannot answer. Making a link with a good pass and no place on the list answers 403, makes nothing, and is kept in `<base>RecipientRefusals` and on the log. `GET .../recipients` and `GET .../views` carry `mintedBy`: an account id, or `legacy-key` for the publish key, which keeps working. How links are signed and opened is unchanged, so every link already sent opens as before. Until a host sets one of the two fields, only `mintedBy` changes.
 
