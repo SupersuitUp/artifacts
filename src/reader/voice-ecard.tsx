@@ -28,7 +28,7 @@ import { GiftFlyer, GiftPocket, type GiftFlight } from './voice-ecard-gift.js'
 import { LISTENED } from './page-bridge.js'
 import { bringIntoView, shouldFollow, watchReaderScroll } from './follow-voice.js'
 import { VoiceReply, VOICE_REPLY_CSS, REPLY_SHEET_CSS, type ReplyKept } from './voice-reply.js'
-import { GIFT_CSS, VOICE_ECARD_CSS } from './voice-ecard-css.js'
+import { GIFT_CSS, STATIONERY_CSS, FITTED_CSS, FITTED_STATIONERY_CSS, FITTED, LIFT_CLIP, VOICE_ECARD_CSS } from './voice-ecard-css.js'
 
 export type VoiceEcardProps = {
   /** The id of the element the comment layer reads (the letter's block lives inside it). */
@@ -59,6 +59,8 @@ export type VoiceEcardProps = {
   title: string
   /** The sender's brand mark, drawn as a wax seal on the flap. */
   seal?: ReactNode
+  /** An envelope drawn as stationery: the wax seal's picture. The seal takes `seal`, else the sender's initial. */
+  wax?: string
   /** Whether to draw "Made with Supersuit". */
   mark: boolean
   /** False hides every "To:" and "From:" label (`names: off`). Default true. */
@@ -107,6 +109,49 @@ const reduced = () => typeof window !== 'undefined' && !!window.matchMedia?.('(p
 /** The smallest a long letter is shrunk, on the reference page, before it scrolls instead. It
  *  depends only on the letter's length, never on the screen. */
 export const MIN_LETTER_ZOOM = 0.45
+
+const initialOf = (from: string) => ([...from.trim()][0] ?? '').toUpperCase()
+
+/** The foil a stationery envelope is edged with: one gold, lit from the upper left. Ids are the scene's own. */
+const Foil = ({ id }: { id: string }) => (
+  <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="400" y2="300">
+    <stop offset="0" stopColor="#f9e9b4" /><stop offset=".22" stopColor="#c8973a" /><stop offset=".42" stopColor="#fdf3cd" />
+    <stop offset=".6" stopColor="#b98528" /><stop offset=".8" stopColor="#f4dc94" /><stop offset="1" stopColor="#a87722" />
+  </linearGradient>
+)
+/** The flap's edge, foiled, with a second fine line inside it. Drawn in the flap, so it turns with it. */
+function FlapFoil({ tip }: { tip: number }) {
+  const c = tip / 5
+  return (
+    <svg className="ve-flap-foil" viewBox={`0 0 400 ${tip + 50}`} style={{ aspectRatio: `400 / ${tip + 50}` }} aria-hidden>
+      <defs><Foil id="ve-foil-flap" /></defs>
+      <path d={`M0 0C50 ${c} 150 ${tip} 200 ${tip}C250 ${tip} 350 ${c} 400 0`} fill="none" stroke="url(#ve-foil-flap)" strokeWidth="6" />
+      <path d={`M31 6C78 ${c + 12} 160 ${tip - 13} 200 ${tip - 13}C240 ${tip - 13} 322 ${c + 12} 369 6`} fill="none" stroke="url(#ve-foil-flap)" strokeWidth=".9" opacity=".85" />
+    </svg>
+  )
+}
+/** The two lower folds' edges, foiled, and the shadows the folds and the flap throw on the paper below. */
+function FoldFoil({ h, tip }: { h: number; tip: number }) {
+  const c = tip / 5
+  const shape = { viewBox: `0 0 400 ${h}`, style: { aspectRatio: `400 / ${h}` } }
+  return (
+    <>
+      <svg className="ve-fold-foil" {...shape} aria-hidden>
+        <defs>
+          <Foil id="ve-foil-fold" />
+          <filter id="ve-fold-soft" x="-10%" y="-20%" width="120%" height="140%"><feGaussianBlur stdDeviation="5" /></filter>
+        </defs>
+        <path d={`M0 ${h - 8}L400 -8`} stroke="#1d0207" strokeOpacity=".42" strokeWidth="8" filter="url(#ve-fold-soft)" />
+        <path d={`M0 0L200 ${h / 2}`} stroke="url(#ve-foil-fold)" strokeWidth="1.6" />
+        <path d={`M0 ${h}L400 0`} stroke="url(#ve-foil-fold)" strokeWidth="1.8" />
+        <path d={`M.7 0V${h - 4}Q.7 ${h - 0.7} 4 ${h - 0.7}H396Q399.3 ${h - 0.7} 399.3 ${h - 4}V0`} fill="none" stroke="url(#ve-foil-fold)" strokeWidth="1.4" />
+      </svg>
+      <svg className="ve-flap-shade" {...shape} aria-hidden>
+        <path d={`M0 0C50 ${c} 150 ${tip + 8} 200 ${tip + 8}C250 ${tip + 8} 350 ${c} 400 0Z`} fill="#160105" fillOpacity=".75" filter="url(#ve-fold-soft)" />
+      </svg>
+    </>
+  )
+}
 
 function PlayIcon() { return <svg viewBox="0 0 14 14" aria-hidden><path d="M3 1.5v11l9.5-5.5z" fill="currentColor" /></svg> }
 function StopIcon() { return <svg viewBox="0 0 14 14" aria-hidden><rect x="2.5" y="2.5" width="9" height="9" rx="1" fill="currentColor" /></svg> }
@@ -190,7 +235,11 @@ export function VoiceEcard(p: VoiceEcardProps) {
   const open = useCallback(() => {
     if (phase !== 'idle') return
     const r = letterRef.current?.getBoundingClientRect()
-    const box = r ? { top: r.top, left: r.left, width: r.width, height: r.height } : { top: 0, left: 0, width: 1, height: 1 }
+    // A card with a cover lies on its side in the envelope: the flight starts from the same card stood
+    // upright about the same middle, turned a quarter back.
+    const box = !r ? { top: 0, left: 0, width: 1, height: 1 }
+      : p.cover ? { top: r.top + (r.height - r.width) / 2, left: r.left + (r.width - r.height) / 2, width: r.height, height: r.width }
+        : { top: r.top, left: r.left, width: r.width, height: r.height }
     setFrom(box)
     if (reduced() || !r) {
       // No flight: the open card fades in where it ends (the CSS fades it; BlessOut jumped).
@@ -200,7 +249,7 @@ export function VoiceEcard(p: VoiceEcardProps) {
     }
     setFlown(false)
     setPhase('rising')
-  }, [phase])
+  }, [phase, p.cover])
   const close = useCallback(() => setPhase((ph) => (ph === 'open' ? 'closing' : ph)), [])
 
   // The letter, or the flap over it: on a phone the first tap opens the flap and the second takes
@@ -303,15 +352,16 @@ export function VoiceEcard(p: VoiceEcardProps) {
     '--ve-env': p.envelope, '--ve-liner': p.liner, '--ve-paper': p.paper, '--ve-foil': p.foil, '--ve-navy': p.navy,
     '--ve-face': p.face, '--ve-face-style': p.italic ? 'italic' : 'normal', '--ve-title': p.title,
   } as CSSProperties
-  // The peek shows the letter's own lines: the greeting and the sign-off on lines of their own.
-  const body = p.verse !== undefined ? letterLinesFor(p.words ?? [], p.letter, p.verse).map((q) => q.map((l) => l.map((x) => x.word).join(' ')).join('\n')).join('\n')
-    : p.words?.length ? letterPreview(p.words) : withLines(letterFromText(p.letter)).map((q) => q.map((l) => l.map((x) => x.word).join(' ')).join('\n')).join('\n')
-  const peek = p.greeting ? `${p.greeting}\n${body}` : body
+  // The envelope shows what is coming and never says it (0.85.0): with a cover, the card's own front rising out of
+  // it; without one, the letter's first line. The letter is read on the open card only.
+  const lines = (p.verse !== undefined ? letterLinesFor(p.words ?? [], p.letter, p.verse).map((q) => q.map((l) => l.map((x) => x.word).join(' ')).join('\n')).join('\n')
+    : p.words?.length ? letterPreview(p.words) : withLines(letterFromText(p.letter)).map((q) => q.map((l) => l.map((x) => x.word).join(' ')).join('\n')).join('\n')).split('\n').filter(Boolean)
+  const peek = p.greeting ?? (lines.length > 1 ? lines[0] : '')
   const helper = touch ? 'Tap me' : 'Hover over me'
 
   return (
-    <div className="ve-root" data-voice-ecard data-phase={phase} style={vars}>
-      <style dangerouslySetInnerHTML={{ __html: VOICE_ECARD_CSS + VOICE_REPLY_CSS + REPLY_SHEET_CSS + (p.gift ? GIFT_CSS : '') }} />
+    <div className={`ve-root${p.wax ? ' ve-stationery' : ''}${p.cover ? ' ve-fitted' : ''}`} data-voice-ecard data-phase={phase} style={vars}>
+      <style dangerouslySetInnerHTML={{ __html: VOICE_ECARD_CSS + VOICE_REPLY_CSS + REPLY_SHEET_CSS + (p.gift ? GIFT_CSS : '') + (p.wax ? STATIONERY_CSS : '') + (p.cover ? FITTED_CSS + (p.wax ? FITTED_STATIONERY_CSS : '') : '') }} />
       <div className="ve-bg" aria-hidden>
         {p.cinemagraph ? (
           <div className="ve-cinemagraph"><div className="ve-cinemagraph-inner">
@@ -325,7 +375,7 @@ export function VoiceEcard(p: VoiceEcardProps) {
       <div className="ve-night" aria-hidden />
 
       {phase !== 'idle' && flyer ? (
-        <div aria-hidden className={`ve-card3d ${phase === 'rising' ? 've-rising' : phase === 'opening' ? 've-opening' : phase === 'zooming' || phase === 'open' ? 've-zooming' : 've-closing'}`} style={flyer}>
+        <div aria-hidden className={`ve-card3d ${phase === 'rising' ? 've-rising' : phase === 'opening' ? 've-opening' : phase === 'zooming' || phase === 'open' ? 've-zooming' : 've-closing'}`} style={phase === 'rising' && p.cover ? { ...flyer, transform: `rotate(${flown ? 0 : -90}deg)`, clipPath: flown ? LIFT_CLIP.end : LIFT_CLIP.start } : flyer}>
           <div className="ve-base" />
           <div className={`ve-fold${foldOpen ? ' is-open' : ''}`}>
             <div className="ve-front" style={p.cover ? { backgroundImage: `url(${JSON.stringify(p.cover)})`, ...WRAP_FRONT } : { backgroundImage: p.envelope, backgroundSize: 'cover' }}>
@@ -349,17 +399,25 @@ export function VoiceEcard(p: VoiceEcardProps) {
                 <div className="ve-mail">
                   <div className="ve-env-back"><div className="ve-env-inner" /></div>
                   <div ref={letterRef} className="ve-letter" onClick={onLetter} style={{ visibility: phase !== 'idle' ? 'hidden' : undefined }}>
-                    {p.names === false ? null : <>
+                    {p.cover ? <div className="ve-letter-front" style={{ backgroundImage: `url(${JSON.stringify(p.cover)})` }} /> : null}
+                    {p.cover || p.names === false ? null : <>
                       <p className="ve-to"><strong>To: {p.to}</strong></p>
                       <p className="ve-from"><strong>From: {p.from}</strong></p>
                     </>}
-                    <p className="ve-preview">{peek.length > 500 ? `${peek.slice(0, 500)}...` : peek}</p>
+                    {p.cover ? null : <p className="ve-preview">{peek.length > 80 ? `${peek.slice(0, 80).trimEnd()}...` : peek}</p>}
                   </div>
-                  <div className="ve-top-fold" onClick={onLetter}><span className="ve-hover-text">{helper}</span></div>
+                  <div className="ve-top-fold" onClick={onLetter}><span className="ve-hover-text">{helper}</span>{p.wax ? <FlapFoil tip={p.cover ? FITTED.flap : 150} /> : null}</div>
                   <div className="ve-top-fold-back" onClick={onLetter} />
                   <div className="ve-right-fold" onClick={onLetter} />
                   <div className="ve-left-fold" onClick={onLetter} />
-                  {p.seal ? <div className="ve-seal" aria-hidden>{p.seal}</div> : null}
+                  {p.wax ? <FoldFoil h={p.cover ? FITTED.h : 200} tip={p.cover ? FITTED.flap : 150} /> : null}
+                  {p.wax ? (
+                    <div className="ve-seal ve-wax" aria-hidden>
+                      <img className="ve-wax-body" src={p.wax} alt="" draggable={false} />
+                      <span className="ve-wax-press ve-wax-light">{p.seal ?? initialOf(p.from)}</span>
+                      <span className="ve-wax-press ve-wax-dark">{p.seal ?? initialOf(p.from)}</span>
+                    </div>
+                  ) : p.seal ? <div className="ve-seal" aria-hidden>{p.seal}</div> : null}
                 </div>
               </div>
             </div>

@@ -17,8 +17,9 @@ export const VOICE_ECARD_OCCASIONS = ['thanksgiving', 'christmas', 'newyear', 'b
 export type VoiceEcardOccasion = (typeof VOICE_ECARD_OCCASIONS)[number]
 
 /** BlessOut's envelope papers, by colour, then the package's own: `chinese-red` (0.80.0), a deep
- *  cinnabar hongbao paper with tone-on-tone cloud scrolls and a fine gold lattice liner. */
-export const ENVELOPE_COLORS = ['red', 'green', 'gold', 'purple', 'black', 'blue', 'navy', 'pink', 'slate', 'chinese-red'] as const
+ *  cinnabar hongbao paper with tone-on-tone cloud scrolls and a fine gold lattice liner, and `royal-red` (0.85.0),
+ *  drawn as luxury stationery: embossed crimson cotton, gold foil, a damask liner and a wax seal. */
+export const ENVELOPE_COLORS = ['red', 'green', 'gold', 'purple', 'black', 'blue', 'navy', 'pink', 'slate', 'chinese-red', 'royal-red'] as const
 export type EnvelopeColor = (typeof ENVELOPE_COLORS)[number]
 /** `brand`: the envelope is drawn in the page's own brand colours instead of a paper. */
 export type EnvelopeChoice = EnvelopeColor | 'brand'
@@ -38,6 +39,8 @@ export type VoiceEcardSpec = {
   envelope: EnvelopeChoice
   /** The inside-left page's art. */
   inner?: string
+  /** `seal:` (0.85.0): the image pressed into the wax seal on the flap, in place of the pack's mark. */
+  seal?: string
   /** The scene the envelope floats over. */
   background?: string
   /** A Flixel cinemagraph id, played behind the envelope instead of the still scene. */
@@ -93,7 +96,11 @@ export const LINER_FOR: Record<VoiceEcardOccasion, string> = {
 
 /** An envelope that carries its own liner, whatever the occasion: a hongbao is lined in its own
  *  ornament, never in pumpkins or ornaments. Every other paper takes the occasion's liner. */
-export const LINER_FOR_ENVELOPE: Partial<Record<EnvelopeColor, string>> = { 'chinese-red': 'lattice' }
+export const LINER_FOR_ENVELOPE: Partial<Record<EnvelopeColor, string>> = { 'chinese-red': 'lattice', 'royal-red': 'damask' }
+
+/** The envelopes drawn as stationery (0.85.0): foil along every fold, one continuous sheet of paper, a
+ *  real wax seal on the flap, and a larger envelope on a phone. */
+export const WAX_SEALED: readonly EnvelopeChoice[] = ['royal-red']
 
 /** The liner a card draws: the envelope's own when it has one, else the occasion's. */
 export function linerFor(spec: { envelope: EnvelopeChoice; occasion: VoiceEcardOccasion }): string {
@@ -102,7 +109,7 @@ export function linerFor(spec: { envelope: EnvelopeChoice; occasion: VoiceEcardO
 }
 
 /** The front matter keys only a card takes. */
-export const VOICE_ECARD_KEYS = ['from', 'occasion', 'envelope', 'inner', 'background', 'cinemagraph', 'font', 'audio', 'names', 'greeting', 'gift', 'layout'] as const
+export const VOICE_ECARD_KEYS = ['from', 'occasion', 'envelope', 'inner', 'background', 'cinemagraph', 'font', 'audio', 'names', 'greeting', 'gift', 'layout', 'seal'] as const
 
 /** Lines a card cannot carry, refused in words rather than dropped. */
 export const NOT_ON_A_VOICE_ECARD = ['voice', 'narration', 'narrationHash', 'file'] as const
@@ -206,7 +213,7 @@ export function parseVoiceEcard(d: Record<string, unknown>, body: string): { ok:
   const envelope = d.envelope ?? DEFAULT_ENVELOPE[occasion as VoiceEcardOccasion]
   if (envelope !== 'brand' && !ENVELOPE_COLORS.includes(envelope as EnvelopeColor)) return { ok: false, error: `envelope must be brand or one of: ${ENVELOPE_COLORS.join(', ')}` }
   const spec: VoiceEcardSpec = { from, occasion: occasion as VoiceEcardOccasion, envelope: envelope as EnvelopeChoice, mark: true }
-  for (const k of ['cover', 'inner', 'background', 'audio'] as const) {
+  for (const k of ['cover', 'inner', 'background', 'audio', 'seal'] as const) {
     const v = d[k]
     if (v === undefined || v === null) continue
     if (!isVoiceEcardUrl(v)) return { ok: false, error: `${k} must be an https address or a path on this host (the publisher uploads a local file first)` }

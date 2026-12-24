@@ -99,6 +99,11 @@ describe('a voice eCard unfurls as its share image', () => {
       art: [{ url: `${site}/media/wrap.jpg`, wrap: true }, { url: 'https://cdn.example.com/inner.png', wrap: false }],
     })
   })
+  it('a card with seal: hands its image to the wax, made absolute; a card without one hands none', async () => {
+    const r = createArtifactRoutes(testConfig({ store: memoryArtifactStore([card({ voiceEcard: { ...card().voiceEcard!, seal: '/media/mark.png' } })]) }))
+    await r.SHARE_IMAGE(new NextRequest(`${site}/card2345/share.png`), params('card2345'))
+    expect(drawn[0]).toMatchObject({ seal: { url: `${site}/media/mark.png`, wrap: false } })
+  })
   it('no audio, no voice cue', async () => {
     const r = createArtifactRoutes(testConfig({ store: memoryArtifactStore([card({ voiceEcard: { from: 'Sam', occasion: 'other', envelope: 'navy', mark: true } })]) }))
     await r.SHARE_IMAGE(new NextRequest(`${site}/card2345/share.png`), params('card2345'))

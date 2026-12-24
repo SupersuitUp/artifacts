@@ -8,8 +8,8 @@ import {
   spreadGeom, viewportSize, cardBox, closeSpot, tiltHint, onePage, WRAP_FRONT, wrapFrontCrop, openCardBox, letterFontPx, REF_PAGE, REF_LETTER_FONT,
   letterParagraphs, letterLines, letterPreview, readAlong, wordState, reachedLastWord, timingsFromJson, letterMismatch, type VoiceEcardPhase, type VoiceEcardTiming,
 } from './voice-ecard.js'
-import { ENVELOPE_PAPER, LINER_PAPER, LETTER_PAPER } from './voice-ecard-assets.js'
-import { LINER_FOR, LINER_FOR_ENVELOPE, linerFor, readerGreeting, pocketSpot, giftFaceBox, REF_POCKET, verseBreaks, withVerse, GIFT_RESERVE, TILT_RESERVE } from './voice-ecard.js'
+import { ENVELOPE_PAPER, LINER_PAPER, LETTER_PAPER, WAX_SEAL } from './voice-ecard-assets.js'
+import { LINER_FOR, LINER_FOR_ENVELOPE, WAX_SEALED, linerFor, readerGreeting, pocketSpot, giftFaceBox, REF_POCKET, verseBreaks, withVerse, GIFT_RESERVE, TILT_RESERVE } from './voice-ecard.js'
 import { normalizeWord } from './narration.js'
 
 const WORDS: VoiceEcardTiming[] = [
@@ -67,6 +67,7 @@ describe('front matter: template: voice-ecard', () => {
     [BASE + 'cover: wrap.webp\n', 'cover must be an https address'],
     [BASE + 'inner: http://cdn.example.com/i.png\n', 'inner must be an https address'],
     [BASE + 'background: javascript:alert(1)\n', 'background must be an https address'],
+    [BASE + 'seal: mark.png\n', 'seal must be an https address'],
     [BASE + 'audio: //cdn.example.com/a.m4a\n', 'audio must be an https address'],
     [BASE + 'cinemagraph: "../evil"\n', 'cinemagraph must be a Flixel'],
     [BASE + 'font: comic\n', 'font must be one of'],
@@ -88,7 +89,7 @@ describe('front matter: template: voice-ecard', () => {
     })
   }
   it('refuses a voice eCard key on any other page', () => {
-    for (const k of ['from: Sam', 'occasion: birthday', 'envelope: gold', 'inner: /i.png', 'background: /b.png', 'cinemagraph: abcdefgh12', 'font: script', 'audio: /a.m4a']) {
+    for (const k of ['from: Sam', 'occasion: birthday', 'envelope: gold', 'inner: /i.png', 'background: /b.png', 'cinemagraph: abcdefgh12', 'font: script', 'audio: /a.m4a', 'seal: /m.png']) {
       const r = parseArtifactSource(`---\ntitle: T\nsummary: S\n${k}\n---\nx\n`)
       expect(r.ok, k).toBe(false)
       if (!r.ok) expect(r.error).toContain('template: voice-ecard')
@@ -315,6 +316,17 @@ describe('envelope: chinese-red (0.80.0)', () => {
     expect(linerFor({ envelope: 'red', occasion: 'christmas' })).toBe(LINER_FOR.christmas)
     expect(linerFor({ envelope: 'brand', occasion: 'christmas' })).toBe('white')
     expect(DEFAULT_ENVELOPE.thanksgiving).toBe('gold')
+  })
+})
+
+describe('envelope: royal-red and seal: (0.85.0)', () => {
+  it('parses, with its own damask liner whatever the occasion, and is the one drawn as stationery', () => {
+    const r = parseArtifactSource(src(BASE + 'occasion: christmas\nenvelope: royal-red\nseal: /media/mark.png\n'))
+    if (!r.ok) throw new Error(r.error)
+    expect(r.meta.voiceEcard).toMatchObject({ envelope: 'royal-red', seal: '/media/mark.png' })
+    for (const o of VOICE_ECARD_OCCASIONS) expect(linerFor({ envelope: 'royal-red', occasion: o })).toBe('damask')
+    expect(WAX_SEALED).toEqual(['royal-red'])
+    expect(WAX_SEAL).toMatch(/^data:image\/webp;base64,/)
   })
 })
 

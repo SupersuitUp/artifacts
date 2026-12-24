@@ -41,7 +41,7 @@ export const VOICE_ECARD_CSS = String.raw`
 .ve-letter { position: absolute; top: 40%; bottom: 0; left: 40px; width: 320px; height: 80px; background: white; background-image: var(--ve-paper); background-size: cover; padding: 20px; transform: translateZ(1px); z-index: 2; overflow: hidden; opacity: 0; animation: ve-fade-in 1s ease-in-out 1s forwards; box-shadow: 0 -15px 25px rgba(0, 0, 0, 0.3); transition: transform 0.4s, height 0.4s, box-shadow 0.3s; font-family: var(--ve-face); font-style: var(--ve-face-style); color: #09164d; }
 .ve-letter p { margin: 0.2rem 0; }
 .ve-to, .ve-from { font-size: 1rem; color: #09164d; margin: 0.2rem 0; }
-.ve-preview { white-space: pre-line; line-height: 1.1; margin-top: 0.5rem !important; }
+.ve-preview { white-space: pre-line; line-height: 1.3; font-size: 1.3rem; margin-top: 0.6rem !important; }
 .ve-hover-text { margin-bottom: 100px; font-size: 18px; color: white; white-space: nowrap; pointer-events: none; opacity: 1; font-family: var(--ve-title); font-style: italic; transition: opacity 2s ease 1s; text-shadow: 0 0 10px rgba(0, 0, 0, 0.5), 0 0 20px rgba(0, 0, 0, 0.3), 0 0 30px rgba(0, 0, 0, 0.1); }
 .ve-shadow { display: none; }
 
@@ -89,8 +89,8 @@ export const VOICE_ECARD_CSS = String.raw`
   .ve-right-fold { width: 200px !important; height: 100px !important; }
   .ve-letter { left: 20px !important; width: 160px !important; height: 40px !important; padding: 8px !important; }
   .ve-li.is-open .ve-letter, .ve-li:focus-visible .ve-letter { height: 125px !important; transform: translateY(-80px) !important; }
-  .ve-to, .ve-from, .ve-preview { font-size: 0.7rem !important; }
-  .ve-preview { line-height: 1.1 !important; }
+  .ve-to, .ve-from { font-size: 0.7rem !important; }
+  .ve-preview { font-size: 0.85rem !important; line-height: 1.3 !important; }
   .ve-hover-text { margin-bottom: 60px !important; font-size: 0.8rem !important; }
   .ve-seal { top: 111px; width: 30px; height: 30px; margin-left: -15px; }
   .ve-seal svg, .ve-seal img { width: 16px; height: 16px; }
@@ -291,3 +291,105 @@ export const GIFT_CSS = String.raw`
   .ve-gift-dim { transition: opacity 0.32s ease; }
 }
 `
+
+/** An envelope drawn as stationery (`envelope: royal-red`, 0.85.0), on top of VOICE_ECARD_CSS and only on
+ *  a card that has one. The paper is one sheet: every fold draws it at one size from one corner, so the
+ *  embossing runs across the folds and its light never turns. The wax is a picture; the mark is pressed
+ *  into it by two copies, a light one a hair below a dark one. */
+export const STATIONERY_CSS = `
+.ve-stationery { --ve-sheet: 420px; }
+.ve-stationery .ve-container { transform: scale(1.3); }
+.ve-stationery .ve-env-back, .ve-stationery .ve-top-fold { filter: none; background-size: var(--ve-sheet); }
+.ve-stationery .ve-env-back { background-color: #7d0f1d; border-radius: 3px; box-shadow: 0 34px 60px rgba(0, 0, 0, 0.55), 0 12px 22px rgba(0, 0, 0, 0.38); }
+.ve-stationery .ve-env-inner, .ve-stationery .ve-top-fold-back { background-size: calc(var(--ve-sheet) * 0.62); background-color: #6b4a14; }
+.ve-stationery .ve-env-inner { box-shadow: inset 0 24px 34px -14px rgba(20, 2, 6, 0.85); }
+.ve-stationery .ve-left-fold, .ve-stationery .ve-right-fold { transform: none; background-color: #8a1020; background-size: auto, var(--ve-sheet); }
+.ve-stationery .ve-left-fold { background-image: linear-gradient(100deg, rgba(20, 0, 5, 0.05), rgba(20, 0, 5, 0.3)), var(--ve-env); clip-path: polygon(0 0, 100% 50.5%, 0 100%); }
+.ve-stationery .ve-right-fold { background-image: linear-gradient(165deg, rgba(255, 210, 190, 0.1), rgba(20, 0, 5, 0.16) 70%), var(--ve-env); clip-path: polygon(0 100%, 100% 100%, 100% 0); }
+.ve-stationery .ve-top-fold { background-color: #9a1426; background-size: auto, var(--ve-sheet); background-image: linear-gradient(180deg, rgba(255, 220, 200, 0.02), rgba(255, 214, 190, 0.17) 46%), var(--ve-env); }
+.ve-flap-foil, .ve-fold-foil, .ve-flap-shade { position: absolute; left: 0; width: 100%; height: auto; aspect-ratio: 2 / 1; pointer-events: none; overflow: visible; }
+.ve-flap-foil { top: 0; }
+.ve-fold-foil, .ve-flap-shade { bottom: 0; z-index: 7; }
+.ve-fold-foil { overflow: hidden; }
+.ve-flap-shade { transition: opacity 0.35s 0.6s ease; }
+.ve-stationery .ve-hover-text { margin-bottom: 178px; color: #fbe7b0; letter-spacing: 0.02em; text-shadow: 0 1px 2px rgba(30, 0, 6, 0.8), 0 0 14px rgba(30, 0, 6, 0.5); }
+.ve-stationery .ve-wax { top: 192px; width: 92px; height: 92px; margin-left: -46px; background: none; box-shadow: none; }
+.ve-stationery .ve-wax > * { max-width: none; max-height: none; }
+.ve-stationery .ve-wax .ve-wax-body { position: absolute; inset: 0; width: 100%; height: 100%; filter: drop-shadow(0 5px 6px rgba(18, 0, 4, 0.6)) drop-shadow(0 1px 1px rgba(18, 0, 4, 0.5)); }
+.ve-wax-press { position: absolute; left: 24%; top: 24%; width: 52%; height: 52%; display: flex; align-items: center; justify-content: center; font: 400 34px/1 var(--ve-title); }
+.ve-stationery .ve-wax-press img, .ve-stationery .ve-wax-press svg { width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; }
+.ve-wax-light { transform: translate(0.7px, 1.1px); filter: brightness(0) invert(1) sepia(0.5); opacity: 0.55; }
+.ve-wax-dark { filter: brightness(0) invert(0.17) sepia(1) saturate(2.6) hue-rotate(-12deg); opacity: 0.92; }
+.ve-stationery .ve-wax-press img, .ve-stationery .ve-wax-press svg { filter: none; }
+.ve-stationery .ve-li.is-open .ve-flap-shade, .ve-stationery .ve-li:focus-visible .ve-flap-shade { opacity: 0; transition: opacity 0.2s ease; }
+@media (hover: hover) { .ve-stationery .ve-li:hover .ve-flap-shade { opacity: 0; transition: opacity 0.2s ease; } }
+@media (max-width: 767px) {
+  .ve-stationery { --ve-sheet: 260px; }
+  .ve-stationery .ve-container { transform: scale(1.55); }
+  .ve-stationery .ve-hover-text { margin-bottom: 92px !important; font-size: 0.7rem !important; }
+  .ve-stationery .ve-wax { top: 95px; width: 48px; height: 48px; margin-left: -24px; }
+  .ve-wax-press { font-size: 18px; }
+  .ve-wax-light { transform: translate(0.4px, 0.7px); }
+}
+@media (max-width: 349px) { .ve-stationery .ve-container { transform: scale(1.4); } }
+@media (prefers-reduced-motion: reduce) { .ve-flap-shade { transition: none; } }
+`
+
+/** A card with a cover lies in its envelope the way a real one does (0.85.0): on its side, fold down, in an
+ *  envelope cut to fit it, and it turns upright as it is lifted out. Only a card with a cover gets this.
+ *  `u` is the size of one unit: the envelope is drawn 400 units wide, 1 px each, half that on a phone. */
+export const FITTED = { w: 400, h: 290, flap: 205, card: { left: 14, top: 6, w: 372, h: 279 }, rise: 138 } as const
+const fitted = (u: number): string => {
+  const px = (n: number) => `${+(n * u).toFixed(2)}px !important`
+  const { w, h, flap, card, rise } = FITTED
+  const curve = (y: number, inset: number, tip: number) => `path('M ${inset * u} 0 L ${(w - inset) * u} 0 C ${(350 - inset * 0.75) * u} ${y * u}, ${(250 - inset / 4) * u} ${tip * u}, ${200 * u} ${tip * u} C ${(150 + inset / 4) * u} ${tip * u}, ${(50 + inset * 0.75) * u} ${y * u}, ${inset * u} 0') !important`
+  const risen = `transform: translateY(${-rise * u}px) !important; height: ${px(card.h)};`
+  return `
+  .ve-fitted .ve-li { height: ${px(h + 200)}; }
+  .ve-fitted .ve-mail { height: ${px(h + 100)}; }
+  .ve-fitted .ve-left-fold { height: ${px(h)}; }
+  .ve-fitted .ve-right-fold { height: ${px(h)}; }
+  .ve-fitted .ve-top-fold { clip-path: ${curve(41, 0, flap)}; }
+  .ve-fitted .ve-top-fold-back { clip-path: ${curve(37, 20, flap - 20)}; }
+  .ve-fitted .ve-letter { top: ${px(100 + card.top)}; bottom: auto; left: ${px(card.left)}; width: ${px(card.w)}; height: ${px(card.h)}; padding: 0 !important; background: none; border-radius: ${12 * u}px ${12 * u}px ${4 * u}px ${4 * u}px; }
+  .ve-fitted .ve-letter-front { left: ${(card.w - card.h) / 2 * u}px; top: ${(card.h - card.w) / 2 * u}px; width: ${card.h * u}px; height: ${card.w * u}px; }
+  .ve-fitted .ve-li.is-open .ve-letter, .ve-fitted .ve-li:focus-visible .ve-letter { ${risen} }
+  @media (hover: hover) { .ve-fitted .ve-li:hover .ve-letter { ${risen} } }
+  .ve-fitted .ve-hover-text { margin-bottom: ${px(238)}; }
+  .ve-fitted .ve-seal { top: ${100 * u + flap * u - 28 * u}px; }`
+}
+export const FITTED_CSS = `
+.ve-letter-front { position: absolute; transform: rotate(-90deg); background-size: 200% 100%; background-position: 100% 50%; background-repeat: no-repeat; }
+.ve-fitted .ve-rising { transition: top 0.8s cubic-bezier(0.22, 0.9, 0.35, 1), left 0.8s cubic-bezier(0.22, 0.9, 0.35, 1), width 0.8s cubic-bezier(0.22, 0.9, 0.35, 1), height 0.8s cubic-bezier(0.22, 0.9, 0.35, 1), transform 0.72s cubic-bezier(0.4, 0, 0.2, 1) 0.06s, clip-path 0.4s ease-out; }
+@media (min-width: 768px) {${fitted(1)}
+}
+@media (max-width: 767px) {${fitted(0.5)}
+}
+@media (min-width: 768px) and (max-height: 640px) { .ve-fitted .ve-container { transform: scale(0.85); } }
+`
+/** The two together: the wax sits on the deeper flap's point, and the bigger envelope still fits a laptop. */
+export const FITTED_STATIONERY_CSS = `
+.ve-fitted.ve-stationery .ve-wax { top: ${100 + FITTED.flap - 58}px; }
+.ve-fitted.ve-stationery .ve-container { transform: scale(1.2); }
+@media (max-width: 767px) {
+  .ve-fitted.ve-stationery .ve-wax { top: ${(100 + FITTED.flap - 58) / 2}px; }
+  .ve-fitted.ve-stationery .ve-container { transform: scale(1.55); }
+}
+@media (max-width: 349px) { .ve-fitted.ve-stationery .ve-container { transform: scale(1.4); } }
+@media (min-width: 768px) and (max-height: 640px) { .ve-fitted.ve-stationery .ve-container { transform: scale(0.85); } }
+`
+/** The flying card at the start of its lift: on its side, with what the envelope's folds still cover cut
+ *  away, as [x, y] percentages of the upright card (its left edge, the fold, is the edge that is down). */
+const FOLDS_OVER = (() => {
+  const { h, w, card, rise } = FITTED
+  const out = rise - card.top
+  const y = (s: number) => ((s - card.left) / card.w) * 100
+  const x = (d: number) => (1 - d / card.h) * 100
+  // Where the left fold's edge (from the mouth's corner to the middle) crosses the card's side and its foot.
+  const slope = (h / 2) / (w / 2)
+  const side = out + slope * card.left
+  const foot = Math.min(w / 2, (card.h - out) / slope)
+  return [[130, -30], [130, 130], [x(side), 130], [x(side), y(w - card.left)], [x(card.h), y(w - foot)], [x(card.h), y(foot)], [x(side), y(card.left)], [x(side), -30]]
+})()
+const polygon = (pts: number[][]) => `polygon(${pts.map(([a, b]) => `${a.toFixed(1)}% ${b.toFixed(1)}%`).join(', ')})`
+export const LIFT_CLIP = { start: polygon(FOLDS_OVER), end: polygon(FOLDS_OVER.map(([a, b], i) => (i < 2 ? [a, b] : [-30, b]))) }

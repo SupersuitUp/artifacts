@@ -3,6 +3,16 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.85.0 (2026-12-24)
+
+**`envelope: royal-red`: a red envelope drawn as luxury stationery, and `seal:` to press your own mark into its wax.** Deep crimson cotton paper, blind-embossed all over with an acanthus damask and drawn as one sheet across every fold; gold foil along the flap, the folds and the border; a gold damask lining whatever the occasion; a real gold wax seal. New card line `seal:` (an https address or a path on the host) names the image pressed into the wax, in place of the page's `Mark`, on any envelope; `royal-red` with neither presses the sender's initial. The share image draws the seal too. On a phone the envelope is 310 px wide where the others are 200. Its stylesheet reaches only a card that uses it. The paper, lining and seal add about 370 KB to a page that uses them.
+
+**A closed card no longer gives its letter away, and a card with a cover lies in its envelope the way a real one does.** The envelope used to show the whole letter the moment its flap opened. Now a card with a `cover:` shows its own front: on its side, fold down, in an envelope cut to fit it (400 by 290, not 400 by 200), and it turns upright as it is lifted out. A card with no cover shows its letter's first line only. Every envelope colour gets this.
+
+- DETECTOR: opening a card's flap shows its whole letter; or publishing `envelope: royal-red` or a `seal:` line answers `envelope must be brand or one of ...` or an unknown line.
+- REMEDY: bump. No occasion's default envelope changed.
+- TESTS: `src/artifacts/voice-ecard.test.ts`, `src/reader/voice-ecard.test.tsx`, `src/routes/voice-ecard-page.test.tsx` (the paper, lining, wax and pressed mark on `royal-red`, none of it on any other), `src/routes/card-share-image.test.tsx`.
+
 ## 0.84.0 (2026-12-19)
 
 **A personal hub takes its owner's own sign-in in place of the shared key, and every reader link says who made it** (supersuit-dev#6557). New config `ownPassSecret`: a pass signed for this hub alone proves who is asking, and the hub's own list (`ownerEmail` and `admins`) decides, on every call. New config `checkMinter`: a host whose list lives elsewhere is asked on every reader link made by pass, and nothing is made when it cannot answer. Making a link with a good pass and no place on the list answers 403, makes nothing, and is kept in `<base>RecipientRefusals` and on the log. `GET .../recipients` and `GET .../views` carry `mintedBy`: an account id, or `legacy-key` for the publish key, which keeps working. How links are signed and opened is unchanged, so every link already sent opens as before. Until a host sets one of the two fields, only `mintedBy` changes.

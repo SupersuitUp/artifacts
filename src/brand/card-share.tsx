@@ -37,6 +37,8 @@ export const ENVELOPE_GROUND: Record<Exclude<EnvelopeChoice, 'brand'>, { deep: s
   slate: { deep: '#0c141b', mid: '#34495c' },
   // Cinnabar, deep enough under the scrim that the gold-leaf name stays the brightest thing.
   'chinese-red': { deep: '#2a0604', mid: '#8e140c' },
+  // Royal crimson, a cooler red than cinnabar.
+  'royal-red': { deep: '#24040a', mid: '#8a1020' },
 }
 const FOIL = '#e7cb75'
 const IVORY = 'rgba(255, 246, 222, 0.96)'
@@ -215,12 +217,14 @@ export type CardShareProps = {
   lang?: string
   ground: CardGround
   art: CardArt | null
+  /** `seal:`: the image pressed into the wax in place of the initial. */
+  seal?: CardArt | null
   /** The line at the lower right: the Supersuit credit, or the hub's own name when the credit is off. */
   wordmark: string
   fontName: string
 }
 
-export function CardShare({ to, from, occasion, audio, lang, ground, art, wordmark, fontName }: CardShareProps) {
+export function CardShare({ to, from, occasion, audio, lang, ground, art, seal, wordmark, fontName }: CardShareProps) {
   const words = frameWords(lang).card
   const fill = { position: 'absolute', top: 0, left: 0, width: SHARE_W, height: SHARE_H, display: 'flex' } as const
   const initial = (from.trim()[0] ?? '·').toUpperCase()
@@ -254,7 +258,7 @@ export function CardShare({ to, from, occasion, audio, lang, ground, art, wordma
 
       {/* The wax seal with the sender's initial, pressed over the card's corner. */}
       <div data-card-seal style={{ position: 'absolute', left: art ? PANEL.left + PANEL.w - 58 : 128, top: art ? PANEL.top + PANEL.h - 84 : SHARE_H / 2 - 56, width: 112, height: 112, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundImage: `radial-gradient(circle at 35% 30%, #f7e4a8 0%, ${FOIL} 45%, #a8862f 100%)`, boxShadow: '0 14px 30px rgba(0,0,0,0.55)' }}>
-        <div style={{ width: 88, height: 88, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid rgba(70, 48, 10, 0.35)', color: '#4a3208', fontSize: 54, paddingBottom: 6 }}>{initial}</div>
+        <div style={{ width: 88, height: 88, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid rgba(70, 48, 10, 0.35)', color: '#4a3208', fontSize: 54, paddingBottom: seal ? 0 : 6 }}>{seal ? <img data-card-seal-mark src={seal.src} alt="" width={62} height={62} style={{ width: 62, height: 62, objectFit: 'contain' }} /> : initial}</div>
       </div>
 
       {/* The address side. */}
@@ -279,7 +283,7 @@ export function CardShare({ to, from, occasion, audio, lang, ground, art, wordma
   )
 }
 
-export type CardShareInput = Omit<CardShareProps, 'art' | 'fontName'> & { art: ArtSource[] }
+export type CardShareInput = Omit<CardShareProps, 'art' | 'seal' | 'fontName'> & { art: ArtSource[]; seal?: ArtSource }
 
 const fonts = new WeakMap<BrandPack, Promise<{ name: string; data: ArrayBuffer; weight: number }>>()
 let bundled: Promise<{ name: string; data: ArrayBuffer; weight: number }> | null = null
@@ -293,8 +297,8 @@ function fontFor(pack: BrandPack) {
 
 /** A 1200x630 PNG of a voice eCard for its unfurl. Uses the pack's share font, or the bundled one. */
 export async function renderCardShare(pack: BrandPack, input: CardShareInput, fetchImpl: typeof fetch = fetch): Promise<Response> {
-  const [font, art] = await Promise.all([fontFor(pack), loadCardArt(input.art, fetchImpl)])
-  return new ImageResponse(<CardShare {...input} art={art} fontName={font.name} />, {
+  const [font, art, seal] = await Promise.all([fontFor(pack), loadCardArt(input.art, fetchImpl), input.seal ? loadCardArt([input.seal], fetchImpl) : null])
+  return new ImageResponse(<CardShare {...input} art={art} seal={seal} fontName={font.name} />, {
     width: SHARE_W,
     height: SHARE_H,
     fonts: [{ name: font.name, data: font.data, weight: font.weight as 600, style: 'normal' }],

@@ -4,8 +4,8 @@
 // that, so the route and the tests read one answer.
 import { blockId } from './anchor.js'
 import { narrationTextFromMarkdown } from './narration.js'
-import { linerFor, timingsFromJson, type VoiceEcardSpec, type VoiceEcardTiming } from './voice-ecard.js'
-import { ENVELOPE_PAPER, LETTER_PAPER, LINER_PAPER } from './voice-ecard-assets.js'
+import { linerFor, timingsFromJson, type VoiceEcardSpec, type VoiceEcardTiming, WAX_SEALED } from './voice-ecard.js'
+import { ENVELOPE_PAPER, LETTER_PAPER, LINER_PAPER, WAX_SEAL } from './voice-ecard-assets.js'
 
 /** BlessOut's "Gilded Stationer" (docs/design-language.md): navy #09164d, gold foil #e7cb75. */
 export const GILDED = { navy: '#09164d', foil: '#e7cb75' } as const
@@ -17,6 +17,8 @@ export const FACES = {
 
 export type VoiceEcardLook = {
   envelope: string; liner: string; paper: string; foil: string; navy: string; face: string; italic: boolean; title: string
+  /** The wax seal's own picture, on an envelope drawn as stationery (WAX_SEALED); absent on every other. */
+  wax?: string
 }
 
 /** How a voice eCard looks: its paper envelope and gold, or with `envelope: brand` the page's own
@@ -39,6 +41,7 @@ export function voiceEcardLook(spec: VoiceEcardSpec, type: { display: string; bo
     face,
     italic: font !== 'script',
     title: type.display,
+    ...(WAX_SEALED.includes(spec.envelope) ? { wax: WAX_SEAL } : {}),
   }
 }
 

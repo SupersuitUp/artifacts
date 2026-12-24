@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { VoiceEcard, type VoiceEcardProps } from './voice-ecard.js'
+import { FITTED, FITTED_CSS } from './voice-ecard-css.js'
 import { LISTENED } from './page-bridge.js'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
@@ -210,10 +211,10 @@ describe('the letter on the open card', () => {
     expect([...letter.querySelectorAll('p')].map((p) => p.textContent!.trim())).toEqual(['Dear Robin,', 'Thank you.'])
     expect(q('#voice-ecard-root [data-block="b-card-0123abcd"]')).not.toBeNull()
   })
-  it('the sign-off breaks after its comma, on the card and in the envelope\'s peek, every word still timed', async () => {
+  it('the sign-off breaks after its comma, on the card, every word still timed', async () => {
     const words: VoiceEcardTiming[] = [...WORDS.slice(0, 3), { w: 'you.', s: 5.95, e: 6.4, br: 1 }, { w: 'With', s: 7, e: 7.2 }, { w: 'love,', s: 7.25, e: 7.6 }, { w: 'Sam.', s: 7.7, e: 8 }]
     render({ words })
-    expect(q('.ve-preview')!.textContent).toBe('Dear Robin,\nThank you.\nWith love,\nSam.')
+    expect(q('.ve-preview')).toBeNull()
     click(q('.ve-letter'))
     await openAll()
     const last = [...document.querySelectorAll('[data-voice-ecard-letter] p')].at(-1)!
@@ -337,7 +338,6 @@ describe('the letter on the open card', () => {
   })
   it('a greeting is the letter\'s first line, in the letter itself, and the timed words keep their indexes', async () => {
     render({ greeting: 'Dear Testy,' })
-    expect(q('.ve-letter .ve-preview')!.textContent!.startsWith('Dear Testy,\n')).toBe(true)
     click(q('.ve-letter'))
     await advance(800); await advance(950); await advance(700)
     const first = q('[data-voice-ecard-letter] .ve-para')!
@@ -356,12 +356,61 @@ describe('the letter on the open card', () => {
   it('draws the brand seal on the flap when it has one', () => {
     render({ seal: <svg data-test-mark /> })
     expect(q('.ve-seal [data-test-mark]')).not.toBeNull()
+    expect(q('.ve-stationery')).toBeNull()
+    expect(q('.ve-wax')).toBeNull()
+  })
+  it('a stationery envelope is foiled along its folds and closed with wax: the seal pressed in, else the initial', () => {
+    render({ wax: 'data:image/webp;base64,AA', seal: <img data-test-mark src="/m.png" alt="" /> })
+    expect(q('.ve-root')!.classList.contains('ve-stationery')).toBe(true)
+    expect(q('.ve-top-fold .ve-flap-foil')).not.toBeNull()
+    expect(q('.ve-fold-foil')).not.toBeNull()
+    expect(q<HTMLImageElement>('.ve-wax-body')!.src).toContain('data:image/webp')
+    expect(document.querySelectorAll('.ve-wax-press [data-test-mark]').length).toBe(2)
+  })
+  it('a stationery envelope with no mark presses the sender\'s initial into the wax', () => {
+    render({ wax: 'data:image/webp;base64,AA' })
+    expect(q('.ve-wax-dark')!.textContent).toBe('S')
   })
 })
 
 // A card with no gift: renders byte for byte as it did before `gift:` existed. The golden was
 // written by the release before the gift (0.81.0) from this same file; regenerate it only on
-// purpose, with WRITE_GOLDEN=1, and say why in the commit.
+// purpose, with WRITE_GOLDEN=1, and say why in the commit. (0.85.0: the envelope stopped showing the letter.)
+describe('what the envelope shows before the card is opened (0.85.0)', () => {
+  it('a card with a cover lies in it on its side, whole, and says none of its letter', () => {
+    render()
+    expect(q('.ve-root')!.classList.contains('ve-fitted')).toBe(true)
+    expect(q('.ve-letter .ve-letter-front')!.style.backgroundImage).toContain('wrap.webp')
+    expect(q('.ve-letter')!.textContent).toBe('')
+    expect(FITTED_CSS).toMatch(/\.ve-letter-front \{[^}]*rotate\(-90deg\)/)
+    // It fits: the card's long side runs along the envelope's, and the whole of it is inside.
+    expect(FITTED.card.w).toBeGreaterThan(FITTED.card.h)
+    expect(FITTED.card.left + FITTED.card.w).toBeLessThan(FITTED.w)
+    expect(FITTED.card.top + FITTED.card.h).toBeLessThan(FITTED.h)
+    // Risen, its foot is still behind the folds: no lining shows under it.
+    expect(FITTED.card.top + FITTED.card.h - FITTED.rise).toBeGreaterThan(FITTED.h / 2)
+  })
+  it('turns upright as it is lifted out, uncovered as it goes', async () => {
+    render()
+    vi.spyOn(q('.ve-letter')!, 'getBoundingClientRect').mockReturnValue({ top: 100, left: 200, width: 372, height: 279 } as DOMRect)
+    click(q('.ve-letter'))
+    const s = () => q('.ve-card3d')!.style
+    expect(s().transform).toBe('rotate(-90deg)')
+    expect([s().width, s().height]).toEqual(['279px', '372px'])
+    expect(s().clipPath).toContain('polygon')
+    await advance(100)
+    expect(s().transform).toBe('rotate(0deg)')
+    await advance(700)
+    expect(s().transform).toBe('')
+  })
+  it('a card with no cover shows its first line only', () => {
+    render({ cover: undefined })
+    expect(q('.ve-root')!.classList.contains('ve-fitted')).toBe(false)
+    expect(q('.ve-preview')!.textContent).toBe('Dear Robin,')
+    expect(q('.ve-letter')!.textContent).not.toContain('Thank you')
+  })
+})
+
 describe('a card with no gift is unchanged', () => {
   const GOLDEN = join(__dirname, '__golden__', 'voice-ecard-no-gift.json')
   it('the closed envelope and the open card are the markup they were before gift: existed', async () => {
@@ -515,7 +564,7 @@ describe('layout: verse', () => {
   const VERSE = 'Roses are red,\nviolets blue,\n\nthank you\nRobin.'
   it('keeps each line of a stanza as a line, stanzas as paragraphs, every word timed', async () => {
     render({ words: POEM, letter: VERSE, verse: VERSE })
-    expect(q('.ve-letter .ve-preview')!.textContent).toBe('Roses are red,\nviolets blue,\nthank you\nRobin.')
+    expect(q('.ve-letter')!.textContent).toBe('')
     click(q('.ve-letter'))
     await openAll()
     const paras = [...document.querySelectorAll('[data-voice-ecard-letter] .ve-para')]
