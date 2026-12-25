@@ -379,6 +379,38 @@ export const FITTED_STATIONERY_CSS = `
 @media (max-width: 349px) { .ve-fitted.ve-stationery .ve-container { transform: scale(1.4); } }
 @media (min-width: 768px) and (max-height: 640px) { .ve-fitted.ve-stationery .ve-container { transform: scale(0.85); } }
 `
+/** An envelope drawn flat (`envelope: matte-red`, 0.87.0), on top of the rest and only on a card that has one:
+ *  matte paper cut into plain shapes, one tone a fold, no foil and no pattern, closed by a round paper seal. */
+export const MATTE_CSS = `
+.ve-matte .ve-env-back, .ve-matte .ve-top-fold { filter: none; background-image: none; }
+.ve-matte .ve-env-back { background-color: #8a1c18; border-radius: 3px; box-shadow: 0 22px 40px rgba(8, 18, 24, 0.34); }
+.ve-matte .ve-env-inner, .ve-matte .ve-top-fold-back { background-image: none; background-color: #f1ece1; }
+.ve-matte .ve-env-inner { box-shadow: none; }
+.ve-matte .ve-left-fold, .ve-matte .ve-right-fold { transform: none; filter: none; background-image: none; }
+.ve-matte .ve-left-fold { background-color: #9e221d; clip-path: polygon(0 0, 100% 50.5%, 0 100%); }
+.ve-matte .ve-right-fold { background-color: #9e221d; clip-path: polygon(0 98.5%, 0 100%, 100% 100%, 100% 0, 98.5% 0); }
+.ve-matte .ve-top-fold { background-color: #b22d27; }
+.ve-matte .ve-hover-text { color: #f5f1e8; font-style: normal; font-weight: 400; letter-spacing: 0.04em; text-shadow: none; }
+.ve-matte .ve-seal { background: #f5f1e8; width: 64px; height: 64px; margin-left: -32px; box-shadow: 0 2px 5px rgba(40, 4, 2, 0.28); color: #a82520; }
+.ve-matte .ve-seal > * { max-width: none; max-height: none; }
+.ve-matte .ve-seal svg, .ve-matte .ve-seal img { width: 38px; height: 38px; max-width: none; max-height: none; filter: none; }
+.ve-matte.ve-fitted .ve-container { transform: scale(1.2); }
+@media (min-width: 768px) { .ve-matte.ve-fitted .ve-seal { top: ${100 + FITTED.flap - 42}px; } }
+@media (max-width: 767px) {
+  .ve-matte .ve-seal { width: 34px; height: 34px; margin-left: -17px; }
+  .ve-matte .ve-seal svg, .ve-matte .ve-seal img { width: 20px; height: 20px; }
+  .ve-matte.ve-fitted .ve-seal { top: ${(100 + FITTED.flap - 42) / 2}px; }
+  .ve-matte.ve-fitted .ve-container { transform: scale(1.55); }
+}
+@media (max-width: 349px) { .ve-matte.ve-fitted .ve-container { transform: scale(1.4); } }
+@media (min-width: 768px) and (max-height: 640px) { .ve-matte.ve-fitted .ve-container { transform: scale(0.85); } }
+`
+/** `paper: plain`: the open page carries no gold frame, and its small lines stand upright. */
+export const PLAIN_CSS = `
+.ve-plain .ve-frame { display: none; }
+.ve-plain .ve-close { border-color: transparent; }
+.ve-plain .ve-foot { font-family: var(--ve-face); font-style: normal; }
+`
 /** The flying card at the start of its lift: on its side, with what the envelope's folds still cover cut
  *  away, as [x, y] percentages of the upright card (its left edge, the fold, is the edge that is down). */
 const FOLDS_OVER = (() => {

@@ -4,8 +4,8 @@
 // that, so the route and the tests read one answer.
 import { blockId } from './anchor.js'
 import { narrationTextFromMarkdown } from './narration.js'
-import { linerFor, timingsFromJson, type VoiceEcardSpec, type VoiceEcardTiming, WAX_SEALED } from './voice-ecard.js'
-import { ENVELOPE_PAPER, LETTER_PAPER, LINER_PAPER, WAX_SEAL } from './voice-ecard-assets.js'
+import { linerFor, timingsFromJson, type VoiceEcardSpec, type VoiceEcardTiming, WAX_SEALED, MATTE } from './voice-ecard.js'
+import { ENVELOPE_PAPER, LETTER_PAPER, JOST, LINER_PAPER, WAX_SEAL } from './voice-ecard-assets.js'
 
 /** BlessOut's "Gilded Stationer" (docs/design-language.md): navy #09164d, gold foil #e7cb75. */
 export const GILDED = { navy: '#09164d', foil: '#e7cb75' } as const
@@ -16,12 +16,19 @@ export const PLAIN_INK = '#22302b'
 export const FACES = {
   serif: '"Cormorant Garamond", "EB Garamond", "Newsreader", Georgia, "Times New Roman", serif',
   script: '"Dancing Script", "Snell Roundhand", "Apple Chancery", "Segoe Script", cursive',
+  geometric: '"Ve Jost", "Jost", "Futura", "Century Gothic", system-ui, sans-serif',
 } as const
 
 export type VoiceEcardLook = {
   envelope: string; liner: string; paper: string; foil: string; navy: string; face: string; italic: boolean; title: string
   /** The wax seal's own picture, on an envelope drawn as stationery (WAX_SEALED); absent on every other. */
   wax?: string
+  /** An envelope drawn flat (MATTE); absent on every other. */
+  matte?: true
+  /** `paper: plain`; absent on aged paper. */
+  plain?: true
+  /** The @font-face the letter's face needs, when the package carries the face itself. */
+  fontCss?: string
 }
 
 /** How a voice eCard looks: its paper envelope and gold, or with `envelope: brand` the page's own
@@ -42,9 +49,12 @@ export function voiceEcardLook(spec: VoiceEcardSpec, type: { display: string; bo
     foil: brand ? 'var(--a-accent)' : GILDED.foil,
     navy: brand ? 'color-mix(in srgb, var(--a-accent) 22%, #141623)' : spec.paper === 'plain' ? PLAIN_INK : GILDED.navy,
     face,
-    italic: font !== 'script' && spec.paper !== 'plain',
-    title: type.display,
+    italic: font !== 'script' && font !== 'geometric' && spec.paper !== 'plain',
+    title: font === 'geometric' ? face : type.display,
     ...(WAX_SEALED.includes(spec.envelope) ? { wax: WAX_SEAL } : {}),
+    ...(MATTE.includes(spec.envelope) ? { matte: true as const } : {}),
+    ...(spec.paper === 'plain' ? { plain: true as const } : {}),
+    ...(font === 'geometric' ? { fontCss: `@font-face{font-family:"Ve Jost";font-weight:300 500;font-display:swap;src:url("${JOST}") format("woff2")}` } : {}),
   }
 }
 

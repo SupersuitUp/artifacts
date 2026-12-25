@@ -9,7 +9,7 @@ import {
   letterParagraphs, letterLines, letterPreview, readAlong, wordState, reachedLastWord, timingsFromJson, letterMismatch, type VoiceEcardPhase, type VoiceEcardTiming,
 } from './voice-ecard.js'
 import { ENVELOPE_PAPER, LINER_PAPER, LETTER_PAPER, WAX_SEAL } from './voice-ecard-assets.js'
-import { LINER_FOR, LINER_FOR_ENVELOPE, WAX_SEALED, linerFor, readerGreeting, pocketSpot, giftFaceBox, REF_POCKET, verseBreaks, withVerse, GIFT_RESERVE, TILT_RESERVE } from './voice-ecard.js'
+import { LINER_FOR, LINER_FOR_ENVELOPE, WAX_SEALED, MATTE, linerFor, readerGreeting, pocketSpot, giftFaceBox, REF_POCKET, verseBreaks, withVerse, GIFT_RESERVE, TILT_RESERVE } from './voice-ecard.js'
 import { normalizeWord } from './narration.js'
 
 const WORDS: VoiceEcardTiming[] = [
@@ -328,6 +328,17 @@ describe('envelope: royal-red and seal: (0.85.0)', () => {
     for (const o of VOICE_ECARD_OCCASIONS) expect(linerFor({ envelope: 'royal-red', occasion: o })).toBe('damask')
     expect(WAX_SEALED).toEqual(['royal-red'])
     expect(WAX_SEAL).toMatch(/^data:image\/webp;base64,/)
+  })
+})
+
+describe('envelope: matte-red and font: geometric (0.87.0)', () => {
+  it('parses, draws flat and never as stationery, with a plain liner whatever the occasion', () => {
+    const r = parseArtifactSource(src(BASE + 'occasion: christmas\nenvelope: matte-red\nfont: geometric\n'))
+    if (!r.ok) throw new Error(r.error)
+    expect(r.meta.voiceEcard).toMatchObject({ envelope: 'matte-red', font: 'geometric' })
+    for (const o of VOICE_ECARD_OCCASIONS) expect(linerFor({ envelope: 'matte-red', occasion: o })).toBe('white')
+    expect(MATTE).toEqual(['matte-red'])
+    expect(WAX_SEALED).not.toContain('matte-red')
   })
 })
 

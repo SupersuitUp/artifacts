@@ -39,6 +39,7 @@ export const ENVELOPE_GROUND: Record<Exclude<EnvelopeChoice, 'brand'>, { deep: s
   'chinese-red': { deep: '#2a0604', mid: '#8e140c' },
   // Royal crimson, a cooler red than cinnabar.
   'royal-red': { deep: '#24040a', mid: '#8a1020' },
+  'matte-red': { deep: '#2a0806', mid: '#a82520' },
 }
 const FOIL = '#e7cb75'
 const IVORY = 'rgba(255, 246, 222, 0.96)'

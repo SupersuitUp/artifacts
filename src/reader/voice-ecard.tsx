@@ -28,7 +28,7 @@ import { GiftFlyer, GiftPocket, type GiftFlight } from './voice-ecard-gift.js'
 import { LISTENED } from './page-bridge.js'
 import { bringIntoView, shouldFollow, watchReaderScroll } from './follow-voice.js'
 import { VoiceReply, VOICE_REPLY_CSS, REPLY_SHEET_CSS, type ReplyKept } from './voice-reply.js'
-import { GIFT_CSS, STATIONERY_CSS, FITTED_CSS, FITTED_STATIONERY_CSS, FITTED, LIFT_CLIP, VOICE_ECARD_CSS } from './voice-ecard-css.js'
+import { GIFT_CSS, STATIONERY_CSS, FITTED_CSS, FITTED_STATIONERY_CSS, MATTE_CSS, PLAIN_CSS, FITTED, LIFT_CLIP, VOICE_ECARD_CSS } from './voice-ecard-css.js'
 
 export type VoiceEcardProps = {
   /** The id of the element the comment layer reads (the letter's block lives inside it). */
@@ -61,6 +61,12 @@ export type VoiceEcardProps = {
   seal?: ReactNode
   /** An envelope drawn as stationery: the wax seal's picture. The seal takes `seal`, else the sender's initial. */
   wax?: string
+  /** An envelope drawn flat: plain paper, and a plain round seal. */
+  matte?: true
+  /** `paper: plain`: no gold frame around the page, and its small lines upright. */
+  plain?: true
+  /** A face the package carries itself, as its @font-face. */
+  fontCss?: string
   /** Whether to draw "Made with Supersuit". */
   mark: boolean
   /** False hides every "To:" and "From:" label (`names: off`). Default true. */
@@ -360,8 +366,8 @@ export function VoiceEcard(p: VoiceEcardProps) {
   const helper = touch ? 'Tap me' : 'Hover over me'
 
   return (
-    <div className={`ve-root${p.wax ? ' ve-stationery' : ''}${p.cover ? ' ve-fitted' : ''}`} data-voice-ecard data-phase={phase} style={vars}>
-      <style dangerouslySetInnerHTML={{ __html: VOICE_ECARD_CSS + VOICE_REPLY_CSS + REPLY_SHEET_CSS + (p.gift ? GIFT_CSS : '') + (p.wax ? STATIONERY_CSS : '') + (p.cover ? FITTED_CSS + (p.wax ? FITTED_STATIONERY_CSS : '') : '') }} />
+    <div className={`ve-root${p.wax ? ' ve-stationery' : ''}${p.matte ? ' ve-matte' : ''}${p.plain ? ' ve-plain' : ''}${p.cover ? ' ve-fitted' : ''}`} data-voice-ecard data-phase={phase} style={vars}>
+      <style dangerouslySetInnerHTML={{ __html: VOICE_ECARD_CSS + VOICE_REPLY_CSS + REPLY_SHEET_CSS + (p.gift ? GIFT_CSS : '') + (p.wax ? STATIONERY_CSS : '') + (p.cover ? FITTED_CSS + (p.wax ? FITTED_STATIONERY_CSS : '') : '') + (p.matte ? MATTE_CSS : '') + (p.plain ? PLAIN_CSS : '') + (p.fontCss ?? '') }} />
       <div className="ve-bg" aria-hidden>
         {p.cinemagraph ? (
           <div className="ve-cinemagraph"><div className="ve-cinemagraph-inner">

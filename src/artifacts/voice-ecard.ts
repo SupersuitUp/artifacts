@@ -18,14 +18,16 @@ export type VoiceEcardOccasion = (typeof VOICE_ECARD_OCCASIONS)[number]
 
 /** BlessOut's envelope papers, by colour, then the package's own: `chinese-red` (0.80.0), a deep
  *  cinnabar hongbao paper with tone-on-tone cloud scrolls and a fine gold lattice liner, and `royal-red` (0.85.0),
- *  drawn as luxury stationery: embossed crimson cotton, gold foil, a damask liner and a wax seal. */
-export const ENVELOPE_COLORS = ['red', 'green', 'gold', 'purple', 'black', 'blue', 'navy', 'pink', 'slate', 'chinese-red', 'royal-red'] as const
+ *  drawn as luxury stationery: embossed crimson cotton, gold foil, a damask liner and a wax seal. `matte-red`
+ *  (0.87.0) is its opposite: flat red paper, no foil, no pattern, closed by a plain paper seal. */
+export const ENVELOPE_COLORS = ['red', 'green', 'gold', 'purple', 'black', 'blue', 'navy', 'pink', 'slate', 'chinese-red', 'royal-red', 'matte-red'] as const
 export type EnvelopeColor = (typeof ENVELOPE_COLORS)[number]
 /** `brand`: the envelope is drawn in the page's own brand colours instead of a paper. */
 export type EnvelopeChoice = EnvelopeColor | 'brand'
 
-/** The letter's face: the pack's display face (the default), a serif, a script, or a sans. */
-export const VOICE_ECARD_FONTS = ['display', 'serif', 'script', 'sans'] as const
+/** The letter's face: the pack's display face (the default), a serif, a script, a sans (the pack's body
+ *  face), or `geometric` (0.87.0): Jost, a light geometric sans the package carries itself. */
+export const VOICE_ECARD_FONTS = ['display', 'serif', 'script', 'sans', 'geometric'] as const
 export type VoiceEcardFont = (typeof VOICE_ECARD_FONTS)[number]
 
 /** One spoken word, as BlessOut's mixer writes it (scripts/mix-voiceover.mjs): the word, when it
@@ -98,11 +100,13 @@ export const LINER_FOR: Record<VoiceEcardOccasion, string> = {
 
 /** An envelope that carries its own liner, whatever the occasion: a hongbao is lined in its own
  *  ornament, never in pumpkins or ornaments. Every other paper takes the occasion's liner. */
-export const LINER_FOR_ENVELOPE: Partial<Record<EnvelopeColor, string>> = { 'chinese-red': 'lattice', 'royal-red': 'damask' }
+export const LINER_FOR_ENVELOPE: Partial<Record<EnvelopeColor, string>> = { 'chinese-red': 'lattice', 'royal-red': 'damask', 'matte-red': 'white' }
 
 /** The envelopes drawn as stationery (0.85.0): foil along every fold, one continuous sheet of paper, a
  *  real wax seal on the flap, and a larger envelope on a phone. */
 export const WAX_SEALED: readonly EnvelopeChoice[] = ['royal-red']
+/** The envelopes drawn flat (0.87.0): plain matte paper in cut shapes, and a plain round paper seal. */
+export const MATTE: readonly EnvelopeChoice[] = ['matte-red']
 
 /** The liner a card draws: the envelope's own when it has one, else the occasion's. */
 export function linerFor(spec: { envelope: EnvelopeChoice; occasion: VoiceEcardOccasion }): string {

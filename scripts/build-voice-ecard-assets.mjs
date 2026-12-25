@@ -48,6 +48,7 @@ const pick = (prefix) => files.filter((f) => f.startsWith(prefix)).map((f) => [f
 const envelopes = pick('env-')
 const liners = pick('liner-')
 const seal = files.includes('seal-gold.webp') ? uri('seal-gold.webp') : null
+const jost = `data:font/woff2;base64,${readFileSync(join(dir, 'jost-latin.woff2')).toString('base64')}`
 const paper = files.includes('paper.webp') ? uri('paper.webp') : null
 if (!envelopes.length || !liners.length || !paper || !seal) throw new Error('assets/voice-ecard/ needs env-*.webp, liner-*.webp, paper.webp and seal-gold.webp')
 
@@ -66,6 +67,9 @@ export const LETTER_PAPER = ${JSON.stringify(paper)}
 
 /** A blank gold wax seal, on nothing: what closes a wax-sealed envelope. */
 export const WAX_SEAL = ${JSON.stringify(seal)}
+
+/** Jost (Owen Earl, SIL Open Font License 1.1), Latin, weights 300 to 500: \`font: geometric\`. */
+export const JOST = ${JSON.stringify(jost)}
 `
 writeFileSync(join(root, 'src', 'artifacts', 'voice-ecard-assets.ts'), out)
 console.log(`voice-ecard-assets.ts: ${envelopes.length} envelopes, ${liners.length} liners, paper; ${Math.round(out.length / 1024)} KB`)
