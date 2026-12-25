@@ -69,6 +69,9 @@ export type VoiceEcardSpec = {
   /** `layout: verse`: the letter keeps every line break of the body, so a poem's lines
    *  stay lines. Present only when on. */
   layout?: 'verse'
+  /** `card_date:` (0.90.0): the day printed under the letter, YYYY-MM-DD, in place of the day the page
+   *  was made. Present only when the file names one. */
+  card_date?: string
 }
 
 /** A gift on a card: what it is, and how to use it. Only the keys the file wrote are present. */
@@ -115,7 +118,7 @@ export function linerFor(spec: { envelope: EnvelopeChoice; occasion: VoiceEcardO
 }
 
 /** The front matter keys only a card takes. */
-export const VOICE_ECARD_KEYS = ['from', 'occasion', 'envelope', 'inner', 'background', 'cinemagraph', 'font', 'audio', 'names', 'greeting', 'gift', 'layout', 'seal', 'paper'] as const
+export const VOICE_ECARD_KEYS = ['from', 'occasion', 'envelope', 'inner', 'background', 'cinemagraph', 'font', 'audio', 'names', 'greeting', 'gift', 'layout', 'seal', 'paper', 'card_date'] as const
 
 /** Lines a card cannot carry, refused in words rather than dropped. */
 export const NOT_ON_A_VOICE_ECARD = ['voice', 'narration', 'narrationHash', 'file'] as const
@@ -208,8 +211,22 @@ export function letterMismatch(body: string, words: VoiceEcardTiming[]): string 
   return null
 }
 
-/** The card's lines from the front matter, checked. `d` is the whole front matter. */
-export function parseVoiceEcard(d: Record<string, unknown>, body: string): { ok: true; voiceEcard: VoiceEcardSpec; timingsUrl?: string } | { ok: false; error: string } {
+/** A `card_date:` line as a real day, YYYY-MM-DD, or null. YAML reads an unquoted day as a Date and
+ *  rolls an impossible one over (2026-02-30 becomes March 2), so a Date is checked as it was written
+ *  in `header`, the front matter's own text. */
+export function parseCardDate(v: unknown, header = ''): string | null {
+  const written = v instanceof Date
+    ? (/^card_date[ \t]*:([^#\r\n]*)/m.exec(header)?.[1] ?? (Number.isNaN(v.getTime()) ? '' : v.toISOString()))
+    : v
+  if (typeof written !== 'string') return null
+  const day = written.trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null
+  const at = new Date(`${day}T00:00:00Z`)
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === day ? day : null
+}
+
+/** The card's lines from the front matter, checked. `d` is the whole front matter, `header` its text. */
+export function parseVoiceEcard(d: Record<string, unknown>, body: string, header = ''): { ok: true; voiceEcard: VoiceEcardSpec; timingsUrl?: string } | { ok: false; error: string } {
   for (const k of NOT_ON_A_VOICE_ECARD) if (d[k] !== undefined && d[k] !== null) return { ok: false, error: `a voice eCard's voice is its audio: line, so it takes no ${k}` }
   if (typeof d.to !== 'string' || !d.to.trim()) return { ok: false, error: 'a voice eCard needs to: (who it is for)' }
   const from = typeof d.from === 'string' ? d.from.trim() : ''
@@ -261,6 +278,11 @@ export function parseVoiceEcard(d: Record<string, unknown>, body: string): { ok:
     const v = typeof d.layout === 'string' ? d.layout.trim().toLowerCase() : d.layout
     if (v !== 'verse') return { ok: false, error: 'layout must be verse on a voice eCard (or left out, for a letter in paragraphs)' }
     spec.layout = 'verse'
+  }
+  if (d.card_date !== undefined && d.card_date !== null) {
+    const day = parseCardDate(d.card_date, header)
+    if (!day) return { ok: false, error: 'card_date must be a real day written YYYY-MM-DD on a voice eCard (or left out, for the day the page was made)' }
+    spec.card_date = day
   }
   let timingsUrl: string | undefined
   if (d.timings !== undefined && d.timings !== null) {

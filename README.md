@@ -1648,6 +1648,7 @@ Thank you for this year.
 | `greeting:` | `reader` greets each reader by name: opened through one named reader's per-reader link, the letter's first line is "Dear <first name>,", the first word of that link's label, in the letter's own face. One shared card then greets every person it is sent to. The owner's link, a group link, a forward, or a label whose first word is not a name (markup, an address, a number) draws no greeting. Only that one word of the label reaches the page. Default `off`. |
 
 | `layout:` | `verse` keeps every line break of the body as a line of the letter, so a poem's lines stay lines inside a stanza. The body's words are matched to the timings' words in order (the rule the publish check uses), so the read-along still lights word by word; stanzas stay where the timings' `br: 1` paragraph ends are. A body whose words do not match the timings draws the letter as before. Without the line, the letter is drawn exactly as before. |
+| `card_date:` | The day printed under the letter, written `YYYY-MM-DD` (0.90.0): a card made the day before it goes out can carry the day it arrives. Anything but a real day is refused. Default: the day the page was made. |
 | `gift:` | A gift card tucked in a slip pocket (below). |
 
 **A gift (`gift:`).** A card can carry a gift the way a paper card does: a gift card tucked in a slip
