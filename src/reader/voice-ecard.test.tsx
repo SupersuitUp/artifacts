@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { VoiceEcard, type VoiceEcardProps } from './voice-ecard.js'
-import { FITTED, FITTED_CSS } from './voice-ecard-css.js'
+import { FITTED, FITTED_CSS, VOICE_ECARD_CSS } from './voice-ecard-css.js'
 import { LISTENED } from './page-bridge.js'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
@@ -358,6 +358,14 @@ describe('the letter on the open card', () => {
     expect(q('.ve-seal [data-test-mark]')).not.toBeNull()
     expect(q('.ve-stationery')).toBeNull()
     expect(q('.ve-wax')).toBeNull()
+  })
+  it('on close the seal is pressed on only once the flap is down', () => {
+    const rule = (name: string) => VOICE_ECARD_CSS.split(`\n.${name} {`)[1].split('}')[0]
+    const flap = /transition: transform ([\d.]+)s ([\d.]+)s/.exec(rule('ve-top-fold'))!
+    const down = Number(flap[1]) + Number(flap[2])
+    const seal = [.../transition: ([^;]+);/.exec(rule('ve-seal'))![1].matchAll(/(?:opacity|transform) [\d.]+s ([\d.]+)s/g)].map((m) => Number(m[1]))
+    expect(seal).toHaveLength(2)
+    for (const wait of seal) expect(wait).toBeGreaterThanOrEqual(down)
   })
   it('a stationery envelope is foiled along its folds and closed with wax: the seal pressed in, else the initial', () => {
     render({ wax: 'data:image/webp;base64,AA', seal: <img data-test-mark src="/m.png" alt="" /> })

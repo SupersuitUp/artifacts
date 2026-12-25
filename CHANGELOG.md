@@ -3,6 +3,14 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.85.1 (2026-12-24)
+
+**The wax seal is pressed on after the flap comes down, not before it.** On close the seal faded in 0.4 seconds in, while the flap took a full second to fold, so for half a second a seal hung on an open envelope. It now waits for the flap and presses on as it lands. Every envelope with a seal gets this.
+
+- DETECTOR: close a sealed envelope: its seal shows while the flap is still up.
+- REMEDY: bump. Nothing else changed.
+- TESTS: `src/reader/voice-ecard.test.tsx` (the seal waits at least as long as the flap takes). The no-gift golden is rewritten on purpose: the seal's own rules are in every card.
+
 ## 0.85.0 (2026-12-24)
 
 **`envelope: royal-red`: a red envelope drawn as luxury stationery, and `seal:` to press your own mark into its wax.** Deep crimson cotton paper, blind-embossed all over with an acanthus damask and drawn as one sheet across every fold; gold foil along the flap, the folds and the border; a gold damask lining whatever the occasion; a real gold wax seal. New card line `seal:` (an https address or a path on the host) names the image pressed into the wax, in place of the page's `Mark`, on any envelope; `royal-red` with neither presses the sender's initial. The share image draws the seal too. On a phone the envelope is 310 px wide where the others are 200. Its stylesheet reaches only a card that uses it. The paper, lining and seal add about 370 KB to a page that uses them.

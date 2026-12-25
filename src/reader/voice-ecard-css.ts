@@ -60,15 +60,16 @@ export const VOICE_ECARD_CSS = String.raw`
   .ve-li:hover .ve-hover-text { opacity: 0; transition: opacity 0.2s ease; }
 }
 
-/* ADDED: the sender's brand mark as a wax seal on the flap's point, lifted off as the flap opens. */
+/* ADDED: the sender's brand mark as a wax seal on the flap's point, lifted off as the flap opens. On close it is pressed on
+   once the flap is down (0.4s wait + 0.6s fold = 1s), never before it. */
 .ve-seal { position: absolute; left: 50%; top: 222px; width: 46px; height: 46px; margin-left: -23px; z-index: 9; border-radius: 50%; display: flex; align-items: center; justify-content: center; pointer-events: none;
   background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--ve-foil) 70%, white) 0%, var(--ve-foil) 45%, color-mix(in srgb, var(--ve-foil) 60%, black) 100%);
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45), inset 0 0 0 3px color-mix(in srgb, var(--ve-foil) 75%, black), inset 0 1px 2px rgba(255, 255, 255, 0.5);
-  color: color-mix(in srgb, var(--ve-foil) 35%, black); transition: opacity 0.35s 0.4s ease, transform 0.6s 0.4s ease; }
+  color: color-mix(in srgb, var(--ve-foil) 35%, black); transition: opacity 0.12s 1s ease, transform 0.26s 1s cubic-bezier(0.3, 0, 0.3, 1); }
 .ve-seal svg, .ve-seal img { width: 24px; height: 24px; max-width: 24px; max-height: 24px; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.35)); }
 .ve-seal > * { max-width: 26px; max-height: 26px; overflow: hidden; }
-.ve-li.is-open .ve-seal, .ve-li:focus-visible .ve-seal { opacity: 0; transform: translateY(-8px) scale(0.9); transition: opacity 0.2s ease, transform 0.3s ease; }
-@media (hover: hover) { .ve-li:hover .ve-seal { opacity: 0; transform: translateY(-8px) scale(0.9); transition: opacity 0.2s ease, transform 0.3s ease; } }
+.ve-li.is-open .ve-seal, .ve-li:focus-visible .ve-seal { opacity: 0; transform: translateY(-6px) scale(1.22); transition: opacity 0.2s ease, transform 0.3s ease; }
+@media (hover: hover) { .ve-li:hover .ve-seal { opacity: 0; transform: translateY(-6px) scale(1.22); transition: opacity 0.2s ease, transform 0.3s ease; } }
 
 /* ADDED: the small line under the closed envelope. */
 .ve-made { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 3; font: 500 11px/1 system-ui, -apple-system, sans-serif; letter-spacing: 0.32em; text-transform: uppercase; color: rgba(255, 246, 222, 0.92); text-decoration: none; white-space: nowrap; opacity: 0; animation: ve-fade-in 1s ease 2.2s forwards;
