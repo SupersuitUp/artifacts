@@ -124,6 +124,22 @@ describe('front matter: template: voice-ecard', () => {
     const doc = parseArtifactSource('---\ntitle: T\nsummary: S\ngreeting: reader\n---\nx\n')
     expect(!doc.ok && doc.error).toContain('template: voice-ecard')
   })
+  it('card_date: sets the date under the letter; absent adds nothing; anything but a real YYYY-MM-DD day is refused', () => {
+    for (const line of ['card_date: 2026-12-25', 'card_date: "2026-12-25"', "card_date: '2026-12-25'", 'card_date: 2026-12-25 # the day it goes out', 'card_date: 2028-02-29']) {
+      const r = parseArtifactSource(src(BASE + line + '\n'))
+      if (!r.ok) throw new Error(`${line}: ${r.error}`)
+      expect(r.meta.voiceEcard?.card_date, line).toBe(line.includes('2028') ? '2028-02-29' : '2026-12-25')
+    }
+    const none = parseArtifactSource(src(BASE))
+    expect(none.ok && none.meta.voiceEcard && 'card_date' in none.meta.voiceEcard).toBe(false)
+    // YAML rolls an unquoted 2026-02-30 over to March 2, so the line is read as it was written.
+    for (const bad of ['2026-02-30', '"2026-02-30"', '2026-13-01', '2026-12-25T10:00:00Z', 'December 25', '12/25/2026', '2026-1-5', '20261225', 'true', '[2026-12-25]']) {
+      const r = parseArtifactSource(src(BASE + `card_date: ${bad}\n`))
+      expect(!r.ok && r.error, bad).toContain('card_date must be a real day written YYYY-MM-DD')
+    }
+    const doc = parseArtifactSource('---\ntitle: T\nsummary: S\ncard_date: 2026-12-25\n---\nx\n')
+    expect(!doc.ok && doc.error).toContain('template: voice-ecard')
+  })
   it('readerGreeting: "Dear <first word of the label>," for one named reader, nothing for the owner, a group, a forward, or a label that is not a name', () => {
     const spec = { from: 'Sam', occasion: 'other' as const, envelope: 'navy' as const, mark: true, greeting: 'reader' as const }
     const one = { label: 'Testy McTest', owner: false, group: false }

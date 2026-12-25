@@ -155,7 +155,7 @@ export function parseArtifactSource(
    *  republish, so a broadcast stays one (sticky, like `links:`). Default `document`. */
   opts: { defaultKind?: ArtifactKind } = {},
 ): { ok: true; meta: ArtifactMeta; body: string } | { ok: false; error: string } {
-  const { data, content } = matter(text)
+  const { data, content, matter: header } = matter(text)
   const d = data as Record<string, unknown>
   for (const k of Object.keys(d)) {
     if (!KNOWN.has(k)) return { ok: false, error: `front matter has an unknown key: ${k}` }
@@ -193,7 +193,7 @@ export function parseArtifactSource(
   // A voice eCard is an envelope, a voice and a timed letter: its own lines, refused anywhere else.
   let voiceEcardTimings: string | undefined
   if (meta.template === 'voice-ecard') {
-    const c = parseVoiceEcard(d, content)
+    const c = parseVoiceEcard(d, content, header)
     if (!c.ok) return { ok: false, error: c.error }
     meta.voiceEcard = c.voiceEcard
     voiceEcardTimings = c.timingsUrl

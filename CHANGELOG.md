@@ -3,6 +3,14 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.90.0 (2026-12-25)
+
+**`card_date:` sets the date under a voice eCard's letter.** The date was always the day the page was made, so a card made on December 24 to go out on December 25 read "December 24". `card_date: 2026-12-25` prints that day instead. Without the line, nothing changes. Anything but a real day written `YYYY-MM-DD` is refused in words, and so is the line on any other kind of page.
+
+- DETECTOR: none. An older host refuses the line as an unknown key.
+- REMEDY: bump, then add the line to a card that needs it. A publisher that sends only the keys it knows must add `card_date` to its voice eCard keys, or the line is dropped before it reaches the host.
+- TESTS: `src/artifacts/voice-ecard.test.ts` and `src/routes/voice-ecard-page.test.tsx`, "card_date:".
+
 ## 0.89.0 (2026-12-25)
 
 **The owner's view takes the look of the app it is in.** `ArtifactsTile` drew its own title, thin boxes, red outlines, the browser's own triangle on its filters, and dots between facts, so inside an app it read as a page from somewhere else. It now takes the app's own page header (`header`) and faces (`face`), and reads the component library's variables for its cards, fields, buttons and side margin. A list is one card with a line between rows. A late send says so in a red number and red words, with no red box. Facts are joined with commas ("1 day ago, read 45s"). Fields and buttons are at least 44 px tall, and a field's words are 16 px, so an iPhone does not zoom into it.

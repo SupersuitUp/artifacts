@@ -1097,7 +1097,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
           cover={a.cover} inner={spec.inner} background={spec.background} cinemagraph={spec.cinemagraph}
           audio={spec.audio} media={spec.audio ? recordingName(spec.audio) : undefined}
           seal={spec.seal ? <img src={spec.seal} alt="" draggable={false} /> : Mark ? <Mark className="ve-seal-mark" /> : undefined}
-          mark={spec.mark && a.mark !== 'none' && config.supersuitCredit !== false} names={spec.names !== false} greeting={readerGreeting(spec, perReader) ?? undefined} reply={canShare} blockId={letterBlockId(a.to ?? '', spec.from)} dateLine={dateLine(a.createdAt)}
+          mark={spec.mark && a.mark !== 'none' && config.supersuitCredit !== false} names={spec.names !== false} greeting={readerGreeting(spec, perReader) ?? undefined} reply={canShare} blockId={letterBlockId(a.to ?? '', spec.from)} dateLine={dateLine(spec.card_date ?? a.createdAt)}
           artifactId={a.id} version={a.version ?? (a.versions?.length ?? 0) + 1} ownerName={owner} requireName={a.commentName === 'required' && perReader?.group === true}
           gift={spec.gift} verse={spec.layout === 'verse' ? verseText(a.markdown) : undefined}
         />

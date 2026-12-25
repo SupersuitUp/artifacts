@@ -217,6 +217,20 @@ describe('no comments on a voice eCard, one way to answer', () => {
     }
     expect(await open({ ...greeted, voiceEcard: { ...greeted.voiceEcard!, greeting: undefined } }, testy.rid)).not.toContain('Dear ')
   })
+  it('card_date: is the date under the letter; without it the date is the day the page was made', async () => {
+    // The server draws the envelope closed, so the date is read off what the scene is handed.
+    const handed = (node: unknown): string | undefined => {
+      if (Array.isArray(node)) { for (const n of node) { const f = handed(n); if (f !== undefined) return f } return undefined }
+      const props = (node as { props?: Record<string, unknown> } | null)?.props
+      if (!props) return undefined
+      return typeof props.dateLine === 'string' ? props.dateLine : handed(props.children)
+    }
+    const dateOn = async (rec: Partial<ArtifactRecord>) => handed(await createArtifactRoutes(testConfig({ store: memoryArtifactStore([rec]) }))
+      .Page({ params: Promise.resolve({ id: 'card2345' }), searchParams: Promise.resolve({}) } as never))
+    const createdAt = '2026-12-24T18:00:00.000Z'
+    expect(await dateOn(card({ createdAt, voiceEcard: { ...card().voiceEcard!, card_date: '2026-12-25' } }))).toBe('December 25, 2026')
+    expect(await dateOn(card({ createdAt }))).toBe('December 24, 2026')
+  })
   it('the page draws no comment layer, no selection-to-comment, no pins, no comment list', async () => {
     const html = await page(withComments(card()))
     expect(html).not.toContain('data-comment-layer')
