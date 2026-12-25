@@ -315,7 +315,7 @@ function NeedsYou({ c, data, f, q, now, ph }: { c: Ctx; data: Sends; f: Filters;
 function FilterForm({ c, data, q }: { c: Ctx; data: Sends; q: Query }) {
   const { t } = c
   const { people, pages } = choicesOf(data.sends)
-  const field = 'mt-1.5 block min-h-11 w-full rounded-xl px-3 py-2 text-base'
+  const field = 'mt-1.5 block min-h-11 w-full rounded-xl px-3 py-2 text-base font-normal'
   const fieldStyle = fieldLook(t)
   const label = 'mt-3.5 block text-[13px] font-semibold'
   return (
@@ -363,7 +363,7 @@ function BoardCard({ c, s, quietDays, now, draft, rowClass }: { c: Ctx; s: Send;
   return (
     <li data-card={`${s.label}@${s.pageId}`} data-succeeded={String(s.succeeded)} data-heat={heat} className={cls('rounded-xl px-3 py-2.5', rowClass)}
       style={card(t)}>
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
         <Link href={personHref(c, s.personKey)} className={`text-[15px] leading-snug ${NAME}`} style={linkStyle(t)}>{s.label}</Link>
         {s.succeeded && <span className="shrink-0 rounded-full px-2 py-0.5 text-xs" style={{ backgroundColor: t.accentTint, color: t.ink }}>Met its goal</span>}
       </div>
@@ -397,7 +397,7 @@ function Board({ c, data, f, q, now, draftHref, ph }: { c: Ctx; data: Sends; f: 
       <div data-view="board" className="lg:flex lg:items-start lg:gap-3 lg:overflow-x-auto lg:pb-4">
         {columns.map((col) => (
           <section key={col.outcome} data-outcome={col.outcome} data-count={col.count}
-            className={`${col.outcome === stage ? 'flex' : 'hidden lg:flex'} min-w-0 flex-col rounded-2xl p-2 lg:min-w-40 lg:flex-1 lg:basis-0`} style={{ backgroundColor: `var(--well, color-mix(in srgb, ${t.hairline} 33%, transparent))` }}>
+            className={`${col.outcome === stage ? 'flex' : 'hidden lg:flex'} min-w-0 flex-col rounded-2xl p-2 lg:min-w-48 lg:flex-1 lg:basis-0`} style={{ backgroundColor: `var(--well, color-mix(in srgb, ${t.hairline} 33%, transparent))` }}>
             <header className="mb-2 px-1">
               <h2 className="text-lg leading-tight" style={{ ...t.heading, color: t.ink }}>{OUTCOME_LABEL[col.outcome]}</h2>
               <p className="text-xs" style={{ color: t.muted }}>{col.count === 1 ? '1 send' : `${col.count} sends`}</p>

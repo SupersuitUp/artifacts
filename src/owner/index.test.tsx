@@ -208,6 +208,15 @@ describe('ArtifactsTile in an app\'s own look', () => {
     expect(html).not.toMatch(/\bpx-5\b/)
     expect(html).toContain('var(--field, #ffffff)')
   })
+  it('keeps "Met its goal" inside its card, however narrow the column: the label takes a line of its own', async () => {
+    const d = await render({ view: 'outcomes' })
+    const goal = [...d.querySelectorAll('[data-view="board"] li span')].find((e) => e.textContent === 'Met its goal')!
+    expect(classes(goal.parentElement!)).toContain('flex-wrap')
+    for (const c of d.querySelectorAll('[data-outcome]')) expect(classes(c)).toContain('lg:min-w-48')
+  })
+  it('writes what a person types or picks in plain weight, not in the weight of the label around it', async () => {
+    for (const f of (await render()).querySelectorAll('label > select, label > input:not([type="checkbox"])')) expect(classes(f)).toContain('font-normal')
+  })
   it('says what is late with its number and its words, never with a red box', async () => {
     const d = await render()
     const waiting = d.querySelector('[data-count="waiting"]') as HTMLElement
