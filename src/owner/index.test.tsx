@@ -127,7 +127,7 @@ describe('ArtifactsTile on a desktop', () => {
     expect([...d.querySelectorAll('a[data-show-more]')].filter(onDesktop)).toHaveLength(0)
     const outcomes = await renderMany({ view: 'outcomes' })
     // All six stages are in sight: three and three, then six across where there is room for their words. None is off the edge.
-    expect(classes(outcomes.querySelector('[data-view="board"]')!)).toEqual(expect.arrayContaining(['lg:grid', 'lg:grid-cols-3', 'min-[1400px]:grid-cols-6']))
+    expect(classes(outcomes.querySelector('[data-view="board"]')!)).toEqual(expect.arrayContaining(['lg:grid', 'lg:grid-cols-3', '2xl:grid-cols-6']))
     expect(outcomes.querySelector('[data-view="board"]')!.className).not.toContain('overflow-x')
     // One column per rung of OUTCOMES: six since `listened` (0.74.0).
     expect([...outcomes.querySelectorAll('[data-outcome]')].filter(onDesktop)).toHaveLength(6)
@@ -215,6 +215,11 @@ describe('ArtifactsTile in an app\'s own look', () => {
     expect(html).toContain('px-[var(--ss-gutter,1.25rem)]')
     expect(html).not.toMatch(/\bpx-5\b/)
     expect(html).toContain('var(--field, #ffffff)')
+  })
+  it('gives each stage a ground of its own: the app\'s well is a shadow, never read as a colour, which drew nothing', async () => {
+    const col = (await render({ view: 'outcomes' })).querySelector('[data-outcome]')!.getAttribute('style')!
+    expect(col).toContain('box-shadow:var(--well, none)')
+    expect(col).toMatch(/background-color:color-mix\(in srgb, #dddddd 33%, transparent\)/)
   })
   it('keeps "Met its goal" inside its card, however narrow the column: the label takes a line of its own', async () => {
     const d = await render({ view: 'outcomes' })

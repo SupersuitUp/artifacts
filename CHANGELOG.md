@@ -7,7 +7,7 @@ host can tell whether it is affected (DETECTOR), what a host does about it (REME
 
 **The owner's view takes the look of the app it is in.** `ArtifactsTile` drew its own title, thin boxes, red outlines, the browser's own triangle on its filters, and dots between facts, so inside an app it read as a page from somewhere else. It now takes the app's own page header (`header`) and faces (`face`), and reads the component library's variables for its cards, fields, buttons and side margin. A list is one card with a line between rows. A late send says so in a red number and red words, with no red box. Facts are joined with commas ("1 day ago, read 45s"). Fields and buttons are at least 44 px tall, and a field's words are 16 px, so an iPhone does not zoom into it.
 
-**On a desktop the filters are one line across the top.** They took a quarter of the page as a column, so the outcomes board ran off the right edge. All six stages are now in sight: six across from 1400 px, three and three below that. The feed is wider, with Waiting on beside it. One page's view says how many have opened it. A tab's count is a quiet number ("Needs you 2") and no longer in brackets.
+**On a desktop the filters are one line across the top.** They took a quarter of the page as a column, so the outcomes board ran off the right edge. All six stages are now in sight: three and three, and six across from 1536 px. The feed is wider, with Waiting on beside it. One page's view says how many have opened it. A tab's count is a quiet number ("Needs you 2") and no longer in brackets.
 
 "Met its goal" stays inside its card, and what a person types or picks in the filters is in plain weight.
 

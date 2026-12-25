@@ -401,10 +401,10 @@ function Board({ c, data, f, q, now, draftHref, ph }: { c: Ctx; data: Sends; f: 
           </Link>
         ))}
       </nav>
-      <div data-view="board" className="lg:grid lg:grid-cols-3 lg:items-start lg:gap-3 min-[1400px]:grid-cols-6">
+      <div data-view="board" className="lg:grid lg:grid-cols-3 lg:items-start lg:gap-3 2xl:grid-cols-6">
         {columns.map((col) => (
           <section key={col.outcome} data-outcome={col.outcome} data-count={col.count}
-            className={`${col.outcome === stage ? 'flex' : 'hidden lg:flex'} min-w-0 flex-col rounded-2xl p-2 lg:h-full`} style={{ backgroundColor: `var(--well, color-mix(in srgb, ${t.hairline} 33%, transparent))` }}>
+            className={`${col.outcome === stage ? 'flex' : 'hidden lg:flex'} min-w-0 flex-col rounded-2xl p-2 lg:h-full`} style={{ backgroundColor: `color-mix(in srgb, ${t.hairline} 33%, transparent)`, boxShadow: 'var(--well, none)' }}>
             <header className="mb-2 px-1">
               <h2 className="text-lg leading-tight" style={{ ...t.heading, color: t.ink }}>{OUTCOME_LABEL[col.outcome]}</h2>
               <p className="text-xs" style={{ color: t.muted }}>{col.count === 1 ? '1 send' : `${col.count} sends`}</p>
