@@ -3,6 +3,14 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.86.0 (2026-12-24)
+
+**`paper: plain`: a letter on clean paper.** A voice eCard's letter was always on aged parchment, in navy italics, so a card with a plain, modern cover opened onto an antique page. `paper: plain` drops the parchment, stands the letter upright and prints it in a near-black ink. `paper: aged` is the default, and a card that names no paper is unchanged.
+
+- DETECTOR: publishing a card with `paper: plain` answers with an unknown line.
+- REMEDY: bump. No card changes until it says `paper: plain`.
+- TESTS: `src/artifacts/voice-ecard.test.ts`, `src/routes/voice-ecard-page.test.tsx`.
+
 ## 0.85.1 (2026-12-24)
 
 **The wax seal is pressed on after the flap comes down, not before it.** On close the seal faded in 0.4 seconds in, while the flap took a full second to fold, so for half a second a seal hung on an open envelope. It now waits for the flap and presses on as it lands. Every envelope with a seal gets this.

@@ -46,6 +46,8 @@ export type VoiceEcardSpec = {
   /** A Flixel cinemagraph id, played behind the envelope instead of the still scene. */
   cinemagraph?: string
   font?: VoiceEcardFont
+  /** `paper: plain` (0.86.0): the letter on clean, unaged paper, upright, in a dark neutral ink. */
+  paper?: 'plain'
   /** The mixed voice-over-music file. */
   audio?: string
   /** The words, timed, when the file carries them inline. A `timings:` URL is fetched at render. */
@@ -109,7 +111,7 @@ export function linerFor(spec: { envelope: EnvelopeChoice; occasion: VoiceEcardO
 }
 
 /** The front matter keys only a card takes. */
-export const VOICE_ECARD_KEYS = ['from', 'occasion', 'envelope', 'inner', 'background', 'cinemagraph', 'font', 'audio', 'names', 'greeting', 'gift', 'layout', 'seal'] as const
+export const VOICE_ECARD_KEYS = ['from', 'occasion', 'envelope', 'inner', 'background', 'cinemagraph', 'font', 'audio', 'names', 'greeting', 'gift', 'layout', 'seal', 'paper'] as const
 
 /** Lines a card cannot carry, refused in words rather than dropped. */
 export const NOT_ON_A_VOICE_ECARD = ['voice', 'narration', 'narrationHash', 'file'] as const
@@ -222,6 +224,10 @@ export function parseVoiceEcard(d: Record<string, unknown>, body: string): { ok:
   if (d.cinemagraph !== undefined && d.cinemagraph !== null) {
     if (typeof d.cinemagraph !== 'string' || !CINEMAGRAPH_ID.test(d.cinemagraph)) return { ok: false, error: 'cinemagraph must be a Flixel cinemagraph id (lowercase letters and digits)' }
     spec.cinemagraph = d.cinemagraph
+  }
+  if (d.paper !== undefined && d.paper !== null && d.paper !== 'aged') {
+    if (d.paper !== 'plain') return { ok: false, error: 'paper must be one of: aged, plain' }
+    spec.paper = 'plain'
   }
   if (d.font !== undefined && d.font !== null) {
     if (!VOICE_ECARD_FONTS.includes(d.font as VoiceEcardFont)) return { ok: false, error: `font must be one of: ${VOICE_ECARD_FONTS.join(', ')}` }

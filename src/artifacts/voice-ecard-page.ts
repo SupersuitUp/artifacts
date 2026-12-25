@@ -10,6 +10,9 @@ import { ENVELOPE_PAPER, LETTER_PAPER, LINER_PAPER, WAX_SEAL } from './voice-eca
 /** BlessOut's "Gilded Stationer" (docs/design-language.md): navy #09164d, gold foil #e7cb75. */
 export const GILDED = { navy: '#09164d', foil: '#e7cb75' } as const
 
+/** The ink on plain paper: near black, with no navy in it. */
+export const PLAIN_INK = '#22302b'
+
 export const FACES = {
   serif: '"Cormorant Garamond", "EB Garamond", "Newsreader", Georgia, "Times New Roman", serif',
   script: '"Dancing Script", "Snell Roundhand", "Apple Chancery", "Segoe Script", cursive',
@@ -25,7 +28,7 @@ export type VoiceEcardLook = {
  *  accent as the foil and its colours as the envelope; the face its `font:` names (the pack's
  *  display face for `display`, its body face for `sans`), a serif by default and the pack's display
  *  face by default on a brand envelope. Every face but the script is set in italic, as BlessOut sets
- *  every non-cursive face. */
+ *  every non-cursive face, except on `paper: plain`, where the letter stands upright. */
 export function voiceEcardLook(spec: VoiceEcardSpec, type: { display: string; body: string }): VoiceEcardLook {
   const brand = spec.envelope === 'brand'
   const font = spec.font ?? (brand ? 'display' : 'serif')
@@ -35,11 +38,11 @@ export function voiceEcardLook(spec: VoiceEcardSpec, type: { display: string; bo
       ? 'linear-gradient(140deg, color-mix(in srgb, var(--a-accent) 42%, var(--a-ground)) 0%, color-mix(in srgb, var(--a-accent) 18%, var(--a-ground)) 55%, var(--a-ground) 100%)'
       : `url("${ENVELOPE_PAPER[spec.envelope]}")`,
     liner: `url("${LINER_PAPER[linerFor(spec)]}")`,
-    paper: `url("${LETTER_PAPER}")`,
+    paper: spec.paper === 'plain' ? 'none' : `url("${LETTER_PAPER}")`,
     foil: brand ? 'var(--a-accent)' : GILDED.foil,
-    navy: brand ? 'color-mix(in srgb, var(--a-accent) 22%, #141623)' : GILDED.navy,
+    navy: brand ? 'color-mix(in srgb, var(--a-accent) 22%, #141623)' : spec.paper === 'plain' ? PLAIN_INK : GILDED.navy,
     face,
-    italic: font !== 'script',
+    italic: font !== 'script' && spec.paper !== 'plain',
     title: type.display,
     ...(WAX_SEALED.includes(spec.envelope) ? { wax: WAX_SEAL } : {}),
   }

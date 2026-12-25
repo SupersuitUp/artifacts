@@ -71,6 +71,7 @@ describe('front matter: template: voice-ecard', () => {
     [BASE + 'audio: //cdn.example.com/a.m4a\n', 'audio must be an https address'],
     [BASE + 'cinemagraph: "../evil"\n', 'cinemagraph must be a Flixel'],
     [BASE + 'font: comic\n', 'font must be one of'],
+    [BASE + 'paper: glossy\n', 'paper must be one of'],
     [BASE + 'mark: maybe\n', 'mark must be true or false'],
     [BASE + timingsYaml(WORDS), 'add audio:'],
     [BASE + 'audio: /a.m4a\ntimings:\n  - { w: Hi, s: 2, e: 1 }\n', 'e at or after s'],

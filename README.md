@@ -1635,6 +1635,7 @@ Thank you for this year.
 | `background:` | The scene behind the envelope. Without one, a night-blue ground. |
 | `cinemagraph:` | A Flixel cinemagraph id, played behind the envelope instead of the still scene. |
 | `font:` | The letter's face: `serif` (the default), `script`, `display` (the pack's display face; the default on `envelope: brand`) or `sans` (the pack's body face). |
+| `paper:` | `aged` (the default, a worn parchment) or `plain` (0.86.0): clean, unaged paper, with the letter upright in a near-black ink. For a card with a plain, modern look. |
 | `audio:` | The mixed voice-over-music file. Draws "Listen to the letter". |
 | `timings:` | The words, timed in the mixed file: a list of `{w, s, e, br?}` (`br: 1` ends a paragraph), as BlessOut's mixer writes it, or the https address of a JSON file holding one (a bare list or `{ words: [...] }`). Needs `audio:`. When the list is inline and the body has words, the two must say the same words, or the publish is refused naming the first word where they part. |
 | `mark:` | `false` drops the small "Made with Supersuit" line under the closed envelope and on the letter. Default `true`. `mark: none` on the page does the same, and so does a hub whose routes config says `supersuitCredit: false` (then no card on that hub shows it, whatever the page says). |

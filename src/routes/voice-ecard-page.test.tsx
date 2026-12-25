@@ -15,7 +15,7 @@ import { createMemoryStateStore } from '../artifacts/state-store.js'
 import { freedomDefault } from '../brand/pack.js'
 import type { ArtifactRecord, ArtifactStore, SaveInput } from '../artifacts/store.js'
 import { ENVELOPE_PAPER, LINER_PAPER } from '../artifacts/voice-ecard-assets.js'
-import { voiceEcardLook, GILDED, recordingName, letterText, verseText } from '../artifacts/voice-ecard-page.js'
+import { PLAIN_INK, voiceEcardLook, GILDED, recordingName, letterText, verseText } from '../artifacts/voice-ecard-page.js'
 import { memoryRecipientsStore, summarizeViews } from '../artifacts/recipients-store.js'
 import { ridSig } from '../artifacts/recipients.js'
 import { mergeCommentsState } from '../artifacts/comments.js'
@@ -82,6 +82,18 @@ describe('the page a voice eCard is', () => {
     expect(voiceEcardLook({ ...spec, font: 'serif' }, type).face).toBe(serif)
     expect(voiceEcardLook({ ...spec, font: 'display' }, type).face).toBe(type.display)
     expect(voiceEcardLook({ ...spec, font: 'sans' }, type).face).toBe(type.body)
+  })
+  it('paper: plain sets the letter on clean paper, upright, in a neutral ink; without it nothing changes', () => {
+    const spec = card().voiceEcard!
+    const type = freedomDefault.type
+    const aged = voiceEcardLook(spec, type)
+    expect(aged.paper).toMatch(/^url\(/)
+    expect(aged.italic).toBe(true)
+    const plain = voiceEcardLook({ ...spec, paper: 'plain' }, type)
+    expect(plain.paper).toBe('none')
+    expect(plain.italic).toBe(false)
+    expect(plain.navy).toBe(PLAIN_INK)
+    expect(plain.envelope).toBe(aged.envelope)
   })
   it('a pack with a mark seals the envelope with it', async () => {
     const Mark = ({ className }: { className?: string }) => <svg data-pack-mark className={className} />
