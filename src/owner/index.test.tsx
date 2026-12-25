@@ -109,18 +109,26 @@ describe('ArtifactsTile on a phone: one list at a time (the operator, 2026-11-09
   })
 })
 
-describe('ArtifactsTile on a desktop: the columns as they were', () => {
-  it('still draws the filters, the feed and Waiting on side by side, every row up to 30, Load more past it', async () => {
+describe('ArtifactsTile on a desktop', () => {
+  it('draws the filters as one line over the feed and Waiting on, which stand side by side, every row up to 30, Load more past it', async () => {
     const d = await renderMany()
     const cols = d.querySelector('[data-columns]')!
-    expect(classes(cols)).toContain('lg:grid-cols-[15rem_minmax(0,1fr)_20rem]')
-    for (const v of ['filters', 'feed', 'waiting']) expect(onDesktop(cols.querySelector(`[data-view="${v}"]`)!)).toBe(true)
+    expect(classes(cols)).toContain('lg:grid-cols-[minmax(0,1fr)_22rem]')
+    for (const v of ['feed', 'waiting']) expect(onDesktop(cols.querySelector(`[data-view="${v}"]`)!)).toBe(true)
+    const filters = d.querySelector('[data-view="filters"]')!
+    expect(onDesktop(filters)).toBe(true); expect(onPhone(filters)).toBe(false)
+    // Over the columns, never beside them: a quarter of the page went to six fields.
+    expect(cols.contains(filters)).toBe(false)
+    expect(filters.compareDocumentPosition(cols) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(classes(filters.querySelector('form')!)).toContain('flex')
     expect(d.querySelector('[data-view="needs"]') === null || !onDesktop(d.querySelector('[data-view="needs"]')!)).toBe(true)
     expect([...d.querySelectorAll('[data-view="feed"] [data-event]')].filter(onDesktop)).toHaveLength(25)
     expect([...d.querySelectorAll('[data-view="waiting"] [data-waiting]')].filter(onDesktop)).toHaveLength(25)
     expect([...d.querySelectorAll('a[data-show-more]')].filter(onDesktop)).toHaveLength(0)
     const outcomes = await renderMany({ view: 'outcomes' })
-    expect(classes(outcomes.querySelector('[data-columns]')!)).toContain('lg:grid-cols-[13rem_minmax(0,1fr)]')
+    // All six stages are in sight: three and three, then six across where there is room for their words. None is off the edge.
+    expect(classes(outcomes.querySelector('[data-view="board"]')!)).toEqual(expect.arrayContaining(['lg:grid', 'lg:grid-cols-3', 'min-[1400px]:grid-cols-6']))
+    expect(outcomes.querySelector('[data-view="board"]')!.className).not.toContain('overflow-x')
     // One column per rung of OUTCOMES: six since `listened` (0.74.0).
     expect([...outcomes.querySelectorAll('[data-outcome]')].filter(onDesktop)).toHaveLength(6)
   })
@@ -141,11 +149,11 @@ describe('ArtifactsTile', () => {
     expect(rows.length).toBe(1)
     const links = [...rows[0].querySelectorAll('a')]
     const phone = links.filter(onPhone).map((a) => a.textContent)
-    expect(phone).toEqual(['Needs you (2)', 'Activity', 'Outcomes'])
+    expect(phone).toEqual(['Needs you 2', 'Activity', 'Outcomes'])
     expect(phone.filter((l) => l === 'Activity').length).toBe(1)
     expect(links.filter(onDesktop).map((a) => a.textContent)).toEqual(['Activity', 'Outcomes'])
     // Needs you is the phone's default tab; the desktop's Activity is current as it always was.
-    expect(links.filter((a) => onPhone(a) && a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Needs you (2)'])
+    expect(links.filter((a) => onPhone(a) && a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Needs you 2'])
     expect(links.filter((a) => onDesktop(a) && a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Activity'])
   })
   it('points every link and the filter form at basePath, and draws in the theme', async () => {
@@ -212,7 +220,6 @@ describe('ArtifactsTile in an app\'s own look', () => {
     const d = await render({ view: 'outcomes' })
     const goal = [...d.querySelectorAll('[data-view="board"] li span')].find((e) => e.textContent === 'Met its goal')!
     expect(classes(goal.parentElement!)).toContain('flex-wrap')
-    for (const c of d.querySelectorAll('[data-outcome]')) expect(classes(c)).toContain('lg:min-w-48')
   })
   it('writes what a person types or picks in plain weight, not in the weight of the label around it', async () => {
     for (const f of (await render()).querySelectorAll('label > select, label > input:not([type="checkbox"])')) expect(classes(f)).toContain('font-normal')

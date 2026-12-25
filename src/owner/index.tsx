@@ -15,8 +15,8 @@
 // step as one static line. A card whose send has a draft for the stage it is in now shows Draft ready, linking where
 // the app says (`draftHref`). Nothing here drafts or sends.
 //
-// From Tailwind's lg breakpoint (1024px) the filters sit on the left; the Activity view puts the feed in the centre and
-// Waiting on on the right, the outcome view spans the kanban across the rest, and the page list sits under the columns.
+// From Tailwind's lg breakpoint (1024px) the filters are one line across the top. Under it the Activity view has the feed
+// with Waiting on beside it, the outcome view has all six stages in sight, and the page list sits under the columns.
 // UNDER lg (a phone) the screen is ONE LIST AT A TIME (the operator, 2026-11-09: "It's like a giant scroll ... Feels
 // overwhelming"): the tabs are Needs you (the default: sends waiting and recent comments), Activity, Pages (when the
 // app passes `pages`; a title search on top, `pq`) and Outcomes, `tab=needs|activity|pages` in the address, and only
@@ -174,6 +174,8 @@ const linkStyle = (t: ArtifactsTileTheme): CSSProperties => ({ color: t.ink })
 const LIST = 'mt-3 overflow-hidden rounded-2xl'
 const PILL = 'inline-flex min-h-10 shrink-0 items-center rounded-full px-4 text-sm font-semibold'
 const pill = (t: ArtifactsTileTheme, on: boolean): CSSProperties => (on ? mainButton(t) : { ...card(t), color: t.ink })
+/** How many are behind a tab, after its name and quieter. */
+const Count = ({ n }: { n: number }) => <>{' '}<span className="ml-1.5 font-medium tabular-nums opacity-65">{n}</span></>
 const ROW = 'flex gap-3 border-t px-4 py-3 first:border-t-0'
 const rowLine = (t: ArtifactsTileTheme): CSSProperties => ({ borderColor: t.hairline })
 /** The app's face for a person beside their row, when the app gives one. The row already says the name. */
@@ -312,44 +314,49 @@ function NeedsYou({ c, data, f, q, now, ph }: { c: Ctx; data: Sends; f: Filters;
   )
 }
 
-function FilterForm({ c, data, q }: { c: Ctx; data: Sends; q: Query }) {
+/** The arrow at the end of a field that opens a list, in place of the browser's own. */
+const Down = ({ className }: { className?: string }) => (
+  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="m6 9 6 6 6-6" /></svg>
+)
+
+/** Search and filters. In the phone's fold one field stands under another; `bar` is the desktop's: one line of fields. */
+function FilterForm({ c, data, q, bar }: { c: Ctx; data: Sends; q: Query; bar?: boolean }) {
   const { t } = c
   const { people, pages } = choicesOf(data.sends)
   const field = 'mt-1.5 block min-h-11 w-full rounded-xl px-3 py-2 text-base font-normal'
   const fieldStyle = fieldLook(t)
-  const label = 'mt-3.5 block text-[13px] font-semibold'
+  const label = (width: string) => cls('block text-[13px] font-semibold', bar ? width : 'mt-3.5')
+  const pick = (name: 'person' | 'page', every: string, of: { key: string; label: string }[]) => (
+    <span className="relative block">
+      <select name={name} defaultValue={q[name] ?? ''} className={`${field} appearance-none truncate !pr-9`} style={fieldStyle}>
+        <option value="">{every}</option>
+        {of.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+      </select>
+      <Down className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2" />
+    </span>
+  )
   return (
-    <form method="get" action={c.base}>
+    <form method="get" action={c.base} className={bar ? 'flex flex-wrap items-end gap-x-3 gap-y-3' : undefined}>
       {q.view === 'outcomes' && <input type="hidden" name="view" value="outcomes" />}
-      <label className={label} style={{ color: t.muted }}>Search
+      <label className={label('min-w-44 flex-[2_1_0%]')} style={{ color: t.muted }}>Search
         <input name="q" type="search" defaultValue={q.q ?? ''} placeholder="A page or a name" className={field} style={fieldStyle} />
       </label>
-      <label className={label} style={{ color: t.muted }}>Person
-        <select name="person" defaultValue={q.person ?? ''} className={field} style={fieldStyle}>
-          <option value="">Everyone</option>
-          {people.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
-        </select>
-      </label>
-      <label className={label} style={{ color: t.muted }}>Page
-        <select name="page" defaultValue={q.page ?? ''} className={field} style={fieldStyle}>
-          <option value="">Every page</option>
-          {pages.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
-        </select>
-      </label>
-      <label className={label} style={{ color: t.muted }}>Sent from
+      <label className={label('min-w-32 flex-1')} style={{ color: t.muted }}>Person{pick('person', 'Everyone', people)}</label>
+      <label className={label('min-w-32 flex-1')} style={{ color: t.muted }}>Page{pick('page', 'Every page', pages)}</label>
+      <label className={label('w-38')} style={{ color: t.muted }}>Sent from
         <input name="from" type="date" defaultValue={q.from ?? ''} className={field} style={fieldStyle} />
       </label>
-      <label className={label} style={{ color: t.muted }}>Sent to
+      <label className={label('w-38')} style={{ color: t.muted }}>Sent to
         <input name="to" type="date" defaultValue={q.to ?? ''} className={field} style={fieldStyle} />
       </label>
-      <label className="mt-3.5 flex min-h-11 items-center gap-2.5 text-[15px]" style={{ color: t.ink }}>
-        <input name="waiting" type="checkbox" value="1" defaultChecked={q.waiting === '1'} className="h-5 w-5" style={{ accentColor: t.primary }} />Not opened only
+      <label className={cls('flex min-h-11 items-center gap-2.5 text-[15px]', !bar && 'mt-3.5')} style={{ color: t.ink }}>
+        <input name="waiting" type="checkbox" value="1" defaultChecked={q.waiting === '1'} className="h-5 w-5" style={{ accentColor: t.primary }} />Not opened
       </label>
-      <div className="mt-2 flex items-center gap-4">
+      <div className={cls('flex items-center gap-4', !bar && 'mt-2')}>
         <button type="submit" className={BUTTON} style={mainButton(t)}>Show</button>
-        <Link href={c.base} className="py-2 text-[15px] font-semibold" style={{ color: t.ink }}>Clear</Link>
+        {(!bar || FILTER_KEYS.some((k) => q[k])) && <Link href={c.base} className="py-2 text-[15px] font-semibold" style={{ color: t.ink }}>Clear</Link>}
       </div>
-      <p className="mt-4 text-xs" style={{ color: t.muted }}>
+      <p className={cls('text-xs', bar ? 'basis-full' : 'mt-4')} style={{ color: t.muted }}>
         {`Reads the pages published in the last ${data.scanned.lookbackDays} days${data.scanned.capped ? `, the newest ${data.scanned.pages} of them` : ''}. An open on an older page is not shown.`}
       </p>
     </form>
@@ -390,14 +397,14 @@ function Board({ c, data, f, q, now, draftHref, ph }: { c: Ctx; data: Sends; f: 
         {columns.map((col) => (
           <Link key={col.outcome} href={href(c, q, { stage: col.outcome === 'not-opened' ? null : col.outcome, n: null })} aria-current={col.outcome === stage ? 'page' : undefined}
             className={PILL} style={pill(t, col.outcome === stage)}>
-            {`${OUTCOME_LABEL[col.outcome]} (${col.count})`}
+            {OUTCOME_LABEL[col.outcome]}<Count n={col.count} />
           </Link>
         ))}
       </nav>
-      <div data-view="board" className="lg:flex lg:items-start lg:gap-3 lg:overflow-x-auto lg:pb-4">
+      <div data-view="board" className="lg:grid lg:grid-cols-3 lg:items-start lg:gap-3 min-[1400px]:grid-cols-6">
         {columns.map((col) => (
           <section key={col.outcome} data-outcome={col.outcome} data-count={col.count}
-            className={`${col.outcome === stage ? 'flex' : 'hidden lg:flex'} min-w-0 flex-col rounded-2xl p-2 lg:min-w-48 lg:flex-1 lg:basis-0`} style={{ backgroundColor: `var(--well, color-mix(in srgb, ${t.hairline} 33%, transparent))` }}>
+            className={`${col.outcome === stage ? 'flex' : 'hidden lg:flex'} min-w-0 flex-col rounded-2xl p-2 lg:h-full`} style={{ backgroundColor: `var(--well, color-mix(in srgb, ${t.hairline} 33%, transparent))` }}>
             <header className="mb-2 px-1">
               <h2 className="text-lg leading-tight" style={{ ...t.heading, color: t.ink }}>{OUTCOME_LABEL[col.outcome]}</h2>
               <p className="text-xs" style={{ color: t.muted }}>{col.count === 1 ? '1 send' : `${col.count} sends`}</p>
@@ -505,9 +512,13 @@ export function ArtifactsTile({ data, query: q, title, theme, back, header, face
   if (q.p) {
     const page = readersOf(data.sends, q.p)
     if (!page) return notFound()
+    const opened = page.sends.filter((s) => s.opened).length
     return (
       <Shell c={c} title={page.title} back={basePath} fetchedAt={data.fetchedAt} backRow={back} header={header}>
-        <p className={`pb-4 ${GUTTER}`}><a href={page.url} className="text-[15px] font-semibold" style={{ color: t.ink }}>Open the page on the hub</a></p>
+        <p data-page-summary className={`flex flex-wrap items-center gap-x-4 gap-y-3 pb-4 text-[15px] ${GUTTER}`} style={{ color: t.muted }}>
+          <span>{page.sends.length === 1 ? (opened ? 'The one person it went to has opened it.' : 'The one person it went to has not opened it.') : `${opened} of ${page.sends.length} have opened it.`}</span>
+          <a href={page.url} className={PILL} style={{ ...card(t), color: t.ink }}>Open the page</a>
+        </p>
         <ul className={`grid gap-3 lg:grid-cols-3 ${GUTTER}`}>{page.sends.map((s) => <SendCard key={s.rid} c={c} s={s} title={s.label} attr={{ 'data-reader': s.label }} />)}</ul>
       </Shell>
     )
@@ -539,7 +550,7 @@ export function ArtifactsTile({ data, query: q, title, theme, back, header, face
           Needs you, Activity, Pages and Outcomes, one list each; from lg up it is Activity and Outcomes as before, and
           the phone's Activity is a link of its own so each size marks its own current tab. */}
       <nav data-view-switch className={`flex flex-wrap gap-2 pb-4 ${GUTTER}`} aria-label="View">
-        <Link href={href(c, home, { tab: 'needs', stage: null, n: null })} aria-current={phoneTab === 'needs' ? 'page' : undefined} className={`${PILL} lg:hidden`} style={tab(phoneTab === 'needs')}>{`Needs you${needsCount ? ` (${needsCount})` : ''}`}</Link>
+        <Link href={href(c, home, { tab: 'needs', stage: null, n: null })} aria-current={phoneTab === 'needs' ? 'page' : undefined} className={`${PILL} lg:hidden`} style={tab(phoneTab === 'needs')}>Needs you{needsCount ? <Count n={needsCount} /> : null}</Link>
         <Link href={href(c, home, { tab: 'activity', stage: null, n: null })} aria-current={phoneTab === 'activity' ? 'page' : undefined} className={`${PILL} lg:hidden`} style={tab(phoneTab === 'activity')}>Activity</Link>
         <Link href={href(c, home, { tab: null, stage: null, n: null })} aria-current={!outcomes ? 'page' : undefined} className={`${PILL.replace('inline-flex', 'hidden')} lg:flex`} style={tab(!outcomes)}>Activity</Link>
         {pages && <Link href={href(c, home, { tab: 'pages', stage: null, n: null })} aria-current={phoneTab === 'pages' ? 'page' : undefined} className={`${PILL} lg:hidden`} style={tab(phoneTab === 'pages')}>Pages</Link>}
@@ -548,15 +559,14 @@ export function ArtifactsTile({ data, query: q, title, theme, back, header, face
       <details className={cls('group mx-[var(--ss-gutter,1.25rem)] mb-5 rounded-2xl px-4 lg:hidden', phoneTab === 'pages' && 'hidden')} style={card(t)} open={FILTER_KEYS.some((k) => q[k]) || undefined}>
         <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between text-[15px] font-semibold [&::-webkit-details-marker]:hidden" style={{ color: t.ink }}>
           Search and filters
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="transition-transform group-open:rotate-180 motion-reduce:transition-none"><path d="m6 9 6 6 6-6" /></svg>
+          <Down className="transition-transform group-open:rotate-180 motion-reduce:transition-none" />
         </summary>
         <div className="pb-4"><FilterForm c={c} data={data} q={q} /></div>
       </details>
-      <div data-columns className={`${GUTTER} lg:grid lg:items-start lg:gap-8 ${outcomes ? 'lg:grid-cols-[13rem_minmax(0,1fr)]' : 'lg:grid-cols-[15rem_minmax(0,1fr)_20rem]'}`}>
-        <aside data-view="filters" className="hidden lg:block" aria-label="Search and filters">
-          <h2 className="text-xl" style={{ ...t.heading, color: t.ink }}>Filters</h2>
-          <FilterForm c={c} data={data} q={q} />
-        </aside>
+      <aside data-view="filters" className={`hidden pb-6 lg:block ${GUTTER}`} aria-label="Search and filters">
+        <div className="rounded-2xl px-4 pt-3 pb-3.5" style={card(t)}><FilterForm c={c} data={data} q={q} bar /></div>
+      </aside>
+      <div data-columns className={`${GUTTER} ${outcomes ? '' : 'lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-8'}`}>
         {outcomes ? <Board c={c} data={data} f={f} q={q} now={now} draftHref={draftHref} ph={ph} /> : (
           <>
             <Feed c={c} data={data} f={f} q={q} now={now} className={phoneOnly(phoneTab === 'activity')} ph={ph} />
