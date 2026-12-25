@@ -379,31 +379,45 @@ export const FITTED_STATIONERY_CSS = `
 @media (max-width: 349px) { .ve-fitted.ve-stationery .ve-container { transform: scale(1.4); } }
 @media (min-width: 768px) and (max-height: 640px) { .ve-fitted.ve-stationery .ve-container { transform: scale(0.85); } }
 `
-/** An envelope drawn flat (`envelope: matte-red`, 0.87.0), on top of the rest and only on a card that has one:
- *  matte paper cut into plain shapes, one tone a fold, no foil and no pattern, closed by a round paper seal. */
+/** An envelope in plain matte paper (`envelope: matte-red`), on top of the rest and only on a card that has one: fine
+ *  cotton paper with soft light on its folds and a shadow under the flap, no foil and no pattern, closed by a small
+ *  ivory wax seal with the mark pressed into it. */
 export const MATTE_CSS = `
-.ve-matte .ve-env-back, .ve-matte .ve-top-fold { filter: none; background-image: none; }
-.ve-matte .ve-env-back { background-color: #8a1c18; border-radius: 3px; box-shadow: 0 22px 40px rgba(8, 18, 24, 0.34); }
-.ve-matte .ve-env-inner, .ve-matte .ve-top-fold-back { background-image: none; background-color: #f1ece1; }
-.ve-matte .ve-env-inner { box-shadow: none; }
-.ve-matte .ve-left-fold, .ve-matte .ve-right-fold { transform: none; filter: none; background-image: none; }
-.ve-matte .ve-left-fold { background-color: #9e221d; clip-path: polygon(0 0, 100% 50.5%, 0 100%); }
-.ve-matte .ve-right-fold { background-color: #9e221d; clip-path: polygon(0 98.5%, 0 100%, 100% 100%, 100% 0, 98.5% 0); }
-.ve-matte .ve-top-fold { background-color: #b22d27; }
-.ve-matte .ve-hover-text { color: #f5f1e8; font-style: normal; font-weight: 400; letter-spacing: 0.04em; text-shadow: none; }
-.ve-matte .ve-seal { background: #f5f1e8; width: 64px; height: 64px; margin-left: -32px; box-shadow: 0 2px 5px rgba(40, 4, 2, 0.28); color: #a82520; }
-.ve-matte .ve-seal > * { max-width: none; max-height: none; }
-.ve-matte .ve-seal svg, .ve-matte .ve-seal img { width: 38px; height: 38px; max-width: none; max-height: none; filter: none; }
+.ve-matte { --ve-sheet: 380px; }
+.ve-matte .ve-env-back, .ve-matte .ve-top-fold { filter: none; background-size: var(--ve-sheet); }
+.ve-matte .ve-env-back { background-color: #8a1c18; border-radius: 4px; box-shadow: 0 30px 54px rgba(6, 14, 20, 0.46), 0 9px 18px rgba(6, 14, 20, 0.3); }
+.ve-matte .ve-env-inner, .ve-matte .ve-top-fold-back { background-image: linear-gradient(180deg, rgba(90, 70, 50, 0.16), rgba(90, 70, 50, 0) 60%); background-color: #f1ece1; }
+.ve-matte .ve-env-inner { box-shadow: inset 0 20px 28px -14px rgba(60, 30, 20, 0.5); clip-path: inset(1px 0 3px); }
+.ve-matte .ve-left-fold, .ve-matte .ve-right-fold { transform: none; filter: none; background-color: #a3241f; background-size: auto, var(--ve-sheet); }
+.ve-matte .ve-left-fold { background-image: linear-gradient(100deg, rgba(40, 4, 2, 0.02), rgba(40, 4, 2, 0.24)), var(--ve-env); clip-path: polygon(0 0, 100% 50.5%, 0 100%); }
+.ve-matte .ve-right-fold { background-image: linear-gradient(165deg, rgba(255, 220, 200, 0.06), rgba(40, 4, 2, 0.13) 75%), var(--ve-env); clip-path: polygon(0 100%, 100% 100%, 100% 0); }
+.ve-matte .ve-top-fold { background-color: #b22d27; background-size: auto, var(--ve-sheet); background-image: linear-gradient(180deg, rgba(255, 225, 210, 0.01), rgba(255, 220, 200, 0.13) 60%), var(--ve-env); }
+.ve-fold-foil, .ve-flap-shade { position: absolute; left: 0; bottom: 0; z-index: 7; width: 100%; height: auto; aspect-ratio: 2 / 1; pointer-events: none; overflow: visible; }
+.ve-fold-foil { overflow: hidden; }
+.ve-flap-shade { transition: opacity 0.35s 0.6s ease; }
+.ve-matte .ve-li.is-open .ve-flap-shade, .ve-matte .ve-li:focus-visible .ve-flap-shade { opacity: 0; transition: opacity 0.2s ease; }
+@media (hover: hover) { .ve-matte .ve-li:hover .ve-flap-shade { opacity: 0; transition: opacity 0.2s ease; } }
+.ve-matte .ve-hover-text { color: #f8efe4; font-style: normal; font-weight: 400; letter-spacing: 0.04em; text-shadow: 0 1px 2px rgba(50, 5, 3, 0.45); }
+.ve-matte .ve-wax { width: 72px; height: 72px; margin-left: -36px; background: none; box-shadow: none; }
+.ve-matte .ve-wax > * { max-width: none; max-height: none; }
+.ve-matte .ve-wax .ve-wax-body { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; filter: drop-shadow(0 4px 5px rgba(40, 4, 2, 0.5)) drop-shadow(0 1px 1px rgba(40, 4, 2, 0.4)); }
+.ve-matte .ve-wax-press { position: absolute; left: 21%; top: 21%; width: 58%; height: 58%; display: flex; align-items: center; justify-content: center; font: 400 26px/1 var(--ve-title); }
+.ve-matte .ve-wax-press img, .ve-matte .ve-wax-press svg { width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; filter: none; }
+.ve-matte .ve-wax-light { transform: translate(0.8px, 1px); filter: brightness(0) invert(1); opacity: 0.9; }
+.ve-matte .ve-wax-dark { filter: brightness(0) invert(0.4) sepia(1) saturate(1.25) hue-rotate(-8deg); opacity: 0.8; }
 .ve-matte.ve-fitted .ve-container { transform: scale(1.2); }
-@media (min-width: 768px) { .ve-matte.ve-fitted .ve-seal { top: ${100 + FITTED.flap - 42}px; } }
+@media (min-width: 768px) { .ve-matte.ve-fitted .ve-seal { top: ${100 + FITTED.flap - 46}px; } }
 @media (max-width: 767px) {
-  .ve-matte .ve-seal { width: 34px; height: 34px; margin-left: -17px; }
-  .ve-matte .ve-seal svg, .ve-matte .ve-seal img { width: 20px; height: 20px; }
-  .ve-matte.ve-fitted .ve-seal { top: ${(100 + FITTED.flap - 42) / 2}px; }
+  .ve-matte { --ve-sheet: 240px; }
+  .ve-matte .ve-wax { width: 38px; height: 38px; margin-left: -19px; }
+  .ve-matte .ve-wax-press { font-size: 14px; }
+  .ve-matte .ve-wax-light { transform: translate(0.4px, 0.5px); }
+  .ve-matte.ve-fitted .ve-seal { top: ${(100 + FITTED.flap - 46) / 2}px; }
   .ve-matte.ve-fitted .ve-container { transform: scale(1.55); }
 }
 @media (max-width: 349px) { .ve-matte.ve-fitted .ve-container { transform: scale(1.4); } }
 @media (min-width: 768px) and (max-height: 640px) { .ve-matte.ve-fitted .ve-container { transform: scale(0.85); } }
+@media (prefers-reduced-motion: reduce) { .ve-matte .ve-flap-shade { transition: none; } }
 `
 /** `paper: plain`: the open page carries no gold frame, and its small lines stand upright. */
 export const PLAIN_CSS = `

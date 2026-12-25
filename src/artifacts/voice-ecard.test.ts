@@ -332,7 +332,7 @@ describe('envelope: royal-red and seal: (0.85.0)', () => {
 })
 
 describe('envelope: matte-red and font: geometric (0.87.0)', () => {
-  it('parses, draws flat and never as stationery, with a plain liner whatever the occasion', () => {
+  it('parses, and is never drawn as stationery, with a plain liner whatever the occasion', () => {
     const r = parseArtifactSource(src(BASE + 'occasion: christmas\nenvelope: matte-red\nfont: geometric\n'))
     if (!r.ok) throw new Error(r.error)
     expect(r.meta.voiceEcard).toMatchObject({ envelope: 'matte-red', font: 'geometric' })

@@ -19,7 +19,7 @@ export type VoiceEcardOccasion = (typeof VOICE_ECARD_OCCASIONS)[number]
 /** BlessOut's envelope papers, by colour, then the package's own: `chinese-red` (0.80.0), a deep
  *  cinnabar hongbao paper with tone-on-tone cloud scrolls and a fine gold lattice liner, and `royal-red` (0.85.0),
  *  drawn as luxury stationery: embossed crimson cotton, gold foil, a damask liner and a wax seal. `matte-red`
- *  (0.87.0) is its opposite: flat red paper, no foil, no pattern, closed by a plain paper seal. */
+ *  (0.87.0) is its quiet opposite: matte red cotton paper, no foil, no pattern, a small ivory wax seal. */
 export const ENVELOPE_COLORS = ['red', 'green', 'gold', 'purple', 'black', 'blue', 'navy', 'pink', 'slate', 'chinese-red', 'royal-red', 'matte-red'] as const
 export type EnvelopeColor = (typeof ENVELOPE_COLORS)[number]
 /** `brand`: the envelope is drawn in the page's own brand colours instead of a paper. */
@@ -105,7 +105,7 @@ export const LINER_FOR_ENVELOPE: Partial<Record<EnvelopeColor, string>> = { 'chi
 /** The envelopes drawn as stationery (0.85.0): foil along every fold, one continuous sheet of paper, a
  *  real wax seal on the flap, and a larger envelope on a phone. */
 export const WAX_SEALED: readonly EnvelopeChoice[] = ['royal-red']
-/** The envelopes drawn flat (0.87.0): plain matte paper in cut shapes, and a plain round paper seal. */
+/** The envelopes in plain matte paper (0.87.0): soft light on the folds, and a plain ivory wax seal. */
 export const MATTE: readonly EnvelopeChoice[] = ['matte-red']
 
 /** The liner a card draws: the envelope's own when it has one, else the occasion's. */

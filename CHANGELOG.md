@@ -3,6 +3,14 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.88.0 (2026-12-24)
+
+**`envelope: matte-red` is real paper and wax, still plain.** 0.87.0 drew it as flat shapes, which read as a drawing of an envelope beside a card that opens in three dimensions. It is now fine cotton paper with soft light on its folds and a shadow under the flap, closed by a small matte ivory wax seal with the sender's mark pressed into it. No foil, no pattern.
+
+- DETECTOR: none. A card on `matte-red` still opens.
+- REMEDY: bump. Only a card on `matte-red` changes.
+- TESTS: `src/routes/voice-ecard-page.test.tsx`.
+
 ## 0.87.0 (2026-12-24)
 
 **`envelope: matte-red` and `font: geometric`: a plain card, all the way out to its envelope.** A card with a flat, modern cover still arrived in embossed crimson and gold wax, and its letter had no face to match the cover. `envelope: matte-red` is flat red paper in cut shapes, with no foil and no pattern, closed by a round cream paper seal that shows `seal:` in its own colours. `font: geometric` sets the letter and the envelope's helper words in Jost, which the package carries itself (SIL Open Font License 1.1). `paper: plain` also drops the gold frame around the page.

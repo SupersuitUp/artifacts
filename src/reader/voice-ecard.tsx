@@ -61,8 +61,8 @@ export type VoiceEcardProps = {
   seal?: ReactNode
   /** An envelope drawn as stationery: the wax seal's picture. The seal takes `seal`, else the sender's initial. */
   wax?: string
-  /** An envelope drawn flat: plain paper, and a plain round seal. */
-  matte?: true
+  /** An envelope in plain matte paper: the picture of its plain wax seal. */
+  matte?: string
   /** `paper: plain`: no gold frame around the page, and its small lines upright. */
   plain?: true
   /** A face the package carries itself, as its @font-face. */
@@ -137,6 +137,23 @@ function FlapFoil({ tip }: { tip: number }) {
   )
 }
 /** The two lower folds' edges, foiled, and the shadows the folds and the flap throw on the paper below. */
+/** Plain paper folds: a thin lit edge where a side fold meets the other, and the flap's soft shadow. No foil. */
+function FoldShade({ h, tip }: { h: number; tip: number }) {
+  const c = tip / 5
+  const shape = { viewBox: `0 0 400 ${h}`, style: { aspectRatio: `400 / ${h}` } }
+  return (
+    <>
+      <svg className="ve-fold-foil" {...shape} aria-hidden>
+        <defs><filter id="ve-fold-soft" x="-10%" y="-20%" width="120%" height="140%"><feGaussianBlur stdDeviation="5" /></filter></defs>
+        <path d={`M0 ${h + 5}L400 5`} stroke="#3a0503" strokeOpacity=".34" strokeWidth="7" filter="url(#ve-fold-soft)" />
+        <path d={`M0 ${h}L400 0`} stroke="#ffd9cc" strokeOpacity=".2" strokeWidth=".9" />
+      </svg>
+      <svg className="ve-flap-shade" {...shape} aria-hidden>
+        <path d={`M0 0C50 ${c} 150 ${tip + 7} 200 ${tip + 7}C250 ${tip + 7} 350 ${c} 400 0Z`} fill="#2a0302" fillOpacity=".55" filter="url(#ve-fold-soft)" />
+      </svg>
+    </>
+  )
+}
 function FoldFoil({ h, tip }: { h: number; tip: number }) {
   const c = tip / 5
   const shape = { viewBox: `0 0 400 ${h}`, style: { aspectRatio: `400 / ${h}` } }
@@ -416,10 +433,10 @@ export function VoiceEcard(p: VoiceEcardProps) {
                   <div className="ve-top-fold-back" onClick={onLetter} />
                   <div className="ve-right-fold" onClick={onLetter} />
                   <div className="ve-left-fold" onClick={onLetter} />
-                  {p.wax ? <FoldFoil h={p.cover ? FITTED.h : 200} tip={p.cover ? FITTED.flap : 150} /> : null}
-                  {p.wax ? (
+                  {p.wax ? <FoldFoil h={p.cover ? FITTED.h : 200} tip={p.cover ? FITTED.flap : 150} /> : p.matte ? <FoldShade h={p.cover ? FITTED.h : 200} tip={p.cover ? FITTED.flap : 150} /> : null}
+                  {p.wax || p.matte ? (
                     <div className="ve-seal ve-wax" aria-hidden>
-                      <img className="ve-wax-body" src={p.wax} alt="" draggable={false} />
+                      <img className="ve-wax-body" src={p.wax ?? p.matte} alt="" draggable={false} />
                       <span className="ve-wax-press ve-wax-light">{p.seal ?? initialOf(p.from)}</span>
                       <span className="ve-wax-press ve-wax-dark">{p.seal ?? initialOf(p.from)}</span>
                     </div>

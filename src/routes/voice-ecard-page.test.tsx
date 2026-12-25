@@ -14,7 +14,7 @@ import { testConfig, memoryArtifactStore } from './test-config.js'
 import { createMemoryStateStore } from '../artifacts/state-store.js'
 import { freedomDefault } from '../brand/pack.js'
 import type { ArtifactRecord, ArtifactStore, SaveInput } from '../artifacts/store.js'
-import { ENVELOPE_PAPER, LINER_PAPER } from '../artifacts/voice-ecard-assets.js'
+import { ENVELOPE_PAPER, IVORY_SEAL, LINER_PAPER } from '../artifacts/voice-ecard-assets.js'
 import { PLAIN_INK, voiceEcardLook, GILDED, recordingName, letterText, verseText } from '../artifacts/voice-ecard-page.js'
 import { memoryRecipientsStore, summarizeViews } from '../artifacts/recipients-store.js'
 import { ridSig } from '../artifacts/recipients.js'
@@ -64,11 +64,13 @@ describe('the page a voice eCard is', () => {
     expect(plain).not.toContain('ve-stationery')
     expect(plain).not.toContain('ve-wax')
   })
-  it('envelope: matte-red is drawn flat with the sender\'s seal, font: geometric brings its own face, and no other card carries either', async () => {
+  it('envelope: matte-red is plain paper closed by the ivory wax seal with the sender\'s mark, font: geometric brings its own face, and no other card carries either', async () => {
     const html = await page(card({ voiceEcard: { ...card().voiceEcard!, envelope: 'matte-red', font: 'geometric', paper: 'plain', seal: '/media/mark.png' } }))
     expect(html).toContain('ve-matte')
     expect(html).toContain('src="/media/mark.png"')
-    expect(html).not.toContain('ve-wax-body')
+    expect(html).toContain('ve-wax-body')
+    expect(html).toContain(IVORY_SEAL.slice(0, 200))
+    expect(html).not.toContain('class="ve-root ve-stationery')
     expect(html).not.toContain('ve-flap-foil')
     expect(html).toContain('ve-plain .ve-frame')
     const look = voiceEcardLook({ ...card().voiceEcard!, envelope: 'matte-red', font: 'geometric' }, freedomDefault.type)
