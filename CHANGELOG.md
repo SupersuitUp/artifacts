@@ -3,6 +3,14 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.91.0 (2026-12-25)
+
+**A voice eCard takes its own materials.** `envelope_paper:` draws the envelope in the sender's own paper, with foil on its folds and a wax seal. `liner:` lines the flap and the back. `foil:` names the shining part of the cover, and a light passes over that shape and nothing else. Until now a card's envelope was one of twelve papers in the package, and its cover was a flat picture. A card with none of the three lines draws exactly as before.
+
+- DETECTOR: none. An older host refuses the lines as unknown keys.
+- REMEDY: bump, then add the lines to a card that wants them. A publisher that sends only the keys it knows must add the three to its voice eCard keys, and must upload the local files they name. `foil:` is used as a mask, so the image's host must allow the page's origin (CORS).
+- TESTS: `src/artifacts/voice-ecard.test.ts`, `src/reader/voice-ecard.test.tsx` and `src/routes/voice-ecard-page.test.tsx`, "envelope_paper:" and "foil".
+
 ## 0.90.0 (2026-12-25)
 
 **`card_date:` sets the date under a voice eCard's letter.** The date was always the day the page was made, so a card made on December 24 to go out on December 25 read "December 24". `card_date: 2026-12-25` prints that day instead. Without the line, nothing changes. Anything but a real day written `YYYY-MM-DD` is refused in words, and so is the line on any other kind of page.

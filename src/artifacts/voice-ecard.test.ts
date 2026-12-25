@@ -347,6 +347,19 @@ describe('envelope: royal-red and seal: (0.85.0)', () => {
   })
 })
 
+describe('envelope_paper:, liner: and foil:, a card in the sender\'s own materials (0.91.0)', () => {
+  it('parses all three, and refuses a local file and a foil with no cover', () => {
+    const r = parseArtifactSource(src(BASE + 'cover: /c.webp\nenvelope_paper: /p.webp\nliner: /l.webp\nfoil: /f.webp\n'))
+    if (!r.ok) throw new Error(r.error)
+    expect(r.meta.voiceEcard).toMatchObject({ envelope_paper: '/p.webp', liner: '/l.webp', foil: '/f.webp' })
+    for (const [fm, why] of [['envelope_paper: p.webp', 'envelope_paper must be an https address'], ['foil: /f.webp', 'add cover:']]) {
+      const bad = parseArtifactSource(src(BASE + fm + '\n'))
+      expect(bad.ok).toBe(false)
+      if (!bad.ok) expect(bad.error).toContain(why)
+    }
+  })
+})
+
 describe('envelope: matte-red and font: geometric (0.87.0)', () => {
   it('parses, and is never drawn as stationery, with a plain liner whatever the occasion', () => {
     const r = parseArtifactSource(src(BASE + 'occasion: christmas\nenvelope: matte-red\nfont: geometric\n'))

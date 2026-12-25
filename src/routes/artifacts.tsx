@@ -1094,7 +1094,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         <VoiceEcard
           rootId={rootId} to={a.to ?? ''} from={spec.from} letter={letterText(a.markdown)} words={words.length ? words : undefined}
           {...look}
-          cover={a.cover} inner={spec.inner} background={spec.background} cinemagraph={spec.cinemagraph}
+          cover={a.cover} foilArt={spec.foil} inner={spec.inner} background={spec.background} cinemagraph={spec.cinemagraph}
           audio={spec.audio} media={spec.audio ? recordingName(spec.audio) : undefined}
           seal={spec.seal ? <img src={spec.seal} alt="" draggable={false} /> : Mark ? <Mark className="ve-seal-mark" /> : undefined}
           mark={spec.mark && a.mark !== 'none' && config.supersuitCredit !== false} names={spec.names !== false} greeting={readerGreeting(spec, perReader) ?? undefined} reply={canShare} blockId={letterBlockId(a.to ?? '', spec.from)} dateLine={dateLine(spec.card_date ?? a.createdAt)}

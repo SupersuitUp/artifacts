@@ -440,3 +440,14 @@ const FOLDS_OVER = (() => {
 })()
 const polygon = (pts: number[][]) => `polygon(${pts.map(([a, b]) => `${a.toFixed(1)}% ${b.toFixed(1)}%`).join(', ')})`
 export const LIFT_CLIP = { start: polygon(FOLDS_OVER), end: polygon(FOLDS_OVER.map(([a, b], i) => (i < 2 ? [a, b] : [-30, b]))) }
+
+/** The light on a cover's foil (`foil:`, 0.91.0), only on a card that has one. The mask is cut from the same wrap as
+ *  the cover, so it takes the cover's own size and place. Still, at rest, for a reader who asked for less motion. */
+export const SHEEN_CSS = `
+@keyframes ve-sheen { 0% { background-position: 130% 0; } 55%, 100% { background-position: -40% 0; } }
+.ve-sheen { position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  mask-size: 200% 100%; -webkit-mask-size: 200% 100%; mask-position: 100% 50%; -webkit-mask-position: 100% 50%; mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat;
+  background-image: linear-gradient(115deg, rgba(255, 252, 235, 0) 36%, rgba(255, 252, 235, 0.95) 50%, rgba(255, 252, 235, 0) 64%); background-size: 260% 100%; background-repeat: no-repeat; background-position: 130% 0;
+  animation: ve-sheen 4.2s ease-in-out 1.2s infinite; }
+@media (prefers-reduced-motion: reduce) { .ve-sheen { animation: none; } }
+`

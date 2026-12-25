@@ -28,7 +28,7 @@ import { GiftFlyer, GiftPocket, type GiftFlight } from './voice-ecard-gift.js'
 import { LISTENED } from './page-bridge.js'
 import { bringIntoView, shouldFollow, watchReaderScroll } from './follow-voice.js'
 import { VoiceReply, VOICE_REPLY_CSS, REPLY_SHEET_CSS, type ReplyKept } from './voice-reply.js'
-import { GIFT_CSS, STATIONERY_CSS, FITTED_CSS, FITTED_STATIONERY_CSS, MATTE_CSS, PLAIN_CSS, FITTED, LIFT_CLIP, VOICE_ECARD_CSS } from './voice-ecard-css.js'
+import { GIFT_CSS, STATIONERY_CSS, FITTED_CSS, FITTED_STATIONERY_CSS, MATTE_CSS, PLAIN_CSS, SHEEN_CSS, FITTED, LIFT_CLIP, VOICE_ECARD_CSS } from './voice-ecard-css.js'
 
 export type VoiceEcardProps = {
   /** The id of the element the comment layer reads (the letter's block lives inside it). */
@@ -43,6 +43,8 @@ export type VoiceEcardProps = {
   liner: string
   paper: string
   cover?: string
+  /** The cover's foil as a picture on nothing: a light passes over those parts of the front. */
+  foilArt?: string
   inner?: string
   background?: string
   cinemagraph?: string
@@ -384,7 +386,7 @@ export function VoiceEcard(p: VoiceEcardProps) {
 
   return (
     <div className={`ve-root${p.wax ? ' ve-stationery' : ''}${p.matte ? ' ve-matte' : ''}${p.plain ? ' ve-plain' : ''}${p.cover ? ' ve-fitted' : ''}`} data-voice-ecard data-phase={phase} style={vars}>
-      <style dangerouslySetInnerHTML={{ __html: VOICE_ECARD_CSS + VOICE_REPLY_CSS + REPLY_SHEET_CSS + (p.gift ? GIFT_CSS : '') + (p.wax ? STATIONERY_CSS : '') + (p.cover ? FITTED_CSS + (p.wax ? FITTED_STATIONERY_CSS : '') : '') + (p.matte ? MATTE_CSS : '') + (p.plain ? PLAIN_CSS : '') + (p.fontCss ?? '') }} />
+      <style dangerouslySetInnerHTML={{ __html: VOICE_ECARD_CSS + VOICE_REPLY_CSS + REPLY_SHEET_CSS + (p.gift ? GIFT_CSS : '') + (p.wax ? STATIONERY_CSS : '') + (p.cover ? FITTED_CSS + (p.wax ? FITTED_STATIONERY_CSS : '') : '') + (p.matte ? MATTE_CSS : '') + (p.plain ? PLAIN_CSS : '') + (p.foilArt ? SHEEN_CSS : '') + (p.fontCss ?? '') }} />
       <div className="ve-bg" aria-hidden>
         {p.cinemagraph ? (
           <div className="ve-cinemagraph"><div className="ve-cinemagraph-inner">
@@ -402,6 +404,7 @@ export function VoiceEcard(p: VoiceEcardProps) {
           <div className="ve-base" />
           <div className={`ve-fold${foldOpen ? ' is-open' : ''}`}>
             <div className="ve-front" style={p.cover ? { backgroundImage: `url(${JSON.stringify(p.cover)})`, ...WRAP_FRONT } : { backgroundImage: p.envelope, backgroundSize: 'cover' }}>
+              {p.cover ? <Sheen art={p.foilArt} /> : null}
               {p.cover || p.names === false ? null : (
                 <div className="ve-cover-fallback"><p><strong>To: {p.to}</strong></p><p><strong>From: {p.from}</strong></p></div>
               )}
@@ -422,7 +425,7 @@ export function VoiceEcard(p: VoiceEcardProps) {
                 <div className="ve-mail">
                   <div className="ve-env-back"><div className="ve-env-inner" /></div>
                   <div ref={letterRef} className="ve-letter" onClick={onLetter} style={{ visibility: phase !== 'idle' ? 'hidden' : undefined }}>
-                    {p.cover ? <div className="ve-letter-front" style={{ backgroundImage: `url(${JSON.stringify(p.cover)})` }} /> : null}
+                    {p.cover ? <div className="ve-letter-front" style={{ backgroundImage: `url(${JSON.stringify(p.cover)})` }}><Sheen art={p.foilArt} /></div> : null}
                     {p.cover || p.names === false ? null : <>
                       <p className="ve-to"><strong>To: {p.to}</strong></p>
                       <p className="ve-from"><strong>From: {p.from}</strong></p>
@@ -481,6 +484,13 @@ export function VoiceEcard(p: VoiceEcardProps) {
       ) : null}
     </div>
   )
+}
+
+/** The light on the cover's foil: a bright band cut to the foil's own shape, so only the foil shines. */
+function Sheen({ art }: { art?: string }) {
+  if (!art) return null
+  const mask = `url(${JSON.stringify(art)})`
+  return <span className="ve-sheen" aria-hidden style={{ maskImage: mask, WebkitMaskImage: mask }} />
 }
 
 /** The inside-right page: who it is to and from, the voice, the letter following it, the reply. */

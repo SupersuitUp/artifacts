@@ -64,6 +64,16 @@ describe('the page a voice eCard is', () => {
     expect(plain).not.toContain('ve-stationery')
     expect(plain).not.toContain('ve-wax')
   })
+  it('envelope_paper: and liner: replace the named paper and its liner, in quotes, and close with wax', async () => {
+    const look = voiceEcardLook({ ...card().voiceEcard!, envelope: 'matte-red', envelope_paper: 'https://x.test/p.webp', liner: 'https://x.test/l").webp' }, freedomDefault.type)
+    expect(look.envelope).toBe('url("https://x.test/p.webp")')
+    expect(look.liner).toBe('url("https://x.test/l\\").webp")')
+    expect(look.wax).toMatch(/^data:image/)
+    expect(look.matte).toBeUndefined()
+    const html = await page(card({ cover: '/c.webp', voiceEcard: { ...card().voiceEcard!, foil: '/f.webp' } }))
+    expect(html).toContain('ve-sheen')
+    expect(await page(card())).not.toContain('ve-sheen')
+  })
   it('envelope: matte-red is plain paper closed by the ivory wax seal with the sender\'s mark, font: geometric brings its own face, and no other card carries either', async () => {
     const html = await page(card({ voiceEcard: { ...card().voiceEcard!, envelope: 'matte-red', font: 'geometric', paper: 'plain', seal: '/media/mark.png' } }))
     expect(html).toContain('ve-matte')

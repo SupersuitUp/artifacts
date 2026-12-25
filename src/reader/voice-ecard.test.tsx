@@ -375,6 +375,14 @@ describe('the letter on the open card', () => {
     expect(q<HTMLImageElement>('.ve-wax-body')!.src).toContain('data:image/webp')
     expect(document.querySelectorAll('.ve-wax-press [data-test-mark]').length).toBe(2)
   })
+  it('a cover\'s foil shines on the front, cut to its own shape', () => {
+    render({ cover: '/c.webp', foilArt: '/f.webp' })
+    expect(q<HTMLElement>('.ve-letter-front .ve-sheen')!.style.maskImage).toContain('/f.webp')
+  })
+  it('a cover with no foil line has no light on it', () => {
+    render({ cover: '/c.webp' })
+    expect(q('.ve-sheen')).toBeNull()
+  })
   it('a stationery envelope with no mark presses the sender\'s initial into the wax', () => {
     render({ wax: 'data:image/webp;base64,AA' })
     expect(q('.ve-wax-dark')!.textContent).toBe('S')

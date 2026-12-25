@@ -31,6 +31,9 @@ export type VoiceEcardLook = {
   fontCss?: string
 }
 
+/** An address as a CSS image, quoted so nothing in it can end the value. */
+const cssUrl = (u: string) => `url(${JSON.stringify(u)})`
+
 /** How a voice eCard looks: its paper envelope and gold, or with `envelope: brand` the page's own
  *  accent as the foil and its colours as the envelope; the face its `font:` names (the pack's
  *  display face for `display`, its body face for `sans`), a serif by default and the pack's display
@@ -41,18 +44,18 @@ export function voiceEcardLook(spec: VoiceEcardSpec, type: { display: string; bo
   const font = spec.font ?? (brand ? 'display' : 'serif')
   const face = font === 'display' ? type.display : font === 'sans' ? type.body : FACES[font]
   return {
-    envelope: brand
+    envelope: spec.envelope_paper ? cssUrl(spec.envelope_paper) : brand
       ? 'linear-gradient(140deg, color-mix(in srgb, var(--a-accent) 42%, var(--a-ground)) 0%, color-mix(in srgb, var(--a-accent) 18%, var(--a-ground)) 55%, var(--a-ground) 100%)'
       : `url("${ENVELOPE_PAPER[spec.envelope]}")`,
-    liner: `url("${LINER_PAPER[linerFor(spec)]}")`,
+    liner: spec.liner ? cssUrl(spec.liner) : `url("${LINER_PAPER[linerFor(spec)]}")`,
     paper: spec.paper === 'plain' ? 'none' : `url("${LETTER_PAPER}")`,
     foil: brand ? 'var(--a-accent)' : GILDED.foil,
     navy: brand ? 'color-mix(in srgb, var(--a-accent) 22%, #141623)' : spec.paper === 'plain' ? PLAIN_INK : GILDED.navy,
     face,
     italic: font !== 'script' && font !== 'geometric' && spec.paper !== 'plain',
     title: font === 'geometric' ? face : type.display,
-    ...(WAX_SEALED.includes(spec.envelope) ? { wax: WAX_SEAL } : {}),
-    ...(MATTE.includes(spec.envelope) ? { matte: IVORY_SEAL } : {}),
+    ...(spec.envelope_paper || WAX_SEALED.includes(spec.envelope) ? { wax: WAX_SEAL } : {}),
+    ...(!spec.envelope_paper && MATTE.includes(spec.envelope) ? { matte: IVORY_SEAL } : {}),
     ...(spec.paper === 'plain' ? { plain: true as const } : {}),
     ...(font === 'geometric' ? { fontCss: `@font-face{font-family:"Ve Jost";font-weight:300 500;font-display:swap;src:url("${JOST}") format("woff2")}` } : {}),
   }

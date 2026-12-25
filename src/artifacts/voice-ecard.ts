@@ -43,6 +43,14 @@ export type VoiceEcardSpec = {
   inner?: string
   /** `seal:` (0.85.0): the image pressed into the wax seal on the flap, in place of the pack's mark. */
   seal?: string
+  /** `envelope_paper:` (0.91.0): the sender's own envelope paper, a tiling image, in place of a named paper. The
+   *  envelope is drawn as stationery: foil on its folds and a wax seal. */
+  envelope_paper?: string
+  /** `liner:` (0.91.0): the sender's own liner for the inside of the flap and the back. */
+  liner?: string
+  /** `foil:` (0.91.0): the cover's foil as a picture on nothing, the same shape as the cover. A light
+   *  passes over those parts of the front and nothing else. */
+  foil?: string
   /** The scene the envelope floats over. */
   background?: string
   /** A Flixel cinemagraph id, played behind the envelope instead of the still scene. */
@@ -118,7 +126,7 @@ export function linerFor(spec: { envelope: EnvelopeChoice; occasion: VoiceEcardO
 }
 
 /** The front matter keys only a card takes. */
-export const VOICE_ECARD_KEYS = ['from', 'occasion', 'envelope', 'inner', 'background', 'cinemagraph', 'font', 'audio', 'names', 'greeting', 'gift', 'layout', 'seal', 'paper', 'card_date'] as const
+export const VOICE_ECARD_KEYS = ['from', 'occasion', 'envelope', 'inner', 'background', 'cinemagraph', 'font', 'audio', 'names', 'greeting', 'gift', 'layout', 'seal', 'paper', 'card_date', 'envelope_paper', 'liner', 'foil'] as const
 
 /** Lines a card cannot carry, refused in words rather than dropped. */
 export const NOT_ON_A_VOICE_ECARD = ['voice', 'narration', 'narrationHash', 'file'] as const
@@ -236,12 +244,13 @@ export function parseVoiceEcard(d: Record<string, unknown>, body: string, header
   const envelope = d.envelope ?? DEFAULT_ENVELOPE[occasion as VoiceEcardOccasion]
   if (envelope !== 'brand' && !ENVELOPE_COLORS.includes(envelope as EnvelopeColor)) return { ok: false, error: `envelope must be brand or one of: ${ENVELOPE_COLORS.join(', ')}` }
   const spec: VoiceEcardSpec = { from, occasion: occasion as VoiceEcardOccasion, envelope: envelope as EnvelopeChoice, mark: true }
-  for (const k of ['cover', 'inner', 'background', 'audio', 'seal'] as const) {
+  for (const k of ['cover', 'inner', 'background', 'audio', 'seal', 'envelope_paper', 'liner', 'foil'] as const) {
     const v = d[k]
     if (v === undefined || v === null) continue
     if (!isVoiceEcardUrl(v)) return { ok: false, error: `${k} must be an https address or a path on this host (the publisher uploads a local file first)` }
     if (k !== 'cover') spec[k] = v
   }
+  if (spec.foil && !d.cover) return { ok: false, error: 'foil is the shining part of a cover: add cover:' }
   if (d.cinemagraph !== undefined && d.cinemagraph !== null) {
     if (typeof d.cinemagraph !== 'string' || !CINEMAGRAPH_ID.test(d.cinemagraph)) return { ok: false, error: 'cinemagraph must be a Flixel cinemagraph id (lowercase letters and digits)' }
     spec.cinemagraph = d.cinemagraph
