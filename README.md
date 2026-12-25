@@ -310,6 +310,11 @@ counts an open differently from the hub's own views route.
   chosen by the address. You pass the data, the query, the title, your theme (`card`, `ink`, `muted`, `hairline`,
   `accentSoft`, `accentTint`, `danger`, `primary`, `onPrimary`, `heading`), your Back row (`back(href)`), `notFound`, and
   optionally `basePath` (default `/artifacts`), `homeHref` and `draftHref(send)`. Who may see it is yours to decide.
+- **In an app's own look** (0.89.0): `header({ title, back, note })` draws the app's own page header in every view, in
+  place of the screen's title, Back row and "Read from the hub" line, and `face(name)` draws the app's face beside each
+  row that names a person. On a page that sets `@supersuit/components`' variables (`--elev-1`, `--sheen-surface`,
+  `--sheen-primary`, `--field`, `--well`, `--ss-gutter`) the cards, fields, buttons and margins are the app's; where they are not set, a thin
+  line and a 20 px margin stand in.
 - On a phone (under Tailwind's `lg`) it shows one list at a time: Needs you (the default), Activity, Pages (when you
   pass `pages`, with a title search, `pq`) and Outcomes, chosen by `tab=needs|activity|pages` and `view=outcomes`.
   Each phone list shows `PHONE_PAGE_SIZE` (10) rows and a Show more (`n`); from `lg` up the columns and `PAGE_SIZE` are

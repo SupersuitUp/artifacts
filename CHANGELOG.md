@@ -3,6 +3,14 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.89.0 (2026-12-25)
+
+**The owner's view takes the look of the app it is in.** `ArtifactsTile` drew its own title, thin boxes, red outlines, the browser's own triangle on its filters, and dots between facts, so inside an app it read as a page from somewhere else. It now takes the app's own page header (`header`) and faces (`face`), and reads the component library's variables for its cards, fields, buttons and side margin. A list is one card with a line between rows. A late send says so in a red number and red words, with no red box. Facts are joined with commas ("1 day ago, read 45s"). Fields and buttons are at least 44 px tall, and a field's words are 16 px, so an iPhone does not zoom into it.
+
+- DETECTOR: a test that looks for " · " in the owner's view, or for an underline on a name there, fails.
+- REMEDY: bump. A hub that passes neither `header` nor `face` keeps its own title and Back row. An app on `@supersuit/components` passes both and drops its own back-row helper.
+- TESTS: `src/owner/index.test.tsx`, "ArtifactsTile in an app's own look".
+
 ## 0.88.0 (2026-12-24)
 
 **`envelope: matte-red` is real paper and wax, still plain.** 0.87.0 drew it as flat shapes, which read as a drawing of an envelope beside a card that opens in three dimensions. It is now fine cotton paper with soft light on its folds and a shadow under the flap, closed by a small matte ivory wax seal with the sender's mark pressed into it. No foil, no pattern.

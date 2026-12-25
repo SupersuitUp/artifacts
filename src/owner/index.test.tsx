@@ -170,3 +170,55 @@ describe('ArtifactsTile', () => {
     expect(d.querySelectorAll('a[data-draft]')).toHaveLength(1)
   })
 })
+
+describe('ArtifactsTile in an app\'s own look', () => {
+  const every: Record<string, string>[] = [{}, { tab: 'activity' }, { view: 'outcomes' }, { p: 'plan' }, { who: 'name:kim' }]
+  const text = (d: Document) => d.body.textContent ?? ''
+
+  it('draws the app\'s own header in every view when it is given one, and then none of its own', async () => {
+    const seen: string[] = []
+    const header = (h: { title: string; back: string; note: string }) => { seen.push(`${h.title}|${h.back}|${h.note.slice(0, 17)}`); return <header data-app-header><h1>{h.title}</h1></header> }
+    for (const q of every) {
+      const d = await render(q, { header })
+      expect(d.querySelectorAll('h1')).toHaveLength(1)
+      expect(d.querySelector('[data-app-header]')).not.toBeNull()
+      expect(d.querySelector('[data-back]')).toBeNull()
+    }
+    expect(seen).toEqual([
+      'Artifact analytics|/|Read from the hub', 'Artifact analytics|/|Read from the hub', 'Artifact analytics|/|Read from the hub',
+      'The plan|/artifacts|Read from the hub', 'Kim|/artifacts|Read from the hub',
+    ])
+  })
+  it('puts the app\'s face beside each person it names, once a row, and hides it from a screen reader', async () => {
+    const d = await render({ tab: 'activity' }, { face: (name) => <i data-face={name} /> })
+    const rows = [...d.querySelectorAll('[data-view="feed"] [data-event]')]
+    expect(rows.length).toBeGreaterThan(1)
+    for (const r of rows) expect(r.querySelectorAll('[data-face]')).toHaveLength(1)
+    expect([...d.querySelectorAll('[data-face]')].every((f) => f.closest('[aria-hidden="true"]'))).toBe(true)
+    // Without one nothing is drawn, so a hub with no faces keeps its rows as they are.
+    expect((await render()).querySelector('[aria-hidden="true"] [data-face]')).toBeNull()
+  })
+  it('says a list of facts with commas: no middle dot in any view', async () => {
+    for (const q of every) expect(text(await render(q))).not.toContain('·')
+  })
+  it('takes the app\'s margin, raise and fields from its theme variables, and falls back to the thin line', async () => {
+    const html = renderToStaticMarkup(ArtifactsTile({ data: await data(), query: {}, title: 'T', theme, back: () => null, notFound }))
+    expect(html).toContain('var(--elev-1, inset 0 0 0 1px #dddddd)')
+    expect(html).toContain('px-[var(--ss-gutter,1.25rem)]')
+    expect(html).not.toMatch(/\bpx-5\b/)
+    expect(html).toContain('var(--field, #ffffff)')
+  })
+  it('says what is late with its number and its words, never with a red box', async () => {
+    const d = await render()
+    const waiting = d.querySelector('[data-count="waiting"]') as HTMLElement
+    expect(waiting.getAttribute('style')).not.toContain('#aa2222')
+    expect(waiting.querySelector('span')!.getAttribute('style')).toMatch(/#aa2222|rgb\(170, 34, 34\)/)
+    expect(d.querySelector('[data-waiting]')!.getAttribute('style') ?? '').not.toContain('#aa2222')
+  })
+  it('folds the phone\'s filters under a line with its own arrow, not the browser\'s triangle', async () => {
+    const s = (await render()).querySelector('details > summary')!
+    expect(classes(s)).toContain('list-none')
+    expect(classes(s)).toContain('[&::-webkit-details-marker]:hidden')
+    expect(s.querySelector('svg')).not.toBeNull()
+  })
+})
