@@ -9,6 +9,8 @@ host can tell whether it is affected (DETECTOR), what a host does about it (REME
 
 **On a desktop the filters are one line across the top.** They took a quarter of the page as a column, so the outcomes board ran off the right edge. All six stages are now in sight: three and three, and six across from 1536 px. The feed is wider, with Waiting on beside it. One page's view says how many have opened it. A tab's count is a quiet number ("Needs you 2") and no longer in brackets.
 
+The two date fields show a whole date ("mm/dd/yyyy" was cut), and a count on a tab reads clearly by night too.
+
 "Met its goal" stays inside its card, and what a person types or picks in the filters is in plain weight.
 
 - DETECTOR: a test that looks for " · " in the owner's view, for an underline on a name there, for "Needs you (2)", or for "Open the page on the hub", fails.

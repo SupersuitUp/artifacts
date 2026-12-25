@@ -62,7 +62,7 @@ describe('HubHome', () => {
     const home = (await html(owner))!
     // The phone opens on Needs you; Pages is a tab, not a list under the feed.
     expect(onPhone(home.querySelector('[data-view="pages"]')!)).toBe(false)
-    expect([...home.querySelectorAll('nav[data-view-switch] a')].filter(onPhone).map((a) => a.textContent)).toEqual(['Needs you (1)', 'Activity', 'Pages', 'Outcomes'])
+    expect([...home.querySelectorAll('nav[data-view-switch] a')].filter(onPhone).map((a) => a.textContent)).toEqual(['Needs you 1', 'Activity', 'Pages', 'Outcomes'])
     const tab = (await html(owner, { tab: 'pages' }))!
     expect(onPhone(tab.querySelector('[data-view="pages"]')!)).toBe(true)
     expect(onPhone(tab.querySelector('[data-view="needs"]') ?? tab.createElement('i'))).toBe(tab.querySelector('[data-view="needs"]') === null)

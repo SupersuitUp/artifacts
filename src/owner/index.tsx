@@ -175,7 +175,7 @@ const LIST = 'mt-3 overflow-hidden rounded-2xl'
 const PILL = 'inline-flex min-h-10 shrink-0 items-center rounded-full px-4 text-sm font-semibold'
 const pill = (t: ArtifactsTileTheme, on: boolean): CSSProperties => (on ? mainButton(t) : { ...card(t), color: t.ink })
 /** How many are behind a tab, after its name and quieter. */
-const Count = ({ n }: { n: number }) => <>{' '}<span className="ml-1.5 font-medium tabular-nums opacity-65">{n}</span></>
+const Count = ({ n }: { n: number }) => <>{' '}<span className="ml-1.5 font-medium tabular-nums opacity-80">{n}</span></>
 const ROW = 'flex gap-3 border-t px-4 py-3 first:border-t-0'
 const rowLine = (t: ArtifactsTileTheme): CSSProperties => ({ borderColor: t.hairline })
 /** The app's face for a person beside their row, when the app gives one. The row already says the name. */
@@ -343,10 +343,10 @@ function FilterForm({ c, data, q, bar }: { c: Ctx; data: Sends; q: Query; bar?: 
       </label>
       <label className={label('min-w-32 flex-1')} style={{ color: t.muted }}>Person{pick('person', 'Everyone', people)}</label>
       <label className={label('min-w-32 flex-1')} style={{ color: t.muted }}>Page{pick('page', 'Every page', pages)}</label>
-      <label className={label('w-38')} style={{ color: t.muted }}>Sent from
+      <label className={label('w-44')} style={{ color: t.muted }}>Sent from
         <input name="from" type="date" defaultValue={q.from ?? ''} className={field} style={fieldStyle} />
       </label>
-      <label className={label('w-38')} style={{ color: t.muted }}>Sent to
+      <label className={label('w-44')} style={{ color: t.muted }}>Sent to
         <input name="to" type="date" defaultValue={q.to ?? ''} className={field} style={fieldStyle} />
       </label>
       <label className={cls('flex min-h-11 items-center gap-2.5 text-[15px]', !bar && 'mt-3.5')} style={{ color: t.ink }}>
