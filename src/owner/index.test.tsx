@@ -109,18 +109,26 @@ describe('ArtifactsTile on a phone: one list at a time (the operator, 2026-11-09
   })
 })
 
-describe('ArtifactsTile on a desktop: the columns as they were', () => {
-  it('still draws the filters, the feed and Waiting on side by side, every row up to 30, Load more past it', async () => {
+describe('ArtifactsTile on a desktop', () => {
+  it('draws the filters as one line over the feed and Waiting on, which stand side by side, every row up to 30, Load more past it', async () => {
     const d = await renderMany()
     const cols = d.querySelector('[data-columns]')!
-    expect(classes(cols)).toContain('lg:grid-cols-[15rem_minmax(0,1fr)_20rem]')
-    for (const v of ['filters', 'feed', 'waiting']) expect(onDesktop(cols.querySelector(`[data-view="${v}"]`)!)).toBe(true)
+    expect(classes(cols)).toContain('lg:grid-cols-[minmax(0,1fr)_22rem]')
+    for (const v of ['feed', 'waiting']) expect(onDesktop(cols.querySelector(`[data-view="${v}"]`)!)).toBe(true)
+    const filters = d.querySelector('[data-view="filters"]')!
+    expect(onDesktop(filters)).toBe(true); expect(onPhone(filters)).toBe(false)
+    // Over the columns, never beside them: a quarter of the page went to six fields.
+    expect(cols.contains(filters)).toBe(false)
+    expect(filters.compareDocumentPosition(cols) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(classes(filters.querySelector('form')!)).toContain('flex')
     expect(d.querySelector('[data-view="needs"]') === null || !onDesktop(d.querySelector('[data-view="needs"]')!)).toBe(true)
     expect([...d.querySelectorAll('[data-view="feed"] [data-event]')].filter(onDesktop)).toHaveLength(25)
     expect([...d.querySelectorAll('[data-view="waiting"] [data-waiting]')].filter(onDesktop)).toHaveLength(25)
     expect([...d.querySelectorAll('a[data-show-more]')].filter(onDesktop)).toHaveLength(0)
     const outcomes = await renderMany({ view: 'outcomes' })
-    expect(classes(outcomes.querySelector('[data-columns]')!)).toContain('lg:grid-cols-[13rem_minmax(0,1fr)]')
+    // All six stages are in sight: three and three, then six across where there is room for their words. None is off the edge.
+    expect(classes(outcomes.querySelector('[data-view="board"]')!)).toEqual(expect.arrayContaining(['lg:grid', 'lg:grid-cols-3', '2xl:grid-cols-6']))
+    expect(outcomes.querySelector('[data-view="board"]')!.className).not.toContain('overflow-x')
     // One column per rung of OUTCOMES: six since `listened` (0.74.0).
     expect([...outcomes.querySelectorAll('[data-outcome]')].filter(onDesktop)).toHaveLength(6)
   })
@@ -141,11 +149,11 @@ describe('ArtifactsTile', () => {
     expect(rows.length).toBe(1)
     const links = [...rows[0].querySelectorAll('a')]
     const phone = links.filter(onPhone).map((a) => a.textContent)
-    expect(phone).toEqual(['Needs you (2)', 'Activity', 'Outcomes'])
+    expect(phone).toEqual(['Needs you 2', 'Activity', 'Outcomes'])
     expect(phone.filter((l) => l === 'Activity').length).toBe(1)
     expect(links.filter(onDesktop).map((a) => a.textContent)).toEqual(['Activity', 'Outcomes'])
     // Needs you is the phone's default tab; the desktop's Activity is current as it always was.
-    expect(links.filter((a) => onPhone(a) && a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Needs you (2)'])
+    expect(links.filter((a) => onPhone(a) && a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Needs you 2'])
     expect(links.filter((a) => onDesktop(a) && a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Activity'])
   })
   it('points every link and the filter form at basePath, and draws in the theme', async () => {
@@ -168,5 +176,70 @@ describe('ArtifactsTile', () => {
     const d = await render({ view: 'outcomes' }, { draftHref: (s) => (s.label === 'Lee' ? '/drafts/lee' : null) })
     expect(d.querySelector('[data-outcome="not-opened"] [data-card="Lee@plan"] a[data-draft]')!.getAttribute('href')).toBe('/drafts/lee')
     expect(d.querySelectorAll('a[data-draft]')).toHaveLength(1)
+  })
+})
+
+describe('ArtifactsTile in an app\'s own look', () => {
+  const every: Record<string, string>[] = [{}, { tab: 'activity' }, { view: 'outcomes' }, { p: 'plan' }, { who: 'name:kim' }]
+  const text = (d: Document) => d.body.textContent ?? ''
+
+  it('draws the app\'s own header in every view when it is given one, and then none of its own', async () => {
+    const seen: string[] = []
+    const header = (h: { title: string; back: string; note: string }) => { seen.push(`${h.title}|${h.back}|${h.note.slice(0, 17)}`); return <header data-app-header><h1>{h.title}</h1></header> }
+    for (const q of every) {
+      const d = await render(q, { header })
+      expect(d.querySelectorAll('h1')).toHaveLength(1)
+      expect(d.querySelector('[data-app-header]')).not.toBeNull()
+      expect(d.querySelector('[data-back]')).toBeNull()
+    }
+    expect(seen).toEqual([
+      'Artifact analytics|/|Read from the hub', 'Artifact analytics|/|Read from the hub', 'Artifact analytics|/|Read from the hub',
+      'The plan|/artifacts|Read from the hub', 'Kim|/artifacts|Read from the hub',
+    ])
+  })
+  it('puts the app\'s face beside each person it names, once a row, and hides it from a screen reader', async () => {
+    const d = await render({ tab: 'activity' }, { face: (name) => <i data-face={name} /> })
+    const rows = [...d.querySelectorAll('[data-view="feed"] [data-event]')]
+    expect(rows.length).toBeGreaterThan(1)
+    for (const r of rows) expect(r.querySelectorAll('[data-face]')).toHaveLength(1)
+    expect([...d.querySelectorAll('[data-face]')].every((f) => f.closest('[aria-hidden="true"]'))).toBe(true)
+    // Without one nothing is drawn, so a hub with no faces keeps its rows as they are.
+    expect((await render()).querySelector('[aria-hidden="true"] [data-face]')).toBeNull()
+  })
+  it('says a list of facts with commas: no middle dot in any view', async () => {
+    for (const q of every) expect(text(await render(q))).not.toContain('·')
+  })
+  it('takes the app\'s margin, raise and fields from its theme variables, and falls back to the thin line', async () => {
+    const html = renderToStaticMarkup(ArtifactsTile({ data: await data(), query: {}, title: 'T', theme, back: () => null, notFound }))
+    expect(html).toContain('var(--elev-1, inset 0 0 0 1px #dddddd)')
+    expect(html).toContain('px-[var(--ss-gutter,1.25rem)]')
+    expect(html).not.toMatch(/\bpx-5\b/)
+    expect(html).toContain('var(--field, #ffffff)')
+  })
+  it('gives each stage a ground of its own: the app\'s well is a shadow, never read as a colour, which drew nothing', async () => {
+    const col = (await render({ view: 'outcomes' })).querySelector('[data-outcome]')!.getAttribute('style')!
+    expect(col).toContain('box-shadow:var(--well, none)')
+    expect(col).toMatch(/background-color:color-mix\(in srgb, #dddddd 33%, transparent\)/)
+  })
+  it('keeps "Met its goal" inside its card, however narrow the column: the label takes a line of its own', async () => {
+    const d = await render({ view: 'outcomes' })
+    const goal = [...d.querySelectorAll('[data-view="board"] li span')].find((e) => e.textContent === 'Met its goal')!
+    expect(classes(goal.parentElement!)).toContain('flex-wrap')
+  })
+  it('writes what a person types or picks in plain weight, not in the weight of the label around it', async () => {
+    for (const f of (await render()).querySelectorAll('label > select, label > input:not([type="checkbox"])')) expect(classes(f)).toContain('font-normal')
+  })
+  it('says what is late with its number and its words, never with a red box', async () => {
+    const d = await render()
+    const waiting = d.querySelector('[data-count="waiting"]') as HTMLElement
+    expect(waiting.getAttribute('style')).not.toContain('#aa2222')
+    expect(waiting.querySelector('span')!.getAttribute('style')).toMatch(/#aa2222|rgb\(170, 34, 34\)/)
+    expect(d.querySelector('[data-waiting]')!.getAttribute('style') ?? '').not.toContain('#aa2222')
+  })
+  it('folds the phone\'s filters under a line with its own arrow, not the browser\'s triangle', async () => {
+    const s = (await render()).querySelector('details > summary')!
+    expect(classes(s)).toContain('list-none')
+    expect(classes(s)).toContain('[&::-webkit-details-marker]:hidden')
+    expect(s.querySelector('svg')).not.toBeNull()
   })
 })

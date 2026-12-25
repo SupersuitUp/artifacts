@@ -15,8 +15,8 @@
 // step as one static line. A card whose send has a draft for the stage it is in now shows Draft ready, linking where
 // the app says (`draftHref`). Nothing here drafts or sends.
 //
-// From Tailwind's lg breakpoint (1024px) the filters sit on the left; the Activity view puts the feed in the centre and
-// Waiting on on the right, the outcome view spans the kanban across the rest, and the page list sits under the columns.
+// From Tailwind's lg breakpoint (1024px) the filters are one line across the top. Under it the Activity view has the feed
+// with Waiting on beside it, the outcome view has all six stages in sight, and the page list sits under the columns.
 // UNDER lg (a phone) the screen is ONE LIST AT A TIME (the operator, 2026-11-09: "It's like a giant scroll ... Feels
 // overwhelming"): the tabs are Needs you (the default: sends waiting and recent comments), Activity, Pages (when the
 // app passes `pages`; a title search on top, `pq`) and Outcomes, `tab=needs|activity|pages` in the address, and only
@@ -49,8 +49,13 @@ export interface ArtifactsTileProps {
   /** The home's title. */
   title: string
   theme: ArtifactsTileTheme
-  /** The app's Back row, drawn at the top of every view, pointing at `href`. */
+  /** The app's Back row, drawn at the top of every view, pointing at `href`. Not drawn when `header` is given. */
   back: (href: string) => ReactNode
+  /** The app's own page header, in place of this screen's title, Back row and "Read from the hub" line. It draws the
+   *  view's one h1, so the screen opens the way every other screen of the app does. */
+  header?: (h: ArtifactsTileHeader) => ReactNode
+  /** The app's face for a person, drawn beside each row that names one. It is decoration here: the name is in the row. */
+  face?: (name: string) => ReactNode
   /** Called when `p` or `who` names nothing here; it must throw (Next's notFound). */
   notFound: () => never
   /** Where this screen lives; every link and the filter form point here. Default `/artifacts`. */
@@ -62,6 +67,9 @@ export interface ArtifactsTileProps {
   /** Every page on the hub, listed under the home's columns (a hub's own owner view). Absent: no list. */
   pages?: HubPage[]
 }
+
+/** What the app's own header is told: the view's title, where Back goes, and when the hub was read. */
+export interface ArtifactsTileHeader { title: string; back: string; note: string }
 
 /** One page of the hub in the home's page list. */
 export interface HubPage {
@@ -86,7 +94,7 @@ export function themeFromPageVars(display?: string): ArtifactsTileTheme {
 }
 
 type Query = Record<string, string | undefined>
-interface Ctx { t: ArtifactsTileTheme; base: string }
+interface Ctx { t: ArtifactsTileTheme; base: string; face?: (name: string) => ReactNode }
 /** On a phone: the rows a list shows (`n`, else PHONE_PAGE_SIZE). Rows from this index on are drawn for the desktop only. */
 interface Phone { limit: number }
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(' ')
@@ -128,7 +136,7 @@ const detailsOf = (s: Send) => [
   s.devices > 1 ? `${s.devices} devices` : '',
   s.comments.length ? `${s.comments.length} comment${s.comments.length === 1 ? '' : 's'}` : '',
   s.group ? 'shared link' : '',
-].filter(Boolean).join(' · ')
+].filter(Boolean).join(', ')
 
 // The next step each stage suggests, as words only. Drafting it is the funnel engine's, on a member's Mac.
 const SUGGESTION: Record<Outcome, (quietDays: number) => string> = {
@@ -147,39 +155,64 @@ function goalWords(g: ArtifactGoal): string {
   return `press “${g.click}”`
 }
 
-const card = (t: ArtifactsTileTheme, flag = false) => ({ backgroundColor: t.card, boxShadow: `inset 0 0 0 1px ${flag ? t.danger : t.hairline}` })
-const linkStyle = (t: ArtifactsTileTheme) => ({ color: t.ink, textDecoration: 'underline', textDecorationColor: t.hairline, textUnderlineOffset: '3px' })
+// HOW IT IS DRAWN. An app on @supersuit/components has raised cards, wells for its fields and one margin for every screen,
+// as variables on the page (`--elev-1`, `--sheen-surface`, `--field`, `--ss-gutter`). This screen takes them where they are and falls back to
+// its own thin line and margin where they are not, so a hub with no library looks as it did. What is late says so with a
+// red number and red words, never with a red box: a box is what a card is, and red round it shouted before it was read.
+const raise = (t: ArtifactsTileTheme) => `var(--elev-1, inset 0 0 0 1px ${t.hairline})`
+const card = (t: ArtifactsTileTheme): CSSProperties => ({ backgroundColor: t.card, backgroundImage: 'var(--sheen-surface, none)', boxShadow: raise(t) })
+const fieldLook = (t: ArtifactsTileTheme): CSSProperties => ({ backgroundColor: `var(--field, ${t.card})`, color: t.ink, boxShadow: `inset 0 0 0 1px ${t.hairline}` })
+const mainButton = (t: ArtifactsTileTheme): CSSProperties => ({ backgroundColor: t.primary, backgroundImage: 'var(--sheen-primary, none)', color: t.onPrimary, boxShadow: 'var(--elev-1, none)' })
+/** The screen's margin at the left and right: the app's, else 20px. */
+const GUTTER = 'px-[var(--ss-gutter,1.25rem)]'
+/** The one main button of a form, tall enough for a thumb. */
+const BUTTON = 'inline-flex min-h-11 items-center rounded-xl px-6 text-[15px] font-semibold'
+/** A name or a page in a sentence: told apart by its weight, underlined under the pointer or the keyboard. */
+const NAME = 'font-semibold underline-offset-4 hover:underline focus-visible:underline'
+const linkStyle = (t: ArtifactsTileTheme): CSSProperties => ({ color: t.ink })
+/** A list of rows is one card; each row has a thin line above it but the first. */
+const LIST = 'mt-3 overflow-hidden rounded-2xl'
+const PILL = 'inline-flex min-h-10 shrink-0 items-center rounded-full px-4 text-sm font-semibold'
+const pill = (t: ArtifactsTileTheme, on: boolean): CSSProperties => (on ? mainButton(t) : { ...card(t), color: t.ink })
+/** How many are behind a tab, after its name and quieter. */
+const Count = ({ n }: { n: number }) => <>{' '}<span className="ml-1.5 font-medium tabular-nums opacity-80">{n}</span></>
+const ROW = 'flex gap-3 border-t px-4 py-3 first:border-t-0'
+const rowLine = (t: ArtifactsTileTheme): CSSProperties => ({ borderColor: t.hairline })
+/** The app's face for a person beside their row, when the app gives one. The row already says the name. */
+const Face = ({ c, name }: { c: Ctx; name: string }) => (c.face ? <span aria-hidden="true" className="mt-0.5 shrink-0">{c.face(name)}</span> : null)
 
 function Counts({ c, data, q, now }: { c: Ctx; data: Sends; q: Query; now: Date }) {
   const { t } = c
   const n = countsOf(data.sends, now)
-  const box = 'rounded-2xl px-4 py-3'
-  // Opened and waiting are links to the list behind them; drawn as before, so a desktop sees no change.
+  const box = 'rounded-2xl px-3.5 py-3 sm:px-4'
+  // Opened and waiting are links to the list behind them.
   const asLink = { textDecoration: 'none' }
+  const small = 'mt-0.5 block text-[13px] leading-snug'
   return (
-    <div data-view="counts" className="grid grid-cols-3 gap-2 px-5 pb-4">
-      <p data-count="pages" className={box} style={card(t)}><span className="block text-2xl" style={{ ...t.heading, color: t.ink }}>{n.pagesSentThisWeek}</span><span className="text-xs" style={{ color: t.muted }}>{n.pagesSentThisWeek === 1 ? 'page' : 'pages'} sent this week</span></p>
-      <Link data-count="opened" href={href(c, { ...q, view: 'outcomes' }, { tab: null, stage: null, n: null })} className={`block ${box}`} style={{ ...card(t), ...asLink }}><span className="block text-2xl" style={{ ...t.heading, color: t.ink }}>{`${n.openedThisWeek} of ${n.sentThisWeek}`}</span><span className="text-xs" style={{ color: t.muted }}>{`opened · ${n.succeededThisWeek} met its goal`}</span></Link>
-      <Link data-count="waiting" href={href(c, { ...q, view: undefined }, { tab: 'needs', stage: null, n: null })} className={`block ${box}`} style={{ ...card(t, n.waiting > 0), ...asLink }}><span className="block text-2xl" style={{ ...t.heading, color: n.waiting ? t.danger : t.ink }}>{n.waiting}</span><span className="text-xs" style={{ color: t.muted }}>waiting after {days(data.quietDays)}</span></Link>
+    <div data-view="counts" className={`grid grid-cols-3 gap-2.5 pb-5 ${GUTTER}`}>
+      <p data-count="pages" className={box} style={card(t)}><span className="block text-2xl tabular-nums" style={{ ...t.heading, color: t.ink }}>{n.pagesSentThisWeek}</span><span className={small} style={{ color: t.muted }}>{n.pagesSentThisWeek === 1 ? 'page' : 'pages'} sent this week</span></p>
+      <Link data-count="opened" href={href(c, { ...q, view: 'outcomes' }, { tab: null, stage: null, n: null })} className={`block ${box}`} style={{ ...card(t), ...asLink }}><span className="block text-2xl tabular-nums" style={{ ...t.heading, color: t.ink }}>{`${n.openedThisWeek} of ${n.sentThisWeek}`}</span><span className={small} style={{ color: t.muted }}>{`opened, ${n.succeededThisWeek} met ${n.succeededThisWeek === 1 ? 'its' : 'their'} goal`}</span></Link>
+      <Link data-count="waiting" href={href(c, { ...q, view: undefined }, { tab: 'needs', stage: null, n: null })} className={`block ${box}`} style={{ ...card(t), ...asLink }}><span className="block text-2xl tabular-nums" style={{ ...t.heading, color: n.waiting ? t.danger : t.ink }}>{n.waiting}</span><span className={small} style={{ color: t.muted }}>waiting after {days(data.quietDays)}</span></Link>
     </div>
   )
 }
 
 /** The phone's Show more under a list: the next PHONE_PAGE_SIZE rows, at `to`. Hidden from lg up. */
 function ShowMore({ c, to, className = 'mt-3 inline-block' }: { c: Ctx; to: string; className?: string }) {
-  return <Link data-show-more href={to} className={`${className} text-sm underline lg:hidden`} style={{ color: c.t.muted }}>Show more</Link>
+  return <Link data-show-more href={to} className={`${className} py-2 text-[15px] font-semibold lg:hidden`} style={{ color: c.t.ink }}>Show more</Link>
 }
 
 function Sent({ c, e, now, rowClass }: { c: Ctx; e: FeedEvent; now: Date; rowClass?: string | false }) {
   const { t } = c
-  const person = <Link href={personHref(c, e.personKey)} style={{ ...linkStyle(t), ...t.heading }}>{e.label}</Link>
-  const page = <Link href={pageHref(c, e.pageId)} style={{ ...linkStyle(t), ...t.heading }}>{e.title}</Link>
+  const person = <Link href={personHref(c, e.personKey)} className={NAME} style={linkStyle(t)}>{e.label}</Link>
+  const page = <Link href={pageHref(c, e.pageId)} className={NAME} style={linkStyle(t)}>{e.title}</Link>
   return (
-    <li data-event="sent" data-link-made={String(!!e.linkMade)} className={cls('py-3', rowClass)} style={{ boxShadow: `inset 0 -1px 0 ${t.hairline}` }}>
-      <p className="text-[15px]" style={{ color: t.ink }}>
+    <li data-event="sent" data-link-made={String(!!e.linkMade)} className={cls(ROW, rowClass)} style={rowLine(t)}>
+      <Face c={c} name={e.label} />
+      <div className="min-w-0"><p className="text-[15px] leading-snug" style={{ color: t.ink }}>
         {e.linkMade ? <>Link made for {person} to {page}</> : <>You {e.group ? 'shared' : 'sent'} {page} {e.group ? 'with' : 'to'} {person}</>}
       </p>
-      <p className="mt-0.5 text-sm" style={{ color: t.muted }}>{e.linkMade ? `${ago(e.at, now)} · no send recorded` : ago(e.at, now)}</p>
+      <p className="mt-0.5 text-sm" style={{ color: t.muted }}>{e.linkMade ? `${ago(e.at, now)}, no send recorded` : ago(e.at, now)}</p></div>
     </li>
   )
 }
@@ -196,13 +229,14 @@ function Event({ c, e, now, rowClass, needs }: { c: Ctx; e: FeedEvent; now: Date
     ].filter(Boolean)
     : []
   return (
-    <li data-event={e.kind} data-needs={needs ? 'comment' : undefined} className={cls('py-3', rowClass)} style={{ boxShadow: `inset 0 -1px 0 ${t.hairline}` }}>
-      <p className="text-[15px]" style={{ color: t.ink }}>
-        <Link href={personHref(c, e.personKey)} style={{ ...linkStyle(t), ...t.heading }}>{e.label}</Link>{` ${what} `}
-        <Link href={pageHref(c, e.pageId)} style={{ ...linkStyle(t), ...t.heading }}>{e.title}</Link>
+    <li data-event={e.kind} data-needs={needs ? 'comment' : undefined} className={cls(ROW, rowClass)} style={rowLine(t)}>
+      <Face c={c} name={e.label} />
+      <div className="min-w-0"><p className="text-[15px] leading-snug" style={{ color: t.ink }}>
+        <Link href={personHref(c, e.personKey)} className={NAME} style={linkStyle(t)}>{e.label}</Link>{` ${what} `}
+        <Link href={pageHref(c, e.pageId)} className={NAME} style={linkStyle(t)}>{e.title}</Link>
       </p>
-      <p className="mt-0.5 text-sm" style={{ color: t.muted }}>{[ago(e.at, now), ...more].join(' · ')}</p>
-      {e.text && <p className="mt-1 text-sm" style={{ color: t.ink }}>{`“${e.text.length > 200 ? `${e.text.slice(0, 200)}…` : e.text}”`}</p>}
+      <p className="mt-0.5 text-sm" style={{ color: t.muted }}>{[ago(e.at, now), ...more].join(', ')}</p>
+      {e.text && <p className="mt-1.5 text-[15px] leading-snug" style={{ color: t.ink }}>{`“${e.text.length > 200 ? `${e.text.slice(0, 200)}…` : e.text}”`}</p>}</div>
     </li>
   )
 }
@@ -213,12 +247,12 @@ function Feed({ c, data, f, q, now, className, ph }: { c: Ctx; data: Sends; f: F
   return (
     <section data-view="feed" className={className} aria-label="Activity">
       <h2 className="text-xl" style={{ ...t.heading, color: t.ink }}>Activity</h2>
-      <p className="text-xs" style={{ color: t.muted }}>{`The last ${FEED_DAYS} days, newest first`}</p>
+      <p className="mt-0.5 text-[13px]" style={{ color: t.muted }}>{`The last ${FEED_DAYS} days, newest first`}</p>
       {feed.events.length ? (
-        <ul>{feed.events.map((e, i) => <Event key={`${e.kind}-${e.pageId}-${e.personKey}-${e.at}-${i}`} c={c} e={e} now={now} rowClass={pastPhone(ph, i)} />)}</ul>
+        <ul className={LIST} style={card(t)}>{feed.events.map((e, i) => <Event key={`${e.kind}-${e.pageId}-${e.personKey}-${e.at}-${i}`} c={c} e={e} now={now} rowClass={pastPhone(ph, i)} />)}</ul>
       ) : <p className="mt-3 text-sm" style={{ color: t.muted }}>Nothing opened or commented on here in the last {FEED_DAYS} days.</p>}
       {(feed.more || feed.events.length > ph.limit) && <ShowMore c={c} to={href(c, q, { n: String(ph.limit + PHONE_PAGE_SIZE), tab: 'activity' })} />}
-      {feed.more && <Link data-more href={href(c, q, { n: String(f.limit + PAGE_SIZE), tab: null })} className="mt-3 hidden text-sm underline lg:inline-block" style={{ color: t.muted }}>Load more</Link>}
+      {feed.more && <Link data-more href={href(c, q, { n: String(f.limit + PAGE_SIZE), tab: null })} className="mt-3 hidden py-2 text-[15px] font-semibold lg:inline-block" style={{ color: t.ink }}>Load more</Link>}
     </section>
   )
 }
@@ -229,22 +263,23 @@ function Waiting({ c, data, f, q, now, className }: { c: Ctx; data: Sends; f: Fi
   return (
     <section data-view="waiting" className={className} aria-label="Waiting on">
       <h2 className="text-xl" style={{ ...t.heading, color: t.ink }}>Waiting on</h2>
-      <p className="text-xs" style={{ color: t.muted }}>{`Not opened ${days(data.quietDays)} after it was sent, newest send first`}</p>
+      <p className="mt-0.5 text-[13px]" style={{ color: t.muted }}>{`Not opened ${days(data.quietDays)} after it was sent, newest send first`}</p>
       {w.items.length ? (
-        <ul className="mt-2 flex flex-col gap-2">
+        <ul className={LIST} style={card(t)}>
           {w.items.map((s) => (
-            <li key={`${s.pageId}-${s.rid}`} data-waiting={`${s.label}@${s.pageId}`} className="rounded-xl px-3 py-2.5" style={card(t, true)}>
-              <p className="text-[15px]" style={{ color: t.ink }}>
-                <Link href={personHref(c, s.personKey)} style={{ ...linkStyle(t), ...t.heading }}>{s.label}</Link>
-                <span style={{ color: t.muted }}>{' · '}</span>
-                <Link href={pageHref(c, s.pageId)} style={linkStyle(t)}>{s.title}</Link>
+            <li key={`${s.pageId}-${s.rid}`} data-waiting={`${s.label}@${s.pageId}`} className={ROW} style={rowLine(t)}>
+              <Face c={c} name={s.label} />
+              <div className="min-w-0"><p className="text-[15px] leading-snug" style={{ color: t.ink }}>
+                <Link href={personHref(c, s.personKey)} className={NAME} style={linkStyle(t)}>{s.label}</Link>
+                {' has not opened '}
+                <Link href={pageHref(c, s.pageId)} className={NAME} style={linkStyle(t)}>{s.title}</Link>
               </p>
-              <p className="mt-0.5 text-sm" style={{ color: t.danger }}>{`${s.sentAt ? 'sent' : 'link made'} ${day(s.sentFrom)}, ${ago(s.sentFrom, now)}`}</p>
+              <p className="mt-0.5 text-sm" style={{ color: t.danger }}>{`${s.sentAt ? 'sent' : 'link made'} ${day(s.sentFrom)}, ${ago(s.sentFrom, now)}`}</p></div>
             </li>
           ))}
         </ul>
       ) : <p className="mt-3 text-sm" style={{ color: t.muted }}>Nobody is waiting: everything sent has been opened, or was sent too recently to flag.</p>}
-      {w.more && <Link data-more href={href(c, q, { n: String(f.limit + PAGE_SIZE), tab: 'waiting' })} className="mt-3 inline-block text-sm underline" style={{ color: t.muted }}>Load more</Link>}
+      {w.more && <Link data-more href={href(c, q, { n: String(f.limit + PAGE_SIZE), tab: 'waiting' })} className="mt-3 inline-block py-2 text-[15px] font-semibold" style={{ color: t.ink }}>Load more</Link>}
     </section>
   )
 }
@@ -257,65 +292,71 @@ function NeedsYou({ c, data, f, q, now, ph }: { c: Ctx; data: Sends; f: Filters;
     if (it.kind === 'comment') return <Event key={`c-${it.event.pageId}-${it.event.personKey}-${it.at}-${i}`} c={c} e={it.event} now={now} needs />
     const s = it.send
     return (
-      <li key={`w-${s.pageId}-${s.rid}`} data-needs="waiting" data-waiting-on={`${s.label}@${s.pageId}`} className="py-3" style={{ boxShadow: `inset 0 -1px 0 ${t.hairline}` }}>
-        <p className="text-[15px]" style={{ color: t.ink }}>
-          <Link href={personHref(c, s.personKey)} style={{ ...linkStyle(t), ...t.heading }}>{s.label}</Link>{' has not opened '}
-          <Link href={pageHref(c, s.pageId)} style={{ ...linkStyle(t), ...t.heading }}>{s.title}</Link>
+      <li key={`w-${s.pageId}-${s.rid}`} data-needs="waiting" data-waiting-on={`${s.label}@${s.pageId}`} className={ROW} style={rowLine(t)}>
+        <Face c={c} name={s.label} />
+        <div className="min-w-0"><p className="text-[15px] leading-snug" style={{ color: t.ink }}>
+          <Link href={personHref(c, s.personKey)} className={NAME} style={linkStyle(t)}>{s.label}</Link>{' has not opened '}
+          <Link href={pageHref(c, s.pageId)} className={NAME} style={linkStyle(t)}>{s.title}</Link>
         </p>
-        <p className="mt-0.5 text-sm" style={{ color: t.danger }}>{`${s.sentAt ? 'sent' : 'link made'} ${day(s.sentFrom)}, ${ago(s.sentFrom, now)}`}</p>
+        <p className="mt-0.5 text-sm" style={{ color: t.danger }}>{`${s.sentAt ? 'sent' : 'link made'} ${day(s.sentFrom)}, ${ago(s.sentFrom, now)}`}</p></div>
       </li>
     )
   }
   return (
-    <section data-view="needs" className="px-5 lg:hidden" aria-label="Needs you">
+    <section data-view="needs" className={`${GUTTER} lg:hidden`} aria-label="Needs you">
       <h2 className="text-xl" style={{ ...t.heading, color: t.ink }}>Needs you</h2>
-      <p className="text-xs" style={{ color: t.muted }}>{`Not opened after ${days(data.quietDays)}, and comments from the last ${FEED_DAYS} days, newest first`}</p>
+      <p className="mt-0.5 text-[13px]" style={{ color: t.muted }}>{`Not opened after ${days(data.quietDays)}, and comments from the last ${FEED_DAYS} days, newest first`}</p>
       {needs.items.length
-        ? <ul>{needs.items.map(row)}</ul>
+        ? <ul className={LIST} style={card(t)}>{needs.items.map(row)}</ul>
         : <p className="mt-3 text-sm" style={{ color: t.muted }}>Nothing needs you. Everything sent has been opened or is too recent to flag, and nobody has commented lately.</p>}
       {needs.more && <ShowMore c={c} to={href(c, q, { n: String(ph.limit + PHONE_PAGE_SIZE), tab: 'needs' })} />}
     </section>
   )
 }
 
-function FilterForm({ c, data, q }: { c: Ctx; data: Sends; q: Query }) {
+/** The arrow at the end of a field that opens a list, in place of the browser's own. */
+const Down = ({ className }: { className?: string }) => (
+  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="m6 9 6 6 6-6" /></svg>
+)
+
+/** Search and filters. In the phone's fold one field stands under another; `bar` is the desktop's: one line of fields. */
+function FilterForm({ c, data, q, bar }: { c: Ctx; data: Sends; q: Query; bar?: boolean }) {
   const { t } = c
   const { people, pages } = choicesOf(data.sends)
-  const field = 'mt-1 block w-full rounded-xl px-3 py-2'
-  const fieldStyle = { backgroundColor: t.card, color: t.ink, boxShadow: `inset 0 0 0 1px ${t.hairline}` }
-  const label = 'mt-3 block text-sm'
+  const field = 'mt-1.5 block min-h-11 w-full rounded-xl px-3 py-2 text-base font-normal'
+  const fieldStyle = fieldLook(t)
+  const label = (width: string) => cls('block text-[13px] font-semibold', bar ? width : 'mt-3.5')
+  const pick = (name: 'person' | 'page', every: string, of: { key: string; label: string }[]) => (
+    <span className="relative block">
+      <select name={name} defaultValue={q[name] ?? ''} className={`${field} appearance-none truncate !pr-9`} style={fieldStyle}>
+        <option value="">{every}</option>
+        {of.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+      </select>
+      <Down className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2" />
+    </span>
+  )
   return (
-    <form method="get" action={c.base}>
+    <form method="get" action={c.base} className={bar ? 'flex flex-wrap items-end gap-x-3 gap-y-3' : undefined}>
       {q.view === 'outcomes' && <input type="hidden" name="view" value="outcomes" />}
-      <label className={label} style={{ color: t.muted }}>Search
+      <label className={label('min-w-44 flex-[2_1_0%]')} style={{ color: t.muted }}>Search
         <input name="q" type="search" defaultValue={q.q ?? ''} placeholder="A page or a name" className={field} style={fieldStyle} />
       </label>
-      <label className={label} style={{ color: t.muted }}>Person
-        <select name="person" defaultValue={q.person ?? ''} className={field} style={fieldStyle}>
-          <option value="">Everyone</option>
-          {people.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
-        </select>
-      </label>
-      <label className={label} style={{ color: t.muted }}>Page
-        <select name="page" defaultValue={q.page ?? ''} className={field} style={fieldStyle}>
-          <option value="">Every page</option>
-          {pages.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
-        </select>
-      </label>
-      <label className={label} style={{ color: t.muted }}>Sent from
+      <label className={label('min-w-32 flex-1')} style={{ color: t.muted }}>Person{pick('person', 'Everyone', people)}</label>
+      <label className={label('min-w-32 flex-1')} style={{ color: t.muted }}>Page{pick('page', 'Every page', pages)}</label>
+      <label className={label('w-44')} style={{ color: t.muted }}>Sent from
         <input name="from" type="date" defaultValue={q.from ?? ''} className={field} style={fieldStyle} />
       </label>
-      <label className={label} style={{ color: t.muted }}>Sent to
+      <label className={label('w-44')} style={{ color: t.muted }}>Sent to
         <input name="to" type="date" defaultValue={q.to ?? ''} className={field} style={fieldStyle} />
       </label>
-      <label className="mt-3 flex items-center gap-2 text-sm" style={{ color: t.ink }}>
-        <input name="waiting" type="checkbox" value="1" defaultChecked={q.waiting === '1'} className="h-5 w-5" />Not opened only
+      <label className={cls('flex min-h-11 items-center gap-2.5 text-[15px]', !bar && 'mt-3.5')} style={{ color: t.ink }}>
+        <input name="waiting" type="checkbox" value="1" defaultChecked={q.waiting === '1'} className="h-5 w-5" style={{ accentColor: t.primary }} />Not opened
       </label>
-      <div className="mt-4 flex items-center gap-3">
-        <button type="submit" className="rounded-full px-4 py-2 text-sm" style={{ backgroundColor: t.primary, color: t.onPrimary }}>Show</button>
-        <Link href={c.base} className="text-sm underline" style={{ color: t.muted }}>Clear</Link>
+      <div className={cls('flex items-center gap-4', !bar && 'mt-2')}>
+        <button type="submit" className={BUTTON} style={mainButton(t)}>Show</button>
+        {(!bar || FILTER_KEYS.some((k) => q[k])) && <Link href={c.base} className="py-2 text-[15px] font-semibold" style={{ color: t.ink }}>Clear</Link>}
       </div>
-      <p className="mt-4 text-xs" style={{ color: t.muted }}>
+      <p className={cls('text-xs', bar ? 'basis-full' : 'mt-4')} style={{ color: t.muted }}>
         {`Reads the pages published in the last ${data.scanned.lookbackDays} days${data.scanned.capped ? `, the newest ${data.scanned.pages} of them` : ''}. An open on an older page is not shown.`}
       </p>
     </form>
@@ -324,14 +365,13 @@ function FilterForm({ c, data, q }: { c: Ctx; data: Sends; q: Query }) {
 
 function BoardCard({ c, s, quietDays, now, draft, rowClass }: { c: Ctx; s: Send; quietDays: number; now: Date; draft: string | null; rowClass?: string | false }) {
   const { t } = c
-  const heatBorder = [t.hairline, t.accentSoft, t.danger, t.danger] as const
   const heat = s.outcome === 'not-opened' ? heatOf(s.daysSinceSent, quietDays) : 0
   const hot = heat >= 2
   return (
     <li data-card={`${s.label}@${s.pageId}`} data-succeeded={String(s.succeeded)} data-heat={heat} className={cls('rounded-xl px-3 py-2.5', rowClass)}
-      style={{ backgroundColor: heat === 3 ? `color-mix(in srgb, ${t.danger} 8%, transparent)` : t.card, boxShadow: `inset 0 0 0 ${hot ? 2 : 1}px ${s.outcome === 'not-opened' ? heatBorder[heat] : s.succeeded ? t.primary : t.hairline}` }}>
-      <div className="flex items-baseline justify-between gap-2">
-        <Link href={personHref(c, s.personKey)} className="text-base leading-snug" style={{ ...linkStyle(t), ...t.heading }}>{s.label}</Link>
+      style={card(t)}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+        <Link href={personHref(c, s.personKey)} className={`text-[15px] leading-snug ${NAME}`} style={linkStyle(t)}>{s.label}</Link>
         {s.succeeded && <span className="shrink-0 rounded-full px-2 py-0.5 text-xs" style={{ backgroundColor: t.accentTint, color: t.ink }}>Met its goal</span>}
       </div>
       <Link href={pageHref(c, s.pageId)} className="mt-0.5 block text-sm" style={linkStyle(t)}>{s.title}</Link>
@@ -342,7 +382,7 @@ function BoardCard({ c, s, quietDays, now, draft, rowClass }: { c: Ctx; s: Send;
         : <p className="mt-1 text-xs" style={{ color: t.muted }}>{[
           s.lastOpenAt ? `last open ${ago(s.lastOpenAt, now)}` : '', s.sessions > 1 ? `${s.sessions} visits` : '',
           s.activeSeconds ? `read ${seconds(s.activeSeconds)}` : '', s.comments.length ? `${s.comments.length} comment${s.comments.length === 1 ? '' : 's'}` : '',
-        ].filter(Boolean).join(' · ')}</p>}
+        ].filter(Boolean).join(', ')}</p>}
     </li>
   )
 }
@@ -356,15 +396,15 @@ function Board({ c, data, f, q, now, draftHref, ph }: { c: Ctx; data: Sends; f: 
       <nav data-stage-tabs className="flex flex-wrap gap-2 pb-3 text-sm lg:hidden" aria-label="Stages">
         {columns.map((col) => (
           <Link key={col.outcome} href={href(c, q, { stage: col.outcome === 'not-opened' ? null : col.outcome, n: null })} aria-current={col.outcome === stage ? 'page' : undefined}
-            className="shrink-0 rounded-full px-3 py-1.5" style={{ backgroundColor: col.outcome === stage ? t.primary : t.card, color: col.outcome === stage ? t.onPrimary : t.ink, boxShadow: `inset 0 0 0 1px ${col.outcome === stage ? t.primary : t.hairline}` }}>
-            {`${OUTCOME_LABEL[col.outcome]} (${col.count})`}
+            className={PILL} style={pill(t, col.outcome === stage)}>
+            {OUTCOME_LABEL[col.outcome]}<Count n={col.count} />
           </Link>
         ))}
       </nav>
-      <div data-view="board" className="lg:flex lg:items-start lg:gap-3 lg:overflow-x-auto lg:pb-4">
+      <div data-view="board" className="lg:grid lg:grid-cols-3 lg:items-start lg:gap-3 2xl:grid-cols-6">
         {columns.map((col) => (
           <section key={col.outcome} data-outcome={col.outcome} data-count={col.count}
-            className={`${col.outcome === stage ? 'flex' : 'hidden lg:flex'} min-w-0 flex-col rounded-2xl p-2 lg:min-w-40 lg:flex-1 lg:basis-0`} style={{ backgroundColor: `color-mix(in srgb, ${t.hairline} 33%, transparent)` }}>
+            className={`${col.outcome === stage ? 'flex' : 'hidden lg:flex'} min-w-0 flex-col rounded-2xl p-2 lg:h-full`} style={{ backgroundColor: `color-mix(in srgb, ${t.hairline} 33%, transparent)`, boxShadow: 'var(--well, none)' }}>
             <header className="mb-2 px-1">
               <h2 className="text-lg leading-tight" style={{ ...t.heading, color: t.ink }}>{OUTCOME_LABEL[col.outcome]}</h2>
               <p className="text-xs" style={{ color: t.muted }}>{col.count === 1 ? '1 send' : `${col.count} sends`}</p>
@@ -374,7 +414,7 @@ function Board({ c, data, f, q, now, draftHref, ph }: { c: Ctx; data: Sends; f: 
               ? <ul className="flex flex-col gap-2">{col.sends.map((s, i) => <BoardCard key={`${s.pageId}-${s.rid}`} c={c} s={s} quietDays={data.quietDays} now={now} draft={draftHref ? draftHref(s) : null} rowClass={pastPhone(ph, i)} />)}</ul>
               : <p className="px-1 text-sm" style={{ color: t.muted }}>None here.</p>}
             {(col.more || col.sends.length > ph.limit) && <ShowMore c={c} to={href(c, q, { n: String(ph.limit + PHONE_PAGE_SIZE), stage: q.stage ?? null })} className="mt-2 px-1" />}
-            {col.more && <Link data-more href={href(c, q, { n: String(f.limit + PAGE_SIZE) })} className="mt-2 hidden px-1 text-sm underline lg:block" style={{ color: t.muted }}>Load more</Link>}
+            {col.more && <Link data-more href={href(c, q, { n: String(f.limit + PAGE_SIZE) })} className="mt-2 hidden px-1 py-2 text-[15px] font-semibold lg:block" style={{ color: t.ink }}>Load more</Link>}
           </section>
         ))}
       </div>
@@ -387,8 +427,8 @@ function SendCard({ c, s, title, attr, children }: { c: Ctx; s: Send; title: str
   const { t } = c
   const more = detailsOf(s)
   return (
-    <li {...attr} data-quiet={String(s.quiet)} className="rounded-2xl px-4 py-3" style={card(t, s.quiet)}>
-      <span className="text-lg" style={{ ...t.heading, color: t.ink }}>{title}</span>
+    <li {...attr} data-quiet={String(s.quiet)} className="rounded-2xl px-4 py-3" style={card(t)}>
+      <span className="flex items-center gap-3"><Face c={c} name={s.label} /><span className="text-lg" style={{ ...t.heading, color: t.ink }}>{title}</span></span>
       <p className="mt-1 text-sm" style={{ color: t.muted }}>{s.sentAt ? `Sent ${day(s.sentAt)}` : `Link made ${day(s.addedAt)}, no send recorded`}</p>
       <p className="mt-1 text-[15px]" style={{ color: s.quiet ? t.danger : s.opened ? t.ink : t.muted }}>{stateOf(s)}</p>
       {more && <p className="mt-1 text-sm" style={{ color: t.muted }}>{more}</p>}
@@ -411,32 +451,32 @@ function PageList({ c, pages, sends, q, ph, className }: { c: Ctx; pages: HubPag
   const sorted = [...pages].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id))
     .filter((p) => !words || (p.title || p.id).toLowerCase().includes(words.toLowerCase()))
   const total = pages.length === 1 ? '1 page' : `${pages.length} pages`
-  const fieldStyle = { backgroundColor: t.card, color: t.ink, boxShadow: `inset 0 0 0 1px ${t.hairline}` }
+  const fieldStyle = fieldLook(t)
   return (
     <section data-view="pages" className={className} aria-label="Pages">
       <h2 className="text-xl" style={{ ...t.heading, color: t.ink }}>Pages</h2>
       {/* The phone's title search: a GET form, so the server filters and the address can be shared. */}
       <form data-page-search method="get" action={c.base} className="mt-2 mb-1 flex gap-2 lg:hidden" role="search">
         <input type="hidden" name="tab" value="pages" />
-        <input name="pq" type="search" defaultValue={words} placeholder="Search page titles" aria-label="Search page titles" className="block w-full min-w-0 rounded-xl px-3 py-2" style={fieldStyle} />
-        <button type="submit" className="shrink-0 rounded-full px-4 py-2 text-sm" style={{ backgroundColor: t.primary, color: t.onPrimary }}>Find</button>
+        <input name="pq" type="search" defaultValue={words} placeholder="Search page titles" aria-label="Search page titles" className="block min-h-11 w-full min-w-0 rounded-xl px-3 py-2 text-base" style={fieldStyle} />
+        <button type="submit" className={`shrink-0 ${BUTTON}`} style={mainButton(t)}>Find</button>
       </form>
       <p className="text-xs" style={{ color: t.muted }}>{words
         ? `${sorted.length === 1 ? '1 page' : `${sorted.length} pages`} of ${total} with “${words}” in the title, last changed first`
         : `Every page on this hub, ${total}, last changed first`}</p>
       {sorted.length ? (
-        <ul className="lg:grid lg:grid-cols-2 lg:gap-x-8">{sorted.map((p, i) => (
-          <li key={p.id} data-hub-page={p.id} className={cls('py-3', pastPhone(ph, i))} style={{ boxShadow: `inset 0 -1px 0 ${t.hairline}` }}>
-            <p className="text-[15px]" style={{ color: t.ink }}>
-              <a href={p.url} style={{ ...linkStyle(t), ...t.heading, overflowWrap: 'anywhere' }}>{p.title || p.id}</a>
+        <ul className={LIST} style={card(t)}>{sorted.map((p, i) => (
+          <li key={p.id} data-hub-page={p.id} className={cls('border-t px-4 py-3 first:border-t-0', pastPhone(ph, i))} style={rowLine(t)}>
+            <p className="text-[15px] leading-snug" style={{ color: t.ink }}>
+              <a href={p.url} className={NAME} style={{ ...linkStyle(t), overflowWrap: 'anywhere' }}>{p.title || p.id}</a>
             </p>
             <p className="mt-0.5 text-sm" style={{ color: t.muted }}>
               {[
                 `changed ${day(p.updatedAt)}`, p.kind === 'broadcast' ? 'broadcast' : '',
                 p.readerLinks ? `${p.readerLinks} reader link${p.readerLinks === 1 ? '' : 's'}` : 'no reader links',
                 typeof p.views === 'number' && p.views ? `${p.views} view${p.views === 1 ? '' : 's'}` : '',
-              ].filter(Boolean).join(' · ')}
-              {withReaders.has(p.id) ? <>{' · '}<Link href={pageHref(c, p.id)} style={linkStyle(t)}>readers</Link></> : null}
+              ].filter(Boolean).join(', ')}
+              {withReaders.has(p.id) ? <>{', '}<Link href={pageHref(c, p.id)} className={NAME} style={linkStyle(t)}>readers</Link></> : null}
             </p>
           </li>
         ))}</ul>
@@ -446,35 +486,40 @@ function PageList({ c, pages, sends, q, ph, className }: { c: Ctx; pages: HubPag
   )
 }
 
-function Shell({ c, title, back, fetchedAt, backRow, children }: { c: Ctx; title: string; back: string; fetchedAt: string; backRow: (href: string) => ReactNode; children: ReactNode }) {
+function Shell({ c, title, back, fetchedAt, backRow, header, children }: { c: Ctx; title: string; back: string; fetchedAt: string; backRow: (href: string) => ReactNode; header?: ArtifactsTileProps['header']; children: ReactNode }) {
   const { t } = c
+  const note = `Read from the hub ${new Date(fetchedAt).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`
   return (
-    <main data-wide className="flex-1 pb-16 lg:px-3">
-      <header className="px-5 pt-2 pb-3">
-        {backRow(back)}
-        <h1 className="text-3xl" style={{ ...t.heading, color: t.ink }}>{title}</h1>
-        <p className="mt-1 text-sm" style={{ color: t.muted }} data-fetched-at={fetchedAt}>
-          {`Read from the hub ${new Date(fetchedAt).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`}
-        </p>
-      </header>
+    <main data-wide className="flex-1 pb-16">
+      {header ? header({ title, back, note }) : (
+        <header className={`pt-2 pb-4 ${GUTTER}`}>
+          {backRow(back)}
+          <h1 className="text-3xl" style={{ ...t.heading, color: t.ink }}>{title}</h1>
+          <p className="mt-1 text-sm" style={{ color: t.muted }} data-fetched-at={fetchedAt}>{note}</p>
+        </header>
+      )}
       {children}
     </main>
   )
 }
 
 /** The whole screen: the home (Activity or Outcomes), one page's readers (`p`), or one person's timeline (`who`). */
-export function ArtifactsTile({ data, query: q, title, theme, back, notFound, basePath = '/artifacts', homeHref = '/', draftHref, pages }: ArtifactsTileProps) {
-  const c: Ctx = { t: theme, base: basePath }
+export function ArtifactsTile({ data, query: q, title, theme, back, header, face, notFound, basePath = '/artifacts', homeHref = '/', draftHref, pages }: ArtifactsTileProps) {
+  const c: Ctx = { t: theme, base: basePath, face }
   const t = theme
   const now = new Date(data.fetchedAt)
 
   if (q.p) {
     const page = readersOf(data.sends, q.p)
     if (!page) return notFound()
+    const opened = page.sends.filter((s) => s.opened).length
     return (
-      <Shell c={c} title={page.title} back={basePath} fetchedAt={data.fetchedAt} backRow={back}>
-        <p className="px-5 pb-4"><a href={page.url} className="text-sm underline" style={{ color: t.muted }}>Open the page on the hub</a></p>
-        <ul className="grid gap-3 px-5 lg:grid-cols-3">{page.sends.map((s) => <SendCard key={s.rid} c={c} s={s} title={s.label} attr={{ 'data-reader': s.label }} />)}</ul>
+      <Shell c={c} title={page.title} back={basePath} fetchedAt={data.fetchedAt} backRow={back} header={header}>
+        <p data-page-summary className={`flex flex-wrap items-center gap-x-4 gap-y-3 pb-4 text-[15px] ${GUTTER}`} style={{ color: t.muted }}>
+          <span>{page.sends.length === 1 ? (opened ? 'The one person it went to has opened it.' : 'The one person it went to has not opened it.') : `${opened} of ${page.sends.length} have opened it.`}</span>
+          <a href={page.url} className={PILL} style={{ ...card(t), color: t.ink }}>Open the page</a>
+        </p>
+        <ul className={`grid gap-3 lg:grid-cols-3 ${GUTTER}`}>{page.sends.map((s) => <SendCard key={s.rid} c={c} s={s} title={s.label} attr={{ 'data-reader': s.label }} />)}</ul>
       </Shell>
     )
   }
@@ -482,9 +527,9 @@ export function ArtifactsTile({ data, query: q, title, theme, back, notFound, ba
     const person = timelineOf(data.sends, q.who)
     if (!person) return notFound()
     return (
-      <Shell c={c} title={person.label} back={basePath} fetchedAt={data.fetchedAt} backRow={back}>
-        <p className="px-5 pb-4 text-sm" style={{ color: t.muted }}>Everything sent to them, newest first, and what they did with it.</p>
-        <ul className="grid gap-3 px-5 lg:grid-cols-2">{person.sends.map((s) => <SendCard key={`${s.pageId}-${s.rid}`} c={c} s={s} title={s.title} attr={{ 'data-timeline': s.pageId }} />)}</ul>
+      <Shell c={c} title={person.label} back={basePath} fetchedAt={data.fetchedAt} backRow={back} header={header}>
+        <p className={`pb-4 text-[15px] ${GUTTER}`} style={{ color: t.muted }}>Everything sent to them, newest first, and what they did with it.</p>
+        <ul className={`grid gap-3 lg:grid-cols-2 ${GUTTER}`}>{person.sends.map((s) => <SendCard key={`${s.pageId}-${s.rid}`} c={c} s={s} title={s.title} attr={{ 'data-timeline': s.pageId }} />)}</ul>
       </Shell>
     )
   }
@@ -495,31 +540,33 @@ export function ArtifactsTile({ data, query: q, title, theme, back, notFound, ba
   const phoneTab = outcomes ? 'outcomes' : q.tab === 'activity' ? 'activity' : q.tab === 'pages' && pages ? 'pages' : 'needs'
   const ph: Phone = { limit: /^\d+$/.test(q.n ?? '') && Number(q.n) >= 1 && Number(q.n) <= 1000 ? f.limit : PHONE_PAGE_SIZE }
   const phoneOnly = (on: boolean) => (on ? '' : 'hidden lg:block')
-  const tab = (on: boolean) => ({ backgroundColor: on ? t.primary : t.card, color: on ? t.onPrimary : t.ink, boxShadow: `inset 0 0 0 1px ${on ? t.primary : t.hairline}` })
+  const tab = (on: boolean) => pill(t, on)
   const needsCount = needsYou(data.sends, f, now, 0).total
   const home = { ...q, view: undefined }
   return (
-    <Shell c={c} title={title} back={homeHref} fetchedAt={data.fetchedAt} backRow={back}>
+    <Shell c={c} title={title} back={homeHref} fetchedAt={data.fetchedAt} backRow={back} header={header}>
       <Counts c={c} data={data} q={q} now={now} />
       {/* ONE row of tabs (the operator, 2026-11-09): two rows that both began with Activity read as a bug. On a phone the row is
           Needs you, Activity, Pages and Outcomes, one list each; from lg up it is Activity and Outcomes as before, and
           the phone's Activity is a link of its own so each size marks its own current tab. */}
-      <nav data-view-switch className="flex flex-wrap gap-2 px-5 pb-3 text-sm" aria-label="View">
-        <Link href={href(c, home, { tab: 'needs', stage: null, n: null })} aria-current={phoneTab === 'needs' ? 'page' : undefined} className="rounded-full px-3 py-1.5 lg:hidden" style={tab(phoneTab === 'needs')}>{`Needs you${needsCount ? ` (${needsCount})` : ''}`}</Link>
-        <Link href={href(c, home, { tab: 'activity', stage: null, n: null })} aria-current={phoneTab === 'activity' ? 'page' : undefined} className="rounded-full px-3 py-1.5 lg:hidden" style={tab(phoneTab === 'activity')}>Activity</Link>
-        <Link href={href(c, home, { tab: null, stage: null, n: null })} aria-current={!outcomes ? 'page' : undefined} className="hidden rounded-full px-3 py-1.5 lg:inline-block" style={tab(!outcomes)}>Activity</Link>
-        {pages && <Link href={href(c, home, { tab: 'pages', stage: null, n: null })} aria-current={phoneTab === 'pages' ? 'page' : undefined} className="rounded-full px-3 py-1.5 lg:hidden" style={tab(phoneTab === 'pages')}>Pages</Link>}
-        <Link href={href(c, { ...q, view: 'outcomes' }, { tab: null, n: null })} aria-current={outcomes ? 'page' : undefined} className="rounded-full px-3 py-1.5" style={tab(outcomes)}>Outcomes</Link>
+      <nav data-view-switch className={`flex flex-wrap gap-2 pb-4 ${GUTTER}`} aria-label="View">
+        <Link href={href(c, home, { tab: 'needs', stage: null, n: null })} aria-current={phoneTab === 'needs' ? 'page' : undefined} className={`${PILL} lg:hidden`} style={tab(phoneTab === 'needs')}>Needs you{needsCount ? <Count n={needsCount} /> : null}</Link>
+        <Link href={href(c, home, { tab: 'activity', stage: null, n: null })} aria-current={phoneTab === 'activity' ? 'page' : undefined} className={`${PILL} lg:hidden`} style={tab(phoneTab === 'activity')}>Activity</Link>
+        <Link href={href(c, home, { tab: null, stage: null, n: null })} aria-current={!outcomes ? 'page' : undefined} className={`${PILL.replace('inline-flex', 'hidden')} lg:flex`} style={tab(!outcomes)}>Activity</Link>
+        {pages && <Link href={href(c, home, { tab: 'pages', stage: null, n: null })} aria-current={phoneTab === 'pages' ? 'page' : undefined} className={`${PILL} lg:hidden`} style={tab(phoneTab === 'pages')}>Pages</Link>}
+        <Link href={href(c, { ...q, view: 'outcomes' }, { tab: null, n: null })} aria-current={outcomes ? 'page' : undefined} className={PILL} style={tab(outcomes)}>Outcomes</Link>
       </nav>
-      <details className={cls('mx-5 mb-3 rounded-2xl px-4 py-2 lg:hidden', phoneTab === 'pages' && 'hidden')} style={card(t)} open={FILTER_KEYS.some((k) => q[k]) || undefined}>
-        <summary className="text-sm" style={{ color: t.ink }}>Search and filters</summary>
-        <div className="pb-2"><FilterForm c={c} data={data} q={q} /></div>
+      <details className={cls('group mx-[var(--ss-gutter,1.25rem)] mb-5 rounded-2xl px-4 lg:hidden', phoneTab === 'pages' && 'hidden')} style={card(t)} open={FILTER_KEYS.some((k) => q[k]) || undefined}>
+        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between text-[15px] font-semibold [&::-webkit-details-marker]:hidden" style={{ color: t.ink }}>
+          Search and filters
+          <Down className="transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+        </summary>
+        <div className="pb-4"><FilterForm c={c} data={data} q={q} /></div>
       </details>
-      <div data-columns className={`px-5 lg:grid lg:items-start lg:gap-8 ${outcomes ? 'lg:grid-cols-[13rem_minmax(0,1fr)]' : 'lg:grid-cols-[15rem_minmax(0,1fr)_20rem]'}`}>
-        <aside data-view="filters" className="hidden lg:block" aria-label="Search and filters">
-          <h2 className="text-xl" style={{ ...t.heading, color: t.ink }}>Filters</h2>
-          <FilterForm c={c} data={data} q={q} />
-        </aside>
+      <aside data-view="filters" className={`hidden pb-6 lg:block ${GUTTER}`} aria-label="Search and filters">
+        <div className="rounded-2xl px-4 pt-3 pb-3.5" style={card(t)}><FilterForm c={c} data={data} q={q} bar /></div>
+      </aside>
+      <div data-columns className={`${GUTTER} ${outcomes ? '' : 'lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-8'}`}>
         {outcomes ? <Board c={c} data={data} f={f} q={q} now={now} draftHref={draftHref} ph={ph} /> : (
           <>
             <Feed c={c} data={data} f={f} q={q} now={now} className={phoneOnly(phoneTab === 'activity')} ph={ph} />
@@ -528,7 +575,7 @@ export function ArtifactsTile({ data, query: q, title, theme, back, notFound, ba
         )}
       </div>
       {phoneTab === 'needs' && <NeedsYou c={c} data={data} f={f} q={q} now={now} ph={ph} />}
-      {pages ? <PageList c={c} pages={pages} sends={data.sends} q={q} ph={ph} className={cls(phoneOnly(phoneTab === 'pages'), 'px-5 lg:mt-8')} /> : null}
+      {pages ? <PageList c={c} pages={pages} sends={data.sends} q={q} ph={ph} className={cls(phoneOnly(phoneTab === 'pages'), GUTTER, 'lg:mt-8')} /> : null}
     </Shell>
   )
 }
