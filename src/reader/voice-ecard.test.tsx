@@ -5,8 +5,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { VoiceEcard, type VoiceEcardProps } from './voice-ecard.js'
-import { FITTED, FITTED_CSS, VOICE_ECARD_CSS } from './voice-ecard-css.js'
+import { paleRgb, VoiceEcard, type VoiceEcardProps } from './voice-ecard.js'
+import { FITTED, FITTED_CSS, STATIONERY_CSS, VOICE_ECARD_CSS } from './voice-ecard-css.js'
 import { LISTENED } from './page-bridge.js'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
@@ -378,6 +378,12 @@ describe('the letter on the open card', () => {
   it('a cover\'s foil shines on the front, cut to its own shape', () => {
     render({ cover: '/c.webp', foilArt: '/f.webp' })
     expect(q<HTMLElement>('.ve-letter-front .ve-sheen')!.style.maskImage).toContain('/f.webp')
+  })
+  it('the words on the flap turn to ink on a pale paper, and stay cream on a dark one', () => {
+    expect(paleRgb(236, 228, 212)).toBe(true)
+    expect(paleRgb(220, 190, 188)).toBe(true)
+    expect(paleRgb(120, 24, 30)).toBe(false)
+    expect(STATIONERY_CSS.lastIndexOf('.ve-pale .ve-hover-text')).toBeGreaterThan(STATIONERY_CSS.indexOf('.ve-stationery .ve-hover-text'))
   })
   it('a cover with no foil line has no light on it', () => {
     render({ cover: '/c.webp' })

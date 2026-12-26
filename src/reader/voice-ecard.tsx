@@ -383,9 +383,13 @@ export function VoiceEcard(p: VoiceEcardProps) {
     : p.words?.length ? letterPreview(p.words) : withLines(letterFromText(p.letter)).map((q) => q.map((l) => l.map((x) => x.word).join(' ')).join('\n')).join('\n')).split('\n').filter(Boolean)
   const peek = p.greeting ?? (lines.length > 1 ? lines[0] : '')
   const helper = touch ? 'Tap me' : 'Hover over me'
+  // The words on the flap are cream, which a pale paper of the sender's own swallows: there they are ink (0.91.1).
+  const [pale, setPale] = useState(false)
+  const own = p.wax && /^url\("(.+)"\)$/.exec(p.envelope)?.[1]
+  useEffect(() => { let on = true; if (own) void isPale(own).then((v) => { if (on) setPale(v) }); return () => { on = false } }, [own])
 
   return (
-    <div className={`ve-root${p.wax ? ' ve-stationery' : ''}${p.matte ? ' ve-matte' : ''}${p.plain ? ' ve-plain' : ''}${p.cover ? ' ve-fitted' : ''}`} data-voice-ecard data-phase={phase} style={vars}>
+    <div className={`ve-root${p.wax ? ' ve-stationery' : ''}${p.matte ? ' ve-matte' : ''}${p.plain ? ' ve-plain' : ''}${p.cover ? ' ve-fitted' : ''}${pale ? ' ve-pale' : ''}`} data-voice-ecard data-phase={phase} style={vars}>
       <style dangerouslySetInnerHTML={{ __html: VOICE_ECARD_CSS + VOICE_REPLY_CSS + REPLY_SHEET_CSS + (p.gift ? GIFT_CSS : '') + (p.wax ? STATIONERY_CSS : '') + (p.cover ? FITTED_CSS + (p.wax ? FITTED_STATIONERY_CSS : '') : '') + (p.matte ? MATTE_CSS : '') + (p.plain ? PLAIN_CSS : '') + (p.foilArt ? SHEEN_CSS : '') + (p.fontCss ?? '') }} />
       <div className="ve-bg" aria-hidden>
         {p.cinemagraph ? (
@@ -484,6 +488,28 @@ export function VoiceEcard(p: VoiceEcardProps) {
       ) : null}
     </div>
   )
+}
+
+/** Whether a paper is pale on average, from its red, green and blue: above it, cream words cannot be read. */
+export const paleRgb = (r: number, g: number, b: number) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.55
+
+/** The same question of a picture's address. A picture the browser will not let us read counts as dark. */
+function isPale(url: string): Promise<boolean> {
+  return new Promise((done) => {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onerror = () => done(false)
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas'); c.width = c.height = 8
+        const x = c.getContext('2d')!; x.drawImage(img, 0, 0, 8, 8)
+        const d = x.getImageData(0, 0, 8, 8).data; const sum = [0, 0, 0]
+        for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += d[i + k]
+        done(paleRgb(sum[0] / 64, sum[1] / 64, sum[2] / 64))
+      } catch { done(false) }
+    }
+    img.src = url
+  })
 }
 
 /** The light on the cover's foil: a bright band cut to the foil's own shape, so only the foil shines. */

@@ -3,6 +3,14 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.91.1 (2026-12-25)
+
+**"Tap me" can be read on a pale envelope.** The words on a wax-sealed flap were always cream, so on ivory or blush paper they all but vanished. The page now looks at the paper and draws the words in dark ink when it is pale.
+
+- DETECTOR: none. Open a card with a pale `envelope_paper:`.
+- REMEDY: bump. The paper's host must allow the page's origin (CORS), else the words stay cream.
+- TESTS: `src/reader/voice-ecard.test.tsx`, "the words on the flap turn to ink".
+
 ## 0.91.0 (2026-12-25)
 
 **A voice eCard takes its own materials.** `envelope_paper:` draws the envelope in the sender's own paper, with foil on its folds and a wax seal. `liner:` lines the flap and the back. `foil:` names the shining part of the cover, and a light passes over that shape and nothing else. Until now a card's envelope was one of twelve papers in the package, and its cover was a flat picture. A card with none of the three lines draws exactly as before.

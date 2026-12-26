@@ -314,6 +314,7 @@ export const STATIONERY_CSS = `
 .ve-fold-foil { overflow: hidden; }
 .ve-flap-shade { transition: opacity 0.35s 0.6s ease; }
 .ve-stationery .ve-hover-text { margin-bottom: 178px; color: #fbe7b0; letter-spacing: 0.02em; text-shadow: 0 1px 2px rgba(30, 0, 6, 0.8), 0 0 14px rgba(30, 0, 6, 0.5); }
+.ve-stationery.ve-pale .ve-hover-text { color: #3a2412; text-shadow: 0 0 8px rgba(255, 250, 235, 0.9); }
 .ve-stationery .ve-wax { top: 192px; width: 92px; height: 92px; margin-left: -46px; background: none; box-shadow: none; }
 .ve-stationery .ve-wax > * { max-width: none; max-height: none; }
 .ve-stationery .ve-wax .ve-wax-body { position: absolute; inset: 0; width: 100%; height: 100%; filter: drop-shadow(0 5px 6px rgba(18, 0, 4, 0.6)) drop-shadow(0 1px 1px rgba(18, 0, 4, 0.5)); }
