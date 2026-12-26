@@ -137,13 +137,14 @@ const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;
 // screen, so a page of videos does not download them all on open.
 // A video the reader starts shows its first frame before play: `#t=0.001` makes iOS Safari, and every
 // browser that otherwise waits for play, paint that frame instead of an empty box (#19). A src that
-// already names a time keeps it.
+// already names a time keeps it. A video with a poster takes no time: once a video is moved off 0 the
+// browser draws its frame and never the poster, and that frame is often nearly empty.
 const firstFrame = (src: string) => (src.includes('#') ? src : `${src}#t=0.001`)
 
 // A video's preview image (#19): the image's title `poster:<url>`, as in
 // `![sound: A film](./media/film.mp4 "poster: ./media/film.poster.jpg")`. A film that opens on a
-// fade from black has a black first frame, so `#t=0.001` alone still shows a dark box; the poster
-// shows its title card. Only an http(s) url or a path is taken (react-markdown's own url check, the
+// fade from black has a black first frame, so that frame alone is a dark box; the poster shows its
+// title card. Only an http(s) url or a path is taken (react-markdown's own url check, the
 // one every image on the page passes); anything else draws no poster. The publisher uploads a
 // local poster and rewrites its path, as it does the video's.
 const POSTER = /^poster:\s*(\S+)\s*$/i
@@ -160,7 +161,7 @@ function InlineVideo({ src, label, title }: { src: string; label: string; title?
   const poster = p ? ` poster="${escapeAttr(p)}"` : ''
   // `sound:` in the alt is a moment to watch: controls and sound, started by the reader.
   const html = SOUND.test(label)
-    ? `<video src="${escapeAttr(firstFrame(src))}"${poster} aria-label="${escapeAttr(label.replace(SOUND, ''))}" data-artifact-media="${name}" controls playsinline preload="metadata" class="block w-full"></video>`
+    ? `<video src="${escapeAttr(p ? src : firstFrame(src))}"${poster} aria-label="${escapeAttr(label.replace(SOUND, ''))}" data-artifact-media="${name}" controls playsinline preload="metadata" class="block w-full"></video>`
     : `<video src="${escapeAttr(src)}"${poster} aria-label="${escapeAttr(label)}" data-artifact-video data-artifact-media="${name}" muted loop playsinline preload="metadata" disablepictureinpicture class="block w-full"></video>`
   return <span className="my-6 block overflow-hidden rounded-lg border border-[color:var(--a-line)]" dangerouslySetInnerHTML={{ __html: html }} />
 }

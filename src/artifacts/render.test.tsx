@@ -281,6 +281,7 @@ describe('broadcast media', () => {
     const sound = html('![sound: A film](https://cdn.example.com/x/film.abc12345.mp4 "poster: https://cdn.example.com/x/film.poster.def67890.jpg")')
     expect(sound).toContain('poster="https://cdn.example.com/x/film.poster.def67890.jpg"')
     expect(sound).toContain('controls')
+    expect(sound).toContain('src="https://cdn.example.com/x/film.abc12345.mp4"') // moved off 0, it would draw its frame, not the poster
     const loop = html('![The stack](https://cdn.example.com/x/stack.abc12345.mp4 "poster:/media/stack.poster.webp")')
     expect(loop).toContain('poster="/media/stack.poster.webp"')
     expect(loop).toContain('muted loop')
