@@ -3,6 +3,14 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.91.2 (2026-12-26)
+
+**A video with a poster shows the poster before play.** The page moved every `sound:` video to its first moment, so that a phone shows a frame and not an empty box. A video that has been moved draws that frame in place of its poster, and the first frame of a film is often nearly empty. A video with a poster now starts at 0 and shows it.
+
+- DETECTOR: a `sound:` video with a `poster:` whose `currentTime` is 0.001 before anyone plays it.
+- REMEDY: bump.
+- TESTS: `src/artifacts/render.test.tsx`, "a video titled poster:<url>".
+
 ## 0.91.1 (2026-12-25)
 
 **"Tap me" can be read on a pale envelope.** The words on a wax-sealed flap were always cream, so on ivory or blush paper they all but vanished. The page now looks at the paper and draws the words in dark ink when it is pale.
