@@ -20,8 +20,14 @@ Firestore), and optionally `@google-cloud/storage >= 7` for uploaded files.
 `template/hub/` is a complete Next.js app that serves one operator's pages from a Google Cloud
 project they own (Firebase App Hosting, Firestore, Cloud Storage, Google and Microsoft sign-in on
 their own domain), configured entirely by environment variables. It ships in the tarball so anyone
-can deploy a hub without access to any private repository. Supersuit's `create-or-update-my-artifact-hub`
-copies it out of the package, runs `npm install` and deploys it; its own
+can deploy a hub without access to any private repository.
+
+**To set one up with your own coding agent**, give it
+[Set up your own superartifact hub](https://github.com/SupersuitUp/artifacts/blob/main/docs/set-up-your-own-hub.md):
+the whole way from an empty Google Cloud account to a first page. Then
+[Make a voice eCard](https://github.com/SupersuitUp/artifacts/blob/main/docs/make-a-voice-ecard.md).
+
+Supersuit's `create-or-update-my-superartifact-hub` does the same by itself: it copies the folder out of the package, runs `npm install` and deploys it; its own
 [README](./template/hub/README.md) lists every variable. The template pins this package's own
 version (`npm version` keeps it in step), and `npm run test:template` packs the package, installs
 the template from the tarball outside this repo and runs `next build` on it.
@@ -1596,6 +1602,9 @@ export const config = { matcher: ['/:id([a-z0-9]{8})'] }
 Any per-reader page served to a known unfurl fetcher (or a request with no user agent) carries its text only: no media, no signed URL, no reader's note, no cookie. `readHeader` on `createArtifactRoutes` reads the agent (default through `next/headers`). `DELETE /api/artifacts/<id>` removes the page's files from both buckets (`deletePage`), then its readers, their notes and views and every comment, before the record, and keeps the record (502) if the files could not go, so it can be run again.
 
 ## Voice eCards (`template: voice-ecard`)
+
+[Make a voice eCard](https://github.com/SupersuitUp/artifacts/blob/main/docs/make-a-voice-ecard.md)
+walks a coding agent through one card: the letter, the voice, the art, the publish and the link.
 
 A voice eCard is a greeting card that arrives in an envelope. The envelope floats over a scene; a
 hover (a mouse) or a tap (a finger) opens its flap and lifts the letter; a click or a second tap
