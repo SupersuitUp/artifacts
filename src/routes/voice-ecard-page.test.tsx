@@ -17,6 +17,7 @@ import type { ArtifactRecord, ArtifactStore, SaveInput } from '../artifacts/stor
 import { ENVELOPE_PAPER, IVORY_SEAL, LINER_PAPER } from '../artifacts/voice-ecard-assets.js'
 import { PLAIN_INK, voiceEcardLook, GILDED, recordingName, letterText, verseText } from '../artifacts/voice-ecard-page.js'
 import { memoryRecipientsStore, summarizeViews } from '../artifacts/recipients-store.js'
+import { VoiceEcard, type VoiceEcardProps } from '../reader/voice-ecard.js'
 import { ridSig } from '../artifacts/recipients.js'
 import { mergeCommentsState } from '../artifacts/comments.js'
 
@@ -31,6 +32,13 @@ const card = (over: Partial<ArtifactRecord> = {}): Partial<ArtifactRecord> => ({
 async function page(rec: Partial<ArtifactRecord>, over = {}) {
   const r = createArtifactRoutes(testConfig({ store: memoryArtifactStore([rec]), state: createMemoryStateStore(), ...over }))
   return renderToStaticMarkup(await r.Page({ params: Promise.resolve({ id: rec.id! }) } as never))
+}
+
+/** The props a page hands the scene: the server draws the envelope closed, so the letter is not in its HTML. */
+const sceneIn = (n: any): VoiceEcardProps | undefined => Array.isArray(n) ? n.map(sceneIn).find(Boolean) : !n || typeof n !== 'object' ? undefined : n.type === VoiceEcard ? n.props : sceneIn(n.props?.children)
+async function scene(rec: Partial<ArtifactRecord>) {
+  const r = createArtifactRoutes(testConfig({ store: memoryArtifactStore([rec]), state: createMemoryStateStore() }))
+  return sceneIn(await r.Page({ params: Promise.resolve({ id: rec.id! }) } as never))
 }
 
 describe('the page a voice eCard is', () => {
@@ -144,10 +152,11 @@ describe('the page a voice eCard is', () => {
     expect(verseText(md)).toBe('Roses are red,\nviolets blue,\n\nthank you\nRobin.')
     expect(verseText('> A *quiet* line  \n**bold** line\\\n')).toBe('A quiet line\nbold line')
     const words = ['Roses', 'are', 'red,', 'violets', 'blue,', 'thank', 'you', 'Robin.'].map((w, i) => ({ w, s: i, e: i + 0.5, ...(i === 4 ? { br: 1 as const } : {}) }))
-    const verse = await page(card({ cover: undefined, markdown: md, voiceEcard: { ...card().voiceEcard!, words, layout: 'verse' } }))
-    expect(verse).toMatch(/ve-preview">Roses are red,</)
-    const prose = await page(card({ cover: undefined, markdown: md, voiceEcard: { ...card().voiceEcard!, words } }))
-    expect(prose).toMatch(/ve-preview">Roses are red, violets blue,</)
+    // The envelope shows the card's front and none of its words (0.92.0), so what the scene is handed is read off it.
+    const verse = async (layout?: 'verse') => (await scene(card({ cover: undefined, markdown: md, voiceEcard: { ...card().voiceEcard!, words, ...(layout ? { layout } : {}) } })))!.verse
+    expect(await verse('verse')).toBe(verseText(md))
+    expect(await verse()).toBeUndefined()
+    expect(await page(card({ cover: undefined, markdown: md }))).not.toContain('Roses are red')
   })
   it('names: off on the card draws the page with no To or From label', async () => {
     const html = await page(card({ voiceEcard: { ...card().voiceEcard!, names: false } }))
@@ -214,8 +223,9 @@ describe('no comments on a voice eCard, one way to answer', () => {
     const recipients = memoryRecipientsStore()
     const greeted = card({ id: 'card2345', cover: undefined, links: 'per-reader', to: 'Friend', markdown: 'Thank you.\n', voiceEcard: { from: 'Sam', occasion: 'thanksgiving', envelope: 'gold', mark: true, names: false, greeting: 'reader' } })
     const [testy, owner, group, sneaky] = await recipients.add('card2345', [{ label: 'Testy McTest' }, { label: 'Sam', owner: true }, { label: 'Early users', group: true }, { label: '<b>Bold</b> Hacker' }])
-    const open = async (rec: Partial<ArtifactRecord>, rid: string) => renderToStaticMarkup(await createArtifactRoutes(testConfig({ store: memoryArtifactStore([rec]), state: createMemoryStateStore(), recipients, recipientSecret: () => RS }))
-      .Page({ params: Promise.resolve({ id: 'card2345' }), searchParams: Promise.resolve({ r: `${rid}.${ridSig(RS, 'card2345', rid)}` }) } as never))
+    const served = async (rec: Partial<ArtifactRecord>, rid: string) => createArtifactRoutes(testConfig({ store: memoryArtifactStore([rec]), state: createMemoryStateStore(), recipients, recipientSecret: () => RS }))
+      .Page({ params: Promise.resolve({ id: 'card2345' }), searchParams: Promise.resolve({ r: `${rid}.${ridSig(RS, 'card2345', rid)}` }) } as never)
+    const open = async (rec: Partial<ArtifactRecord>, rid: string) => { const page = await served(rec, rid); return `${sceneIn(page)!.greeting ?? ''} ${renderToStaticMarkup(page)}` }
     const html = await open(greeted, testy.rid)
     expect(html).toContain('Dear Testy,')
     expect(html).not.toContain('McTest')

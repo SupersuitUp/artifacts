@@ -20,8 +20,14 @@ Firestore), and optionally `@google-cloud/storage >= 7` for uploaded files.
 `template/hub/` is a complete Next.js app that serves one operator's pages from a Google Cloud
 project they own (Firebase App Hosting, Firestore, Cloud Storage, Google and Microsoft sign-in on
 their own domain), configured entirely by environment variables. It ships in the tarball so anyone
-can deploy a hub without access to any private repository. Supersuit's `create-or-update-my-artifact-hub`
-copies it out of the package, runs `npm install` and deploys it; its own
+can deploy a hub without access to any private repository.
+
+**To set one up with your own coding agent**, give it
+[Set up your own superartifact hub](https://github.com/SupersuitUp/artifacts/blob/main/docs/set-up-your-own-hub.md):
+the whole way from an empty Google Cloud account to a first page. Then
+[Make a voice eCard](https://github.com/SupersuitUp/artifacts/blob/main/docs/make-a-voice-ecard.md).
+
+Supersuit's `create-or-update-my-superartifact-hub` does the same by itself: it copies the folder out of the package, runs `npm install` and deploys it; its own
 [README](./template/hub/README.md) lists every variable. The template pins this package's own
 version (`npm version` keeps it in step), and `npm run test:template` packs the package, installs
 the template from the tarball outside this repo and runs `next build` on it.
@@ -1597,6 +1603,9 @@ Any per-reader page served to a known unfurl fetcher (or a request with no user 
 
 ## Voice eCards (`template: voice-ecard`)
 
+[Make a voice eCard](https://github.com/SupersuitUp/artifacts/blob/main/docs/make-a-voice-ecard.md)
+walks a coding agent through one card: the letter, the voice, the art, the publish and the link.
+
 A voice eCard is a greeting card that arrives in an envelope. The envelope floats over a scene; a
 hover (a mouse) or a tap (a finger) opens its flap and lifts the letter; a click or a second tap
 takes the card out. The folded card rises (800 ms), swings open as its spine slides to the middle
@@ -1638,7 +1647,7 @@ Thank you for this year.
 | `envelope_paper:` | (0.91.0) Your own envelope paper: an image that tiles, in place of a named paper. The envelope is drawn as stationery, with foil on its folds and a gold wax seal. Draw paper only: no folds, no shadows and no edges. |
 | `liner:` | (0.91.0) Your own liner for the inside of the flap and the back: an image that tiles. |
 | `foil:` | (0.91.0) The shining part of the cover: a WebP or PNG on a clear background, the same shape and size as `cover:`. A light passes over those parts of the front every few seconds, and over nothing else. Needs `cover:`. A reader who asked for less motion sees it still. |
-| `cover:` | The wrap: a landscape image whose RIGHT half is the front cover, drawn on the 3:4 front. Without one the front is the envelope paper with To and From. |
+| `cover:` | The wrap: a landscape image whose RIGHT half is the front cover, drawn on the 3:4 front. Without one the front is the letter's paper with a foil rule and the page's `Mark`, or the sender's initial (0.92.0). Whichever it is, that front is what stands out of the opened envelope: never a name, never the letter's words. |
 | `inner:` | The inside-left page's art. |
 | `background:` | The scene behind the envelope. Without one, a night-blue ground. |
 | `cinemagraph:` | A Flixel cinemagraph id, played behind the envelope instead of the still scene. |
@@ -1647,7 +1656,7 @@ Thank you for this year.
 | `audio:` | The mixed voice-over-music file. Draws "Listen to the letter". |
 | `timings:` | The words, timed in the mixed file: a list of `{w, s, e, br?}` (`br: 1` ends a paragraph), as BlessOut's mixer writes it, or the https address of a JSON file holding one (a bare list or `{ words: [...] }`). Needs `audio:`. When the list is inline and the body has words, the two must say the same words, or the publish is refused naming the first word where they part. |
 | `mark:` | `false` drops the small "Made with Supersuit" line under the closed envelope and on the letter. Default `true`. `mark: none` on the page does the same, and so does a hub whose routes config says `supersuitCredit: false` (then no card on that hub shows it, whatever the page says). |
-| `names:` | `off` hides every "To:" and "From:" label: on the letter in an envelope with no `cover:`, on the open card, and on a front with no `cover:`. Use it when the letter already greets the reader and signs off. `to:` is still required (it names the reader for links). Default `on`. |
+| `names:` | `off` hides the "To:" and "From:" labels on the open card. Use it when the letter already greets the reader and signs off. `to:` is still required (it names the reader for links). Default `on`. |
 | `greeting:` | `reader` greets each reader by name: opened through one named reader's per-reader link, the letter's first line is "Dear <first name>,", the first word of that link's label, in the letter's own face. One shared card then greets every person it is sent to. The owner's link, a group link, a forward, or a label whose first word is not a name (markup, an address, a number) draws no greeting. Only that one word of the label reaches the page. Default `off`. |
 
 | `layout:` | `verse` keeps every line break of the body as a line of the letter, so a poem's lines stay lines inside a stanza. The body's words are matched to the timings' words in order (the rule the publish check uses), so the read-along still lights word by word; stanzas stay where the timings' `br: 1` paragraph ends are. A body whose words do not match the timings draws the letter as before. Without the line, the letter is drawn exactly as before. |

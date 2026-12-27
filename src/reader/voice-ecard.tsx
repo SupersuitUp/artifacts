@@ -19,7 +19,7 @@
 // listened; the letter shrinks to fit but never below readable, and scrolls past that.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
-  CLOSE_MS, FADE_MS, WRAP_FRONT, cardBox, closeSpot, letterFromText, letterParagraphs, letterPreview, withLines, nextPhase, reachedLastWord, readAlong,
+  CLOSE_MS, FADE_MS, WRAP_FRONT, cardBox, closeSpot, letterFromText, letterParagraphs, withLines, nextPhase, reachedLastWord, readAlong,
   spreadGeom, tiltHint, viewportSize, wordState, REF_PAGE, REF_LETTER_FONT, type Box, type VoiceEcardPhase, type VoiceEcardTiming,
   onePage, pocketSpot, nextGiftPhase, verseBreaks, withVerse, GIFT_GLINT_AFTER_MS, GIFT_RESERVE, type GiftPhase, type VoiceEcardGift,
 } from '../artifacts/voice-ecard.js'
@@ -127,18 +127,36 @@ const Foil = ({ id }: { id: string }) => (
     <stop offset=".6" stopColor="#b98528" /><stop offset=".8" stopColor="#f4dc94" /><stop offset="1" stopColor="#a87722" />
   </linearGradient>
 )
-/** The flap's edge, foiled, with a second fine line inside it. Drawn in the flap, so it turns with it. */
-function FlapFoil({ tip }: { tip: number }) {
+/** The flap's edge, foiled, with a second fine line inside it on the outside of the paper. Drawn on both sides of the
+ *  flap, so it turns with it. */
+function FlapFoil({ tip, inside }: { tip: number; inside?: boolean }) {
   const c = tip / 5
+  const id = inside ? 've-foil-flap-in' : 've-foil-flap'
   return (
     <svg className="ve-flap-foil" viewBox={`0 0 400 ${tip + 50}`} style={{ aspectRatio: `400 / ${tip + 50}` }} aria-hidden>
-      <defs><Foil id="ve-foil-flap" /></defs>
-      <path d={`M0 0C50 ${c} 150 ${tip} 200 ${tip}C250 ${tip} 350 ${c} 400 0`} fill="none" stroke="url(#ve-foil-flap)" strokeWidth="6" />
-      <path d={`M31 6C78 ${c + 12} 160 ${tip - 13} 200 ${tip - 13}C240 ${tip - 13} 322 ${c + 12} 369 6`} fill="none" stroke="url(#ve-foil-flap)" strokeWidth=".9" opacity=".85" />
+      <defs><Foil id={id} /></defs>
+      <path d={`M0 0C50 ${c} 150 ${tip} 200 ${tip}C250 ${tip} 350 ${c} 400 0`} fill="none" stroke={`url(#${id})`} strokeWidth="6" />
+      {inside ? null : <path d={`M31 6C78 ${c + 12} 160 ${tip - 13} 200 ${tip - 13}C240 ${tip - 13} 322 ${c + 12} 369 6`} fill="none" stroke={`url(#${id})`} strokeWidth=".9" opacity=".85" />}
     </svg>
   )
 }
-/** The two lower folds' edges, foiled, and the shadows the folds and the flap throw on the paper below. */
+/** Where two papers touch (0.92.0): a thin dark line under the pocket's open edge, the same on both sides, and one under
+ *  the side fold that lies over the other. The light is above, so the pocket's own shadow falls behind it, out of sight. */
+function FoldDepth({ h }: { h: number }) {
+  const shape = { viewBox: `0 0 400 ${h}`, style: { aspectRatio: `400 / ${h}` } }
+  return (
+    <>
+      <svg className="ve-mouth-shade" {...shape} aria-hidden>
+        <defs><filter id="ve-touch" x="-5%" y="-10%" width="110%" height="120%"><feGaussianBlur stdDeviation="1.7" /></filter></defs>
+        <path d={`M0 -1L200 ${h / 2 - 1}L400 -1`} fill="none" stroke="#140306" strokeOpacity=".34" strokeWidth="3.4" filter="url(#ve-touch)" />
+      </svg>
+      <svg className="ve-seam-shade" {...shape} aria-hidden>
+        <path d={`M0 ${h - 1.5}L200 ${h / 2 - 1.5}`} fill="none" stroke="#140306" strokeOpacity=".4" strokeWidth="4" filter="url(#ve-touch)" />
+      </svg>
+    </>
+  )
+}
+/** The two lower folds' edges, foiled, and the soft shadow the closed flap throws on them. */
 /** Plain paper folds: a thin lit edge where a side fold meets the other, and the flap's soft shadow. No foil. */
 function FoldShade({ h, tip }: { h: number; tip: number }) {
   const c = tip / 5
@@ -147,11 +165,10 @@ function FoldShade({ h, tip }: { h: number; tip: number }) {
     <>
       <svg className="ve-fold-foil" {...shape} aria-hidden>
         <defs><filter id="ve-fold-soft" x="-10%" y="-20%" width="120%" height="140%"><feGaussianBlur stdDeviation="5" /></filter></defs>
-        <path d={`M0 ${h + 5}L400 5`} stroke="#3a0503" strokeOpacity=".34" strokeWidth="7" filter="url(#ve-fold-soft)" />
         <path d={`M0 ${h}L400 0`} stroke="#ffd9cc" strokeOpacity=".2" strokeWidth=".9" />
       </svg>
       <svg className="ve-flap-shade" {...shape} aria-hidden>
-        <path d={`M0 0C50 ${c} 150 ${tip + 7} 200 ${tip + 7}C250 ${tip + 7} 350 ${c} 400 0Z`} fill="#2a0302" fillOpacity=".55" filter="url(#ve-fold-soft)" />
+        <path d={`M0 0C50 ${c} 150 ${tip + 7} 200 ${tip + 7}C250 ${tip + 7} 350 ${c} 400 0Z`} fill="#2a0302" fillOpacity=".42" filter="url(#ve-fold-soft)" />
       </svg>
     </>
   )
@@ -166,13 +183,12 @@ function FoldFoil({ h, tip }: { h: number; tip: number }) {
           <Foil id="ve-foil-fold" />
           <filter id="ve-fold-soft" x="-10%" y="-20%" width="120%" height="140%"><feGaussianBlur stdDeviation="5" /></filter>
         </defs>
-        <path d={`M0 ${h - 8}L400 -8`} stroke="#1d0207" strokeOpacity=".42" strokeWidth="8" filter="url(#ve-fold-soft)" />
         <path d={`M0 0L200 ${h / 2}`} stroke="url(#ve-foil-fold)" strokeWidth="1.6" />
         <path d={`M0 ${h}L400 0`} stroke="url(#ve-foil-fold)" strokeWidth="1.8" />
         <path d={`M.7 0V${h - 4}Q.7 ${h - 0.7} 4 ${h - 0.7}H396Q399.3 ${h - 0.7} 399.3 ${h - 4}V0`} fill="none" stroke="url(#ve-foil-fold)" strokeWidth="1.4" />
       </svg>
       <svg className="ve-flap-shade" {...shape} aria-hidden>
-        <path d={`M0 0C50 ${c} 150 ${tip + 8} 200 ${tip + 8}C250 ${tip + 8} 350 ${c} 400 0Z`} fill="#160105" fillOpacity=".75" filter="url(#ve-fold-soft)" />
+        <path d={`M0 0C50 ${c} 150 ${tip + 8} 200 ${tip + 8}C250 ${tip + 8} 350 ${c} 400 0Z`} fill="#160105" fillOpacity=".5" filter="url(#ve-fold-soft)" />
       </svg>
     </>
   )
@@ -183,6 +199,9 @@ function StopIcon() { return <svg viewBox="0 0 14 14" aria-hidden><rect x="2.5" 
 function MicIcon() { return <svg viewBox="0 0 14 14" aria-hidden><rect x="4.5" y="1" width="5" height="8" rx="2.5" fill="currentColor" /><path d="M2.5 6.5a4.5 4.5 0 0 0 9 0M7 11v2" stroke="currentColor" strokeWidth="1.4" fill="none" strokeLinecap="round" /></svg> }
 function CloseIcon() { return <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg> }
 
+/** The longest the envelope waits for its papers before it shows without them. */
+const PAPERS_MS = 2500
+
 export function VoiceEcard(p: VoiceEcardProps) {
   const [phase, setPhase] = useState<VoiceEcardPhase>('idle')
   const [from, setFrom] = useState<Box | null>(null)
@@ -190,6 +209,7 @@ export function VoiceEcard(p: VoiceEcardProps) {
   const [flap, setFlap] = useState(false)
   const [touch, setTouch] = useState(false)
   const [resizing, setResizing] = useState(false)
+  const [waiting, setWaiting] = useState(false)
   const [calm, setCalm] = useState(false)
   // Bumped on every resize and rotation so the open geometry re-lays out instead of going stale.
   const [tick, setTick] = useState(0)
@@ -202,6 +222,7 @@ export function VoiceEcard(p: VoiceEcardProps) {
   // viewport metrics update, so measure again once it settles (350 ms and 900 ms).
   useEffect(() => {
     let raf = 0
+    let width = window.innerWidth
     let quiet: ReturnType<typeof setTimeout> | undefined
     const settles: ReturnType<typeof setTimeout>[] = []
     const bump = () => setTick((t) => t + 1)
@@ -211,7 +232,10 @@ export function VoiceEcard(p: VoiceEcardProps) {
       settles.splice(0).forEach(clearTimeout)
       settles.push(setTimeout(bump, 350), setTimeout(bump, 900))
       setTouch(isTouch())
-      // The envelope hides while the window is being dragged, and comes back 150 ms after.
+      // The envelope hides while the window is being dragged, and comes back 150 ms after. A phone's toolbar
+      // sliding away changes only the height, and must not blink the envelope out in the middle of its opening.
+      if (window.innerWidth === width) return
+      width = window.innerWidth
       setResizing(true)
       clearTimeout(quiet)
       quiet = setTimeout(() => setResizing(false), 150)
@@ -229,10 +253,24 @@ export function VoiceEcard(p: VoiceEcardProps) {
     }
   }, [])
 
-  // Warm the card art while the envelope idles, so the fold never opens over an unloaded image.
+  // Warm the inside page while the envelope idles, so the fold never opens over an unloaded image.
   useEffect(() => {
-    for (const src of [p.cover, p.inner]) if (src) { const img = new window.Image(); img.src = src }
-  }, [p.cover, p.inner])
+    if (p.inner) { const img = new window.Image(); img.src = p.inner }
+  }, [p.inner])
+
+  // The envelope shows once its papers are drawn, so its inside never fills in after the flap is up. Art that is slow or
+  // broken holds it back PAPERS_MS at most.
+  useEffect(() => {
+    const papers = [p.envelope, p.liner, p.cover && `url(${JSON.stringify(p.cover)})`].map((v) => /url\((["']?)(.+?)\1\)/.exec(v || '')?.[2]).filter((v): v is string => !!v)
+    const drawn = papers.map((src) => { const img = new window.Image(); img.src = src; return img.decode?.().catch(() => {}) })
+    if (!drawn.some(Boolean)) return
+    let live = true
+    const show = () => { if (live) setWaiting(false) }
+    setWaiting(true)
+    const t = setTimeout(show, PAPERS_MS)
+    void Promise.all(drawn).then(show)
+    return () => { live = false; clearTimeout(t) }
+  }, [p.envelope, p.liner, p.cover])
 
   // The scene is the page: nothing scrolls behind it.
   useEffect(() => {
@@ -277,6 +315,20 @@ export function VoiceEcard(p: VoiceEcardProps) {
   }, [phase, p.cover])
   const close = useCallback(() => setPhase((ph) => (ph === 'open' ? 'closing' : ph)), [])
 
+  // A second tap that comes while the flap is still opening waits for the letter to stand clear of the pocket, then takes
+  // it out: flown at once, the card came up through closed paper. A flap closed again meanwhile drops the wait.
+  const openNow = useRef(open)
+  openNow.current = open
+  const lifting = useRef(false)
+  const takeOut = () => {
+    const rise = letterRef.current?.getAnimations?.().find((a) => (a as CSSTransition).transitionProperty === 'transform')
+    if (!rise) { open(); return }
+    if (lifting.current) return
+    lifting.current = true
+    setFlap(true)
+    rise.finished.then(() => openNow.current(), () => {}).finally(() => { lifting.current = false })
+  }
+
   // The letter, or the flap over it: on a phone the first tap opens the flap and the second takes
   // the card out; with a mouse the hover already opened it.
   // Decided by the press itself, never by guessing the device: a finger's first tap opens the flap,
@@ -286,7 +338,7 @@ export function VoiceEcard(p: VoiceEcardProps) {
   const onLetter = (e: React.MouseEvent | React.KeyboardEvent) => {
     e.stopPropagation()
     if (pointer.current === 'touch' && !flap) { setFlap(true); return }
-    open()
+    takeOut()
   }
 
   // The timers between phases.
@@ -377,11 +429,10 @@ export function VoiceEcard(p: VoiceEcardProps) {
     '--ve-env': p.envelope, '--ve-liner': p.liner, '--ve-paper': p.paper, '--ve-foil': p.foil, '--ve-navy': p.navy,
     '--ve-face': p.face, '--ve-face-style': p.italic ? 'italic' : 'normal', '--ve-title': p.title,
   } as CSSProperties
-  // The envelope shows what is coming and never says it (0.85.0): with a cover, the card's own front rising out of
-  // it; without one, the letter's first line. The letter is read on the open card only.
-  const lines = (p.verse !== undefined ? letterLinesFor(p.words ?? [], p.letter, p.verse).map((q) => q.map((l) => l.map((x) => x.word).join(' ')).join('\n')).join('\n')
-    : p.words?.length ? letterPreview(p.words) : withLines(letterFromText(p.letter)).map((q) => q.map((l) => l.map((x) => x.word).join(' ')).join('\n')).join('\n')).split('\n').filter(Boolean)
-  const peek = p.greeting ?? (lines.length > 1 ? lines[0] : '')
+  // What stands out of the envelope is the front of the card, always, and the same front flies out of it (0.92.0): the
+  // cover, or with none a plain front with the sender's mark. Never a name and never a word of the letter.
+  const bareFront = p.cover ? null : <div className="ve-bare-front"><i className="ve-bare-mark">{p.seal ?? initialOf(p.from)}</i></div>
+  const tip = p.cover ? FITTED.flap : 150
   const helper = touch ? 'Tap me' : 'Hover over me'
   // The words on the flap are cream, which a pale paper of the sender's own swallows: there they are ink (0.91.1).
   const [pale, setPale] = useState(false)
@@ -407,11 +458,9 @@ export function VoiceEcard(p: VoiceEcardProps) {
         <div aria-hidden className={`ve-card3d ${phase === 'rising' ? 've-rising' : phase === 'opening' ? 've-opening' : phase === 'zooming' || phase === 'open' ? 've-zooming' : 've-closing'}`} style={phase === 'rising' && p.cover ? { ...flyer, transform: `rotate(${flown ? 0 : -90}deg)`, clipPath: flown ? LIFT_CLIP.end : LIFT_CLIP.start } : flyer}>
           <div className="ve-base" />
           <div className={`ve-fold${foldOpen ? ' is-open' : ''}`}>
-            <div className="ve-front" style={p.cover ? { backgroundImage: `url(${JSON.stringify(p.cover)})`, ...WRAP_FRONT } : { backgroundImage: p.envelope, backgroundSize: 'cover' }}>
+            <div className="ve-front" style={p.cover ? { backgroundImage: `url(${JSON.stringify(p.cover)})`, ...WRAP_FRONT } : undefined}>
               {p.cover ? <Sheen art={p.foilArt} /> : null}
-              {p.cover || p.names === false ? null : (
-                <div className="ve-cover-fallback"><p><strong>To: {p.to}</strong></p><p><strong>From: {p.from}</strong></p></div>
-              )}
+              {bareFront}
             </div>
             <div className="ve-back" style={p.inner ? { backgroundImage: `url(${JSON.stringify(p.inner)})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined} />
           </div>
@@ -423,24 +472,33 @@ export function VoiceEcard(p: VoiceEcardProps) {
           <div className={`ve-hover${flap ? ' is-open' : ''}${phase === 'rising' || phase === 'opening' || phase === 'zooming' ? ' ve-receding' : ''}${phase === 'closing' ? ' ve-returning' : ''}${resizing ? ' ve-resizing' : ''}`}
             onPointerDownCapture={onPress} onClick={() => { if (pointer.current === 'touch') setFlap((f) => !f) }}>
             <div className="ve-container">
-              <div className={`ve-li${flap ? ' is-open' : ''}`} ref={envRef} role="button" tabIndex={0}
+              <div className={`ve-li${flap ? ' is-open' : ''}${waiting ? ' is-waiting' : ''}`} ref={envRef} role="button" tabIndex={0}
                 aria-label={`A card for ${p.to} from ${p.from}. Open it.`}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open() } }}>
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); takeOut() } }}>
                 <div className="ve-mail">
                   <div className="ve-env-back"><div className="ve-env-inner" /></div>
-                  <div ref={letterRef} className="ve-letter" onClick={onLetter} style={{ visibility: phase !== 'idle' ? 'hidden' : undefined }}>
-                    {p.cover ? <div className="ve-letter-front" style={{ backgroundImage: `url(${JSON.stringify(p.cover)})` }}><Sheen art={p.foilArt} /></div> : null}
-                    {p.cover || p.names === false ? null : <>
-                      <p className="ve-to"><strong>To: {p.to}</strong></p>
-                      <p className="ve-from"><strong>From: {p.from}</strong></p>
-                    </>}
-                    {p.cover ? null : <p className="ve-preview">{peek.length > 80 ? `${peek.slice(0, 80).trimEnd()}...` : peek}</p>}
+                  <div className="ve-pocket">
+                    <div ref={letterRef} className="ve-letter" onClick={onLetter} style={{ visibility: phase !== 'idle' ? 'hidden' : undefined }}>
+                      {p.cover ? <div className="ve-letter-front" style={{ backgroundImage: `url(${JSON.stringify(p.cover)})` }}><Sheen art={p.foilArt} /></div> : null}
+                      {bareFront}
+                    </div>
                   </div>
-                  <div className="ve-top-fold" onClick={onLetter}><span className="ve-hover-text">{helper}</span>{p.wax ? <FlapFoil tip={p.cover ? FITTED.flap : 150} /> : null}</div>
-                  <div className="ve-top-fold-back" onClick={onLetter} />
+                  <div className="ve-flap">
+                    <div className="ve-flap-turn">
+                      <div className="ve-flap-side">
+                        <div className="ve-top-fold" onClick={onLetter}><span className="ve-hover-text">{helper}</span>{p.wax ? <FlapFoil tip={tip} /> : null}</div>
+                        <div className="ve-flap-light" aria-hidden><i /></div>
+                      </div>
+                      <div className="ve-flap-side is-inside">
+                        <div className="ve-flap-in" onClick={onLetter}><div className="ve-top-fold-back" />{p.wax ? <FlapFoil tip={tip} inside /> : null}</div>
+                        <div className="ve-flap-light" aria-hidden><i /></div>
+                      </div>
+                    </div>
+                  </div>
                   <div className="ve-right-fold" onClick={onLetter} />
                   <div className="ve-left-fold" onClick={onLetter} />
-                  {p.wax ? <FoldFoil h={p.cover ? FITTED.h : 200} tip={p.cover ? FITTED.flap : 150} /> : p.matte ? <FoldShade h={p.cover ? FITTED.h : 200} tip={p.cover ? FITTED.flap : 150} /> : null}
+                  {p.wax || p.matte ? <FoldDepth h={p.cover ? FITTED.h : 200} /> : null}
+                  {p.wax ? <FoldFoil h={p.cover ? FITTED.h : 200} tip={tip} /> : p.matte ? <FoldShade h={p.cover ? FITTED.h : 200} tip={tip} /> : null}
                   {p.wax || p.matte ? (
                     <div className="ve-seal ve-wax" aria-hidden>
                       <img className="ve-wax-body" src={p.wax ?? p.matte} alt="" draggable={false} />
@@ -501,11 +559,13 @@ function isPale(url: string): Promise<boolean> {
     img.onerror = () => done(false)
     img.onload = () => {
       try {
-        const c = document.createElement('canvas'); c.width = c.height = 8
-        const x = c.getContext('2d')!; x.drawImage(img, 0, 0, 8, 8)
-        const d = x.getImageData(0, 0, 8, 8).data; const sum = [0, 0, 0]
+        // Safari picks single points where Chrome blends, and 64 points of a gold leaf fell on the dark side of the line.
+        const n = 64
+        const c = document.createElement('canvas'); c.width = c.height = n
+        const x = c.getContext('2d')!; x.drawImage(img, 0, 0, n, n)
+        const d = x.getImageData(0, 0, n, n).data; const sum = [0, 0, 0]
         for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += d[i + k]
-        done(paleRgb(sum[0] / 64, sum[1] / 64, sum[2] / 64))
+        done(paleRgb(sum[0] / (n * n), sum[1] / (n * n), sum[2] / (n * n)))
       } catch { done(false) }
     }
     img.src = url

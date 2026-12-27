@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { paleRgb, VoiceEcard, type VoiceEcardProps } from './voice-ecard.js'
-import { FITTED, FITTED_CSS, STATIONERY_CSS, VOICE_ECARD_CSS } from './voice-ecard-css.js'
+import { FITTED, FITTED_CSS, FLAP, MATTE_CSS, STATIONERY_CSS, VOICE_ECARD_CSS } from './voice-ecard-css.js'
 import { LISTENED } from './page-bridge.js'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
@@ -90,8 +90,9 @@ describe('the opening, on BlessOut\'s clock', () => {
   it('the scene recedes while the card flies, and the card art was warmed while it idled', async () => {
     const made: string[] = []
     vi.stubGlobal('Image', class { set src(v: string) { made.push(v) } })
-    render({ inner: 'https://cdn.example.com/inner.webp' })
-    expect(made).toEqual(['https://cdn.example.com/wrap.webp', 'https://cdn.example.com/inner.webp'])
+    render({ inner: 'https://cdn.example.com/inner.webp', liner: "url('/liner.webp')" })
+    // The envelope's own papers too, so its lining is drawn before the flap can lift (0.92.0).
+    expect([...made].sort()).toEqual(['/liner.webp', 'data:image/webp;base64,AA', 'https://cdn.example.com/inner.webp', 'https://cdn.example.com/wrap.webp'])
     click(q('.ve-letter'))
     expect(q('.ve-hover')!.className).toContain('ve-receding')
   })
@@ -214,7 +215,6 @@ describe('the letter on the open card', () => {
   it('the sign-off breaks after its comma, on the card, every word still timed', async () => {
     const words: VoiceEcardTiming[] = [...WORDS.slice(0, 3), { w: 'you.', s: 5.95, e: 6.4, br: 1 }, { w: 'With', s: 7, e: 7.2 }, { w: 'love,', s: 7.25, e: 7.6 }, { w: 'Sam.', s: 7.7, e: 8 }]
     render({ words })
-    expect(q('.ve-preview')).toBeNull()
     click(q('.ve-letter'))
     await openAll()
     const last = [...document.querySelectorAll('[data-voice-ecard-letter] p')].at(-1)!
@@ -325,9 +325,8 @@ describe('the letter on the open card', () => {
     expect(q('[data-voice-reply]')).toBeNull()
     expect(document.body.textContent).not.toContain('Made with Supersuit')
   })
-  it('names: false draws no To or From label: not on the envelope\'s letter, the open card, or a cover-less front', async () => {
+  it('names: false draws no To or From label on the open card', async () => {
     render({ names: false, cover: undefined })
-    expect(q('.ve-letter')!.textContent).not.toMatch(/To:|From:/)
     click(q('.ve-letter'))
     await advance(800)
     expect(document.body.textContent).not.toMatch(/To:|From:/)
@@ -361,11 +360,122 @@ describe('the letter on the open card', () => {
   })
   it('on close the seal is pressed on only once the flap is down', () => {
     const rule = (name: string) => VOICE_ECARD_CSS.split(`\n.${name} {`)[1].split('}')[0]
-    const flap = /transition: transform ([\d.]+)s ([\d.]+)s/.exec(rule('ve-top-fold'))!
+    const flap = /transition: transform ([\d.]+)s ([\d.]+)s/.exec(rule('ve-flap-turn'))!
     const down = Number(flap[1]) + Number(flap[2])
     const seal = [.../transition: ([^;]+);/.exec(rule('ve-seal'))![1].matchAll(/(?:opacity|transform) [\d.]+s ([\d.]+)s/g)].map((m) => Number(m[1]))
     expect(seal).toHaveLength(2)
     for (const wait of seal) expect(wait).toBeGreaterThanOrEqual(down)
+  })
+  it('the flap is one sheet with two sides: the paper turns, and nothing on a clock picks the side', () => {
+    // 0.91: the outside and the liner were two sheets on the same turn, and a z-index timer swapped them 0.1s after
+    // edge-on, so the raised flap flashed its outside colour before the liner appeared.
+    render({ wax: 'data:image/webp;base64,AA' })
+    const turn = q('.ve-flap > .ve-flap-turn')!
+    expect([...turn.children].map((c) => c.className)).toEqual(['ve-flap-side', 've-flap-side is-inside'])
+    expect(q('.ve-flap-side:not(.is-inside) .ve-top-fold')).not.toBeNull()
+    expect(q('.ve-flap-side.is-inside .ve-flap-in .ve-top-fold-back')).not.toBeNull()
+    const rule = (name: string) => VOICE_ECARD_CSS.split(`\n.${name} {`)[1].split('}')[0]
+    expect(rule('ve-flap-turn')).toContain('transform-style: preserve-3d')
+    expect(rule('ve-flap-side')).toContain('backface-visibility: hidden')
+    for (const side of ['ve-flap-side', 've-flap-side.is-inside', 've-top-fold, .ve-flap-in', 've-top-fold-back']) expect(rule(side)).not.toMatch(/transition|z-index|opacity|visibility: visible/)
+    // What flattens the 3D in WebKit stays off the stage and the turning sheet.
+    for (const name of ['ve-flap', 've-flap-turn']) expect(rule(name)).not.toMatch(/clip-path|filter|opacity|overflow/)
+  })
+  it('the raised flap drops behind the letter after it is edge-on and before the letter rises, and comes back before it is edge-on again', () => {
+    expect(FLAP.under).toBeGreaterThan(FLAP.turn / 2)
+    expect(FLAP.under).toBeLessThan(FLAP.rise)
+    expect(FLAP.over).toBeLessThan(FLAP.wait + FLAP.turn / 2)
+    // Edge-on is half the time only while the turn is symmetric.
+    const ease = /\.ve-flap-turn \{[^}]*cubic-bezier\(([^)]+)\)/.exec(VOICE_ECARD_CSS)![1].split(',').map(Number)
+    expect(ease[0] + ease[2]).toBeCloseTo(1)
+    expect(ease[1] + ease[3]).toBeCloseTo(1)
+  })
+  it('the letter moves and is never resized while it rises, on any envelope', () => {
+    for (const css of [VOICE_ECARD_CSS, FITTED_CSS]) {
+      const opening = css.split('\n').filter((l) => /(is-open|:hover|:focus-visible) \.ve-letter/.test(l))
+      expect(opening.length).toBeGreaterThan(0)
+      for (const l of opening) expect(l).not.toContain('height')
+    }
+  })
+  it('the closed envelope hides the whole letter: the pocket cuts it off at the envelope\'s bottom edge', () => {
+    render({ cover: undefined })
+    expect(q('.ve-pocket > .ve-letter')).not.toBeNull()
+    const pocket = VOICE_ECARD_CSS.split('\n.ve-pocket {')[1].split('}')[0]
+    expect(pocket).toMatch(/clip-path: inset\(-\d+px -\d+px 0\)/)
+    // The pocket itself never takes the tap; the letter in it does.
+    expect(pocket).toContain('pointer-events: none')
+    expect(VOICE_ECARD_CSS).toContain('.ve-pocket > * { pointer-events: auto; }')
+  })
+  it('the envelope arrives whole: nothing inside it fades in on its own', () => {
+    const rule = (name: string) => VOICE_ECARD_CSS.split(`\n.${name} {`)[1].split('}')[0]
+    for (const part of ['ve-env-inner', 've-letter']) expect(rule(part)).not.toMatch(/animation|opacity/)
+    // Only what the compositor can move on its own changes while the flap turns.
+    expect(rule('ve-letter')).toMatch(/transition: transform [^,;]+\([^)]*\);/)
+  })
+  it('the envelope waits for its papers, and shows without them when they are slow', async () => {
+    let drawn = () => {}
+    const decode = vi.fn(() => new Promise<void>((r) => { drawn = r }))
+    ;(window.Image.prototype as any).decode = decode
+    try {
+      render({ cover: undefined })
+      expect(q('.ve-li')!.classList.contains('is-waiting')).toBe(true)
+      await act(async () => { drawn() })
+      expect(q('.ve-li')!.classList.contains('is-waiting')).toBe(false)
+      document.body.innerHTML = ''
+      render({ cover: undefined })
+      expect(q('.ve-li')!.classList.contains('is-waiting')).toBe(true)
+      await advance(2500)
+      expect(q('.ve-li')!.classList.contains('is-waiting')).toBe(false)
+    } finally { delete (window.Image.prototype as any).decode }
+  })
+  it('a second tap while the flap is still opening waits for the letter to rise, then takes it out once', async () => {
+    render()
+    let risen = () => {}
+    const finished = new Promise<void>((r) => { risen = r })
+    tap(q('.ve-top-fold'))
+    ;(q('.ve-letter') as any).getAnimations = () => [{ transitionProperty: 'transform', finished }]
+    tap(q('.ve-letter')); tap(q('.ve-letter'))
+    expect(phase()).toBe('idle')
+    await act(async () => { risen() })
+    expect(phase()).toBe('rising')
+  })
+  it('a flap closed again before the letter has risen drops the waiting tap', async () => {
+    render()
+    let cancel = () => {}
+    const finished = new Promise<void>((_, no) => { cancel = () => no(new Error('cancelled')) })
+    tap(q('.ve-top-fold'))
+    ;(q('.ve-letter') as any).getAnimations = () => [{ transitionProperty: 'transform', finished }]
+    tap(q('.ve-letter'))
+    await act(async () => { cancel() })
+    expect(phase()).toBe('idle')
+  })
+  it('a phone toolbar sliding away does not blink the envelope out; a change of width does', () => {
+    size(390, 844)
+    render()
+    size(390, 780)
+    act(() => { window.dispatchEvent(new Event('resize')) })
+    expect(q('.ve-resizing')).toBeNull()
+    size(844, 390)
+    act(() => { window.dispatchEvent(new Event('resize')) })
+    expect(q('.ve-resizing')).not.toBeNull()
+  })
+  it('the open pocket has a thin line on both sides of its mouth, under the folds, and no wide smear over the card', () => {
+    for (const over of [{ wax: 'data:image/webp;base64,AA' }, { matte: 'data:image/webp;base64,AA' }]) {
+      const el = render(over)
+      const mouth = el.querySelector('.ve-mouth-shade path')!
+      const [x0, y0, x1, y1, x2, y2] = mouth.getAttribute('d')!.match(/-?[\d.]+/g)!.map(Number)
+      expect([x0, x1, x2]).toEqual([0, 200, 400])
+      expect(y0).toBe(y2)
+      expect(y1).toBeGreaterThan(y0)
+      for (const p of el.querySelectorAll('.ve-fold-foil path[filter], .ve-mouth-shade path, .ve-seam-shade path')) expect(Number(p.getAttribute('stroke-width'))).toBeLessThanOrEqual(4)
+    }
+    for (const css of [STATIONERY_CSS, MATTE_CSS]) expect(css).toMatch(/\.ve-mouth-shade \{ z-index: 5; \}/)
+  })
+  it('the light is above: the envelope\'s shadow is drawn in at the sides, so none rims its top edge', () => {
+    const shadows = [...VOICE_ECARD_CSS.matchAll(/\.ve-env-back \{[^}]*box-shadow: ([^;]+);/g)].map((m) => m[1])
+    expect(shadows).toHaveLength(2)
+    for (const one of shadows) for (const [, y, blur, spread] of one.matchAll(/0 (\d+)px (\d+)px (-?\d+)px/g)) expect(Number(y) - Number(blur) - Number(spread)).toBeGreaterThanOrEqual(-2)
+    for (const css of [STATIONERY_CSS, MATTE_CSS]) expect(css).not.toMatch(/\.ve-env-back \{[^}]*box-shadow/)
   })
   it('a stationery envelope is foiled along its folds and closed with wax: the seal pressed in, else the initial', () => {
     render({ wax: 'data:image/webp;base64,AA', seal: <img data-test-mark src="/m.png" alt="" /> })
@@ -425,11 +535,19 @@ describe('what the envelope shows before the card is opened (0.85.0)', () => {
     await advance(700)
     expect(s().transform).toBe('')
   })
-  it('a card with no cover shows its first line only', () => {
-    render({ cover: undefined })
+  it('a card with no cover shows its front too: the sender\'s mark, never a name or a word of the letter', async () => {
+    render({ cover: undefined, seal: <svg data-test-mark /> })
     expect(q('.ve-root')!.classList.contains('ve-fitted')).toBe(false)
-    expect(q('.ve-preview')!.textContent).toBe('Dear Robin,')
-    expect(q('.ve-letter')!.textContent).not.toContain('Thank you')
+    expect(q('.ve-letter .ve-bare-front [data-test-mark]')).not.toBeNull()
+    expect(q('.ve-letter')!.textContent).toBe('')
+    // The front that stood in the envelope is the front that flies out.
+    const front = q('.ve-letter')!.innerHTML
+    click(q('.ve-letter'))
+    expect(q('.ve-card3d .ve-front')!.innerHTML).toBe(front)
+  })
+  it('with no cover and no mark, the front carries the sender\'s initial', () => {
+    render({ cover: undefined })
+    expect(q('.ve-letter')!.textContent).toBe('S')
   })
 })
 

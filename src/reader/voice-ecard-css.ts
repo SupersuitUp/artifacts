@@ -9,6 +9,20 @@
 // BlessOut rule was declared twice (`.letterImage`, `.animatedMail`), the later one is the one the
 // browser applied, so it is the one kept. Additions are marked ADDED.
 
+/** The flap's clock, in seconds (0.92.0). `turn` is the whole swing and is symmetric, so the paper stands edge-on at half
+ *  of it. `under` is when the raised flap drops behind the letter: past edge-on, where it covers nothing, and before
+ *  `rise`, when the letter starts up. Closing waits (`wait`) for the letter to go down, then comes back `over` the folds
+ *  before it is edge-on again. No timer picks which side of the paper shows: the turn does. */
+export const FLAP = { turn: 0.7, under: 0.5, rise: 0.54, lift: 0.55, wait: 0.34, over: 0.44 } as const
+const TURN_EASE = 'cubic-bezier(0.45, 0, 0.55, 1)'
+/** The shadows, from one soft light above (0.92.0). What stands in front throws its shadow DOWN: the envelope's falls
+ *  under it and never rims its top, and the pocket's falls behind the pocket, so its open edge shows only the thin dark
+ *  line of two papers touching (FoldDepth), the same on both sides. The lifted card has a shadow and a little warmth. */
+const UNDER = '0 26px 34px -18px rgba(0, 0, 0, 0.5), 0 5px 10px -3px rgba(0, 0, 0, 0.3)'
+const UNDER_PHONE = '0 13px 17px -9px rgba(0, 0, 0, 0.5), 0 3px 5px -2px rgba(0, 0, 0, 0.3)'
+const LIFTED = '0 1px 3px rgba(0, 0, 0, 0.3), 0 5px 14px -2px rgba(0, 0, 0, 0.26), 0 0 26px rgba(255, 246, 214, 0.2)'
+const FLAP_DOWN = +(FLAP.wait + FLAP.turn).toFixed(2)
+
 export const VOICE_ECARD_CSS = String.raw`
 @keyframes ve-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
 @keyframes ve-fade-in { 0% { opacity: 0; } 100% { opacity: 1; } }
@@ -27,45 +41,74 @@ export const VOICE_ECARD_CSS = String.raw`
 
 .ve-stage { position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; justify-content: center; align-items: center; }
 
-/* The envelope */
+/* The envelope arrives whole: the lining and the letter used to fade in on their own, for up to 2.5s, so a quick tap opened
+   an envelope whose inside was still appearing (0.92.0). Only .ve-li fades, once its papers are drawn (.is-waiting). */
 .ve-hover { display: inline-block; transition: transform 1s ease-in-out; width: 0; }
 .ve-container { display: flex; justify-content: center; align-items: center; height: 100%; min-height: fit-content; }
-.ve-li { position: relative; width: 600px; height: 400px; cursor: pointer; opacity: 0; animation: ve-float 3s ease-in-out infinite, ve-fade-in 1s ease-in-out; animation-delay: 0.5s, 0.5s; animation-fill-mode: forwards; transition: all 0.6s cubic-bezier(0.165, 0.84, 0.44, 1); outline: none; }
-.ve-mail { position: absolute; height: 300px; width: 400px; max-width: 100vw; transition: 0.4s; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-.ve-env-back { position: absolute; top: 100px; left: 0; width: 100%; min-width: 400px; height: calc(100% - 100px); background-color: #ffcccb; background-image: var(--ve-env); background-size: cover; filter: brightness(1.1); z-index: 1; box-shadow: 0 30px 60px rgba(0, 0, 0, 0.5), 0 10px 20px rgba(0, 0, 0, 0.3); }
-.ve-env-inner { position: absolute; top: 0; left: 20px; right: 20px; width: calc(100% - 40px); min-width: 320px; height: 100%; background-color: #fff0ee; background-image: var(--ve-liner); background-size: cover; z-index: 2; transform: rotateY(180deg) scaleX(-1); opacity: 0; animation: ve-fade-in 2s ease-in-out forwards; animation-delay: 0.5s; }
+.ve-li { position: relative; width: 600px; height: 400px; cursor: pointer; opacity: 0; animation: ve-float 3s ease-in-out infinite, ve-fade-in 1s ease-in-out; animation-delay: 0.5s, 0.5s; animation-fill-mode: forwards; outline: none; }
+.ve-li.is-waiting { visibility: hidden; animation-play-state: paused; }
+/* The envelope sinks as it opens. While it is hovered its top reaches up, so a pointer at the edge stays on it and the flap never flutters. */
+.ve-li::before { content: ''; position: absolute; inset: 0; }
+.ve-mail { position: absolute; height: 300px; width: 400px; max-width: 100vw; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.ve-env-back { position: absolute; top: 100px; left: 0; width: 100%; min-width: 400px; height: calc(100% - 100px); background-color: #ffcccb; background-image: var(--ve-env); background-size: cover; filter: brightness(1.1); z-index: 1; box-shadow: ${UNDER}; }
+.ve-env-inner { position: absolute; top: 0; left: 20px; right: 20px; width: calc(100% - 40px); min-width: 320px; height: 100%; background-color: #fff0ee; background-image: var(--ve-liner); background-size: cover; z-index: 2; transform: rotateY(180deg) scaleX(-1); }
 .ve-left-fold { position: absolute; bottom: 0; width: 200px; height: 200px; transform: rotate(180deg); background-color: #e35449; background-image: var(--ve-env); background-size: cover; z-index: 6; clip-path: polygon(0 49%, 100% 0, 100% 100%); }
 .ve-right-fold { position: absolute; bottom: 0; right: 0; width: 400px; height: 200px; transform: scale(-1, 1); background-color: #e35449; background-image: var(--ve-env); background-size: cover; z-index: 7; clip-path: polygon(0 100%, 100% 100%, 0 0); }
-.ve-top-fold { position: absolute; top: 100px; width: 400px; height: 100%; transform-origin: top center; transition: transform 0.6s 0.4s ease-in-out, z-index 0s 0.6s; z-index: 8; display: flex; justify-content: center; align-items: center; background-color: #e35449; background-image: var(--ve-env); background-size: cover; clip-path: path('M 0 0 L 400 0 C 350 30, 250 150, 200 150 C 150 150, 50 30, 0 0'); filter: brightness(0.92); }
-.ve-top-fold-back { position: absolute; top: 100px; width: 400px; height: 100%; transform-origin: top center; transform: rotateX(0deg); z-index: 7; background-color: #fff0ee; background-image: var(--ve-liner); background-size: cover; clip-path: path('M 20 0 L 380 0 C 335 27, 245 135, 200 135 C 155 135, 65 27, 20 0'); transition: transform 0.6s 0.4s ease-in-out, z-index 0s 0.6s; opacity: 0; animation: ve-fade-in 2s ease-in-out forwards; animation-delay: 0.5s; }
-.ve-letter { position: absolute; top: 40%; bottom: 0; left: 40px; width: 320px; height: 80px; background: white; background-image: var(--ve-paper); background-size: cover; padding: 20px; transform: translateZ(1px); z-index: 2; overflow: hidden; opacity: 0; animation: ve-fade-in 1s ease-in-out 1s forwards; box-shadow: 0 -15px 25px rgba(0, 0, 0, 0.3); transition: transform 0.4s, height 0.4s, box-shadow 0.3s; font-family: var(--ve-face); font-style: var(--ve-face-style); color: #09164d; }
+/* The flap is one sheet of paper with two sides (0.92.0): .ve-top-fold is the paper's outside, .ve-flap-in its inside
+   with the liner on it, each on a .ve-flap-side, and .ve-flap-turn swings the sheet on its fold. The eye is level with
+   the fold, so the sides change over exactly edge-on. WebKit keeps the 3D only while nothing on .ve-flap or
+   .ve-flap-turn clips, fades or filters: that belongs inside a side. The layers exist before the first tap
+   (will-change), so nothing is drawn while the flap moves. A browser draws a layer that turns in perspective at its own
+   size and stretches it, so a side is laid out at twice the size and halved: the paper stays sharp on the way up. A side is only as tall as the
+   flap's point (112% of 200%), which nearly halves what the phone keeps in memory. */
+.ve-flap { position: absolute; top: 100px; left: 0; width: 400px; height: 100%; z-index: 8; pointer-events: none; -webkit-perspective: 1300px; perspective: 1300px; -webkit-perspective-origin: 50% 0; perspective-origin: 50% 0; transition: z-index 0s ${FLAP.over}s; }
+.ve-flap-turn { position: absolute; inset: 0; transform-origin: 50% 0; -webkit-transform-style: preserve-3d; transform-style: preserve-3d; will-change: transform; transition: transform ${FLAP.turn}s ${FLAP.wait}s ${TURN_EASE}; }
+.ve-flap-side { position: absolute; top: 0; left: 0; width: 200%; height: 112%; overflow: hidden; transform-origin: 0 0; -webkit-transform: translateZ(0.1px) scale(0.5); transform: translateZ(0.1px) scale(0.5); -webkit-backface-visibility: hidden; backface-visibility: hidden; will-change: transform; }
+.ve-flap-side.is-inside { -webkit-transform: translateX(50%) rotateY(180deg) translateZ(0.1px) scale(0.5); transform: translateX(50%) rotateY(180deg) translateZ(0.1px) scale(0.5); }
+.ve-top-fold, .ve-flap-in, .ve-flap-light i { position: absolute; top: 0; left: 0; width: 50%; height: calc(100% / 1.12); transform: scale(2); transform-origin: 0 0; clip-path: path('M 0 0 L 400 0 C 350 30, 250 150, 200 150 C 150 150, 50 30, 0 0'); }
+.ve-top-fold, .ve-flap-in { pointer-events: auto; background-color: #e35449; background-image: linear-gradient(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.08)), var(--ve-env); background-size: auto, cover; }
+.ve-top-fold { display: flex; justify-content: center; align-items: center; }
+.ve-top-fold-back { position: absolute; inset: 0; background-color: #fff0ee; background-image: var(--ve-liner); background-size: cover; clip-path: path('M 20 0 L 380 0 C 335 27, 245 135, 200 135 C 155 135, 65 27, 20 0'); }
+/* The light is above: the outside catches it as it tips up, and the inside comes round out of shadow. */
+.ve-flap-light { position: absolute; inset: 0; pointer-events: none; will-change: opacity; opacity: 0; transition: opacity ${FLAP.turn / 2}s ${+(FLAP.wait + FLAP.turn / 2).toFixed(2)}s ease-out; }
+.ve-flap-light i { background: linear-gradient(to bottom, rgba(255, 244, 226, 0.03), rgba(255, 244, 226, 0.16) 52%); }
+.is-inside .ve-flap-light { opacity: 1; transition: opacity ${FLAP.turn / 2}s ${FLAP.wait}s ease-in; }
+.is-inside .ve-flap-light i { background: linear-gradient(to bottom, rgba(14, 4, 6, 0.66), rgba(14, 4, 6, 0.38) 52%); }
+/* The pocket holds the letter and cuts it off at the envelope's bottom edge, so a letter longer than the envelope is hidden
+   while it rests, and only its transform moves (its height used to grow as it rose, which laid the page out every frame). */
+.ve-pocket { position: absolute; inset: 0; z-index: 2; pointer-events: none; -webkit-clip-path: inset(-400px -80px 0); clip-path: inset(-400px -80px 0); }
+.ve-pocket > * { pointer-events: auto; }
+.ve-letter { position: absolute; top: 40%; bottom: 0; left: 40px; width: 320px; height: 232px; background: white; background-image: var(--ve-paper); background-size: cover; padding: 20px; transform: translateZ(1px); z-index: 2; overflow: hidden; box-shadow: ${LIFTED}; will-change: transform; transition: transform 0.4s cubic-bezier(0.4, 0, 0.6, 1); font-family: var(--ve-face); font-style: var(--ve-face-style); color: #09164d; }
 .ve-letter p { margin: 0.2rem 0; }
-.ve-to, .ve-from { font-size: 1rem; color: #09164d; margin: 0.2rem 0; }
-.ve-preview { white-space: pre-line; line-height: 1.3; font-size: 1.3rem; margin-top: 0.6rem !important; }
-.ve-hover-text { margin-bottom: 100px; font-size: 18px; color: white; white-space: nowrap; pointer-events: none; opacity: 1; font-family: var(--ve-title); font-style: italic; transition: opacity 2s ease 1s; text-shadow: 0 0 10px rgba(0, 0, 0, 0.5), 0 0 20px rgba(0, 0, 0, 0.3), 0 0 30px rgba(0, 0, 0, 0.1); }
+.ve-hover-text { margin-bottom: 100px; font-size: 18px; color: white; white-space: nowrap; pointer-events: none; opacity: 1; font-family: var(--ve-title); font-style: italic; will-change: opacity; transition: opacity 1.2s ease ${FLAP_DOWN}s; text-shadow: 0 0 10px rgba(0, 0, 0, 0.5), 0 0 20px rgba(0, 0, 0, 0.3), 0 0 30px rgba(0, 0, 0, 0.1); }
 .ve-shadow { display: none; }
 
 /* Opening the flap: hover where there is a mouse; a tap (.is-open) where there is not. Keyboard
    focus opens it too (ADDED: BlessOut could not be opened from a keyboard). */
 .ve-hover.is-open { transform: translateY(40px); }
-.ve-li.is-open .ve-top-fold, .ve-li:focus-visible .ve-top-fold { transform: rotateX(180deg); z-index: 0; transition: transform 0.6s ease-in-out, z-index 0s 0.4s; }
-.ve-li.is-open .ve-top-fold-back, .ve-li:focus-visible .ve-top-fold-back { transform: rotateX(180deg); z-index: 1; transition: transform 0.6s ease-in-out, z-index 0s 0.4s; }
-.ve-li.is-open .ve-letter, .ve-li:focus-visible .ve-letter { height: 250px; transform: translateY(-150px); z-index: 3; box-shadow: 0 0 15px rgb(255, 248, 211), 0 0 25px rgb(255, 248, 211); transition: transform 0.4s 0.6s, height 0.4s 0.5s, box-shadow 0.3s 0.6s; }
+.ve-li.is-open .ve-flap, .ve-li:focus-visible .ve-flap { z-index: 1; transition: z-index 0s ${FLAP.under}s; }
+.ve-li.is-open .ve-flap-turn, .ve-li:focus-visible .ve-flap-turn { transform: rotateX(180deg); transition: transform ${FLAP.turn}s ${TURN_EASE}; }
+.ve-li.is-open .ve-flap-light, .ve-li:focus-visible .ve-flap-light { opacity: 1; transition: opacity ${FLAP.turn / 2}s ease-in; }
+.ve-li.is-open .is-inside .ve-flap-light, .ve-li:focus-visible .is-inside .ve-flap-light { opacity: 0; transition: opacity ${FLAP.turn / 2}s ${FLAP.turn / 2}s ease-out; }
+.ve-li.is-open .ve-letter, .ve-li:focus-visible .ve-letter { transform: translateY(-132px); transition: transform ${FLAP.lift}s ${FLAP.rise}s cubic-bezier(0.22, 0.8, 0.3, 1); }
 .ve-li.is-open .ve-hover-text, .ve-li:focus-visible .ve-hover-text { opacity: 0; transition: opacity 0.2s ease; }
 @media (hover: hover) {
   .ve-hover:hover { transform: translateY(40px); }
-  .ve-li:hover .ve-top-fold { transform: rotateX(180deg); z-index: 0; transition: transform 0.6s ease-in-out, z-index 0s 0.4s; }
-  .ve-li:hover .ve-top-fold-back { transform: rotateX(180deg); z-index: 1; transition: transform 0.6s ease-in-out, z-index 0s 0.4s; }
-  .ve-li:hover .ve-letter { height: 250px; transform: translateY(-150px); z-index: 3; box-shadow: 0 0 15px rgb(255, 248, 211), 0 0 25px rgb(255, 248, 211); transition: transform 0.4s 0.6s, height 0.4s 0.5s, box-shadow 0.3s 0.6s; }
+  .ve-li:hover .ve-flap { z-index: 1; transition: z-index 0s ${FLAP.under}s; }
+  .ve-li:hover .ve-flap-turn { transform: rotateX(180deg); transition: transform ${FLAP.turn}s ${TURN_EASE}; }
+  .ve-li:hover .ve-flap-light { opacity: 1; transition: opacity ${FLAP.turn / 2}s ease-in; }
+  .ve-li:hover .is-inside .ve-flap-light { opacity: 0; transition: opacity ${FLAP.turn / 2}s ${FLAP.turn / 2}s ease-out; }
+  .ve-li:hover .ve-letter { transform: translateY(-132px); transition: transform ${FLAP.lift}s ${FLAP.rise}s cubic-bezier(0.22, 0.8, 0.3, 1); }
+  .ve-li:hover::before { top: -56px; }
   .ve-li:hover .ve-hover-text { opacity: 0; transition: opacity 0.2s ease; }
 }
 
 /* ADDED: the sender's brand mark as a wax seal on the flap's point, lifted off as the flap opens. On close it is pressed on
-   once the flap is down (0.4s wait + 0.6s fold = 1s), never before it. */
+   once the flap is down (FLAP.wait + FLAP.turn), never before it. */
 .ve-seal { position: absolute; left: 50%; top: 222px; width: 46px; height: 46px; margin-left: -23px; z-index: 9; border-radius: 50%; display: flex; align-items: center; justify-content: center; pointer-events: none;
   background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--ve-foil) 70%, white) 0%, var(--ve-foil) 45%, color-mix(in srgb, var(--ve-foil) 60%, black) 100%);
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45), inset 0 0 0 3px color-mix(in srgb, var(--ve-foil) 75%, black), inset 0 1px 2px rgba(255, 255, 255, 0.5);
-  color: color-mix(in srgb, var(--ve-foil) 35%, black); transition: opacity 0.12s 1s ease, transform 0.26s 1s cubic-bezier(0.3, 0, 0.3, 1); }
+  color: color-mix(in srgb, var(--ve-foil) 35%, black); will-change: transform, opacity; transition: opacity 0.12s ${FLAP_DOWN}s ease, transform 0.26s ${FLAP_DOWN}s cubic-bezier(0.3, 0, 0.3, 1); }
 .ve-seal svg, .ve-seal img { width: 24px; height: 24px; max-width: 24px; max-height: 24px; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.35)); }
 .ve-seal > * { max-width: 26px; max-height: 26px; overflow: hidden; }
 .ve-li.is-open .ve-seal, .ve-li:focus-visible .ve-seal { opacity: 0; transform: translateY(-6px) scale(1.22); transition: opacity 0.2s ease, transform 0.3s ease; }
@@ -82,23 +125,22 @@ export const VOICE_ECARD_CSS = String.raw`
 @media (max-width: 767px) {
   .ve-li { width: 300px !important; height: 200px !important; }
   .ve-mail { height: 150px !important; width: 200px !important; }
-  .ve-env-back { top: 50px !important; height: calc(100% - 50px) !important; min-width: 200px !important; width: 200px !important; max-width: 200px !important; box-shadow: 0 15px 30px rgba(0, 0, 0, 0.4), 0 5px 10px rgba(0, 0, 0, 0.2) !important; }
+  .ve-env-back { top: 50px !important; height: calc(100% - 50px) !important; min-width: 200px !important; width: 200px !important; max-width: 200px !important; box-shadow: ${UNDER_PHONE}; }
   .ve-env-inner { top: 1px !important; min-width: 160px !important; width: calc(100% - 20px) !important; left: 10px !important; height: calc(100% - 4px) !important; }
-  .ve-top-fold { top: 50px !important; width: 200px !important; height: 100% !important; clip-path: path('M 0 0 L 200 0 C 175 20, 125 75, 100 75 C 75 75, 25 20, 0 0') !important; }
-  .ve-top-fold-back { top: 51px !important; width: 200px !important; height: 100% !important; clip-path: path('M 10 0 L 190 0 C 167.5 18, 122.5 67.5, 100 67.5 C 77.5 67.5, 32.5 18, 10 0') !important; }
+  .ve-flap { top: 50px; width: 200px; -webkit-perspective: 650px; perspective: 650px; }
+  .ve-top-fold, .ve-flap-in, .ve-flap-light i { clip-path: path('M 0 0 L 200 0 C 175 20, 125 75, 100 75 C 75 75, 25 20, 0 0') !important; }
+  .ve-top-fold-back { clip-path: path('M 10 0 L 190 0 C 167.5 18, 122.5 67.5, 100 67.5 C 77.5 67.5, 32.5 18, 10 0') !important; }
   .ve-left-fold { width: 100px !important; height: 100px !important; }
   .ve-right-fold { width: 200px !important; height: 100px !important; }
-  .ve-letter { left: 20px !important; width: 160px !important; height: 40px !important; padding: 8px !important; }
-  .ve-li.is-open .ve-letter, .ve-li:focus-visible .ve-letter { height: 125px !important; transform: translateY(-80px) !important; }
-  .ve-to, .ve-from { font-size: 0.7rem !important; }
-  .ve-preview { font-size: 0.85rem !important; line-height: 1.3 !important; }
+  .ve-letter { left: 20px !important; width: 160px !important; height: 116px !important; padding: 8px !important; }
+  .ve-li.is-open .ve-letter, .ve-li:focus-visible .ve-letter { transform: translateY(-71px) !important; }
   .ve-hover-text { margin-bottom: 60px !important; font-size: 0.8rem !important; }
   .ve-seal { top: 111px; width: 30px; height: 30px; margin-left: -15px; }
   .ve-seal svg, .ve-seal img { width: 16px; height: 16px; }
   .ve-seal > * { max-width: 17px; max-height: 17px; }
 }
 @media (max-width: 767px) and (hover: hover) {
-  .ve-li:hover .ve-letter { height: 125px !important; transform: translateY(-80px) !important; }
+  .ve-li:hover .ve-letter { transform: translateY(-71px) !important; }
 }
 
 /* The envelope scene falls away while the letter flies, and returns on close */
@@ -121,8 +163,12 @@ export const VOICE_ECARD_CSS = String.raw`
 .ve-front { border-radius: 4px 12px 12px 4px; background-color: #f7f3ea; box-shadow: 0 25px 60px rgba(0, 0, 0, 0.4), 0 0 25px rgba(255, 248, 211, 0.6); display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .ve-back { transform: rotateY(180deg); border-radius: 12px 4px 4px 12px; background: #fffdf5; background-image: var(--ve-paper); background-size: cover; box-shadow: -12px 20px 50px rgba(0, 0, 0, 0.3); }
 .ve-back::after { content: ''; position: absolute; top: 0; bottom: 0; right: 0; width: 26px; background: linear-gradient(to left, rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0)); }
-.ve-cover-fallback { padding: 18px; text-align: center; color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45); font-size: 1.1rem; font-family: var(--ve-face); font-style: var(--ve-face-style); }
-.ve-cover-fallback p { margin: 0.2rem 0; }
+/* The front of a card with no cover: its paper, a foil rule and the sender's mark, or their initial, pressed in foil. */
+.ve-bare-front { position: absolute; inset: 0; container-type: size; display: flex; align-items: center; justify-content: center; border-radius: inherit; background: #fffaf0; background-image: var(--ve-paper); background-size: cover; }
+.ve-bare-front::before { content: ''; position: absolute; inset: 4cqmin; border: max(1px, 0.7cqmin) double color-mix(in srgb, var(--ve-foil) 80%, #5a3d10); border-width: max(3px, 1.6cqmin); border-radius: 3cqmin; }
+.ve-bare-mark { display: flex; align-items: center; justify-content: center; width: 36cqmin; height: 36cqmin; border-radius: 50%; font: italic 400 21cqmin/1 var(--ve-title); color: color-mix(in srgb, var(--ve-foil) 35%, black);
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--ve-foil) 60%, white) 0%, var(--ve-foil) 48%, color-mix(in srgb, var(--ve-foil) 72%, black) 100%); box-shadow: 0 1px 2px rgba(60, 40, 10, 0.4), inset 0 0 0 max(1px, 0.9cqmin) color-mix(in srgb, var(--ve-foil) 72%, black); }
+.ve-bare-mark > * { width: 56%; height: 56%; object-fit: contain; }
 
 /* The open card's letter, pinned over the inside-right page */
 .ve-page-host { position: fixed; z-index: 5; transform-origin: 0 0; box-sizing: border-box; overflow-y: auto; overflow-x: hidden; pointer-events: auto; display: flex; flex-direction: column; animation: ve-fade-in 0.45s ease-out forwards; overscroll-behavior: contain; scrollbar-width: thin; }
@@ -162,7 +208,7 @@ export const VOICE_ECARD_CSS = String.raw`
 /* The card's face is DECLARED on every element that holds its words, with a selector a pack's own
    "[data-pack] p { font-family: <reading face> }" cannot beat (0,2,0+ against 0,1,1): inherited,
    the letter took the pack's sans on CW Maison whatever font: said (issue #18, 0.74.1). */
-[data-voice-ecard] .ve-script, [data-voice-ecard] .ve-script .ve-para, [data-voice-ecard] .ve-letter .ve-preview, [data-voice-ecard] .ve-cover-fallback p, [data-voice-ecard] .ve-names b { font-family: var(--ve-face); font-style: var(--ve-face-style); }
+[data-voice-ecard] .ve-script, [data-voice-ecard] .ve-script .ve-para, [data-voice-ecard] .ve-names b { font-family: var(--ve-face); font-style: var(--ve-face-style); }
 .ve-para:last-child { margin-bottom: 0; }
 .ve-word { transition: color 140ms ease-out, opacity 140ms ease-out; border-radius: 2px; }
 .ve-following .ve-coming { opacity: 0.38; }
@@ -183,7 +229,7 @@ export const VOICE_ECARD_CSS = String.raw`
 /* ADDED: reduced motion. One gentle cross-fade in, one out; nothing flies, floats or flips. */
 @media (prefers-reduced-motion: reduce) {
   .ve-li { animation: ve-fade-in 0.6s ease forwards; }
-  .ve-hover, .ve-top-fold, .ve-top-fold-back, .ve-letter, .ve-seal { transition: none !important; }
+  .ve-hover, .ve-flap, .ve-flap-turn, .ve-flap-light, .ve-flap-shade, .ve-hover-text, .ve-letter, .ve-seal { transition: none !important; }
   .ve-word { transition: none; }
   .ve-tilt-phone { animation: none; }
   .ve-card3d, .ve-rising, .ve-opening, .ve-zooming { transition: opacity 0.32s ease !important; }
@@ -293,6 +339,11 @@ export const GIFT_CSS = String.raw`
 }
 `
 
+/** The dark line where two papers touch: each lies UNDER the paper that makes it, so no shadow falls on the paper in front. */
+const FOLD_DEPTH_CSS = `.ve-mouth-shade, .ve-seam-shade { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; pointer-events: none; overflow: hidden; }
+.ve-mouth-shade { z-index: 5; }
+.ve-seam-shade { z-index: 6; }`
+
 /** An envelope drawn as stationery (`envelope: royal-red`, 0.85.0), on top of VOICE_ECARD_CSS and only on
  *  a card that has one. The paper is one sheet: every fold draws it at one size from one corner, so the
  *  embossing runs across the folds and its light never turns. The wax is a picture; the mark is pressed
@@ -300,19 +351,20 @@ export const GIFT_CSS = String.raw`
 export const STATIONERY_CSS = `
 .ve-stationery { --ve-sheet: 420px; }
 .ve-stationery .ve-container { transform: scale(1.3); }
-.ve-stationery .ve-env-back, .ve-stationery .ve-top-fold { filter: none; background-size: var(--ve-sheet); }
-.ve-stationery .ve-env-back { background-color: #7d0f1d; border-radius: 3px; box-shadow: 0 34px 60px rgba(0, 0, 0, 0.55), 0 12px 22px rgba(0, 0, 0, 0.38); }
+.ve-stationery .ve-env-back { filter: none; background-size: var(--ve-sheet); }
+.ve-stationery .ve-env-back { background-color: #7d0f1d; border-radius: 3px; }
 .ve-stationery .ve-env-inner, .ve-stationery .ve-top-fold-back { background-size: calc(var(--ve-sheet) * 0.62); background-color: #6b4a14; }
-.ve-stationery .ve-env-inner { box-shadow: inset 0 24px 34px -14px rgba(20, 2, 6, 0.85); }
+.ve-stationery .ve-env-inner { box-shadow: inset 0 14px 22px -14px rgba(20, 2, 6, 0.5); }
 .ve-stationery .ve-left-fold, .ve-stationery .ve-right-fold { transform: none; background-color: #8a1020; background-size: auto, var(--ve-sheet); }
 .ve-stationery .ve-left-fold { background-image: linear-gradient(100deg, rgba(20, 0, 5, 0.05), rgba(20, 0, 5, 0.3)), var(--ve-env); clip-path: polygon(0 0, 100% 50.5%, 0 100%); }
 .ve-stationery .ve-right-fold { background-image: linear-gradient(165deg, rgba(255, 210, 190, 0.1), rgba(20, 0, 5, 0.16) 70%), var(--ve-env); clip-path: polygon(0 100%, 100% 100%, 100% 0); }
-.ve-stationery .ve-top-fold { background-color: #9a1426; background-size: auto, var(--ve-sheet); background-image: linear-gradient(180deg, rgba(255, 220, 200, 0.02), rgba(255, 214, 190, 0.17) 46%), var(--ve-env); }
+.ve-stationery .ve-top-fold, .ve-stationery .ve-flap-in { background-color: #9a1426; background-size: auto, var(--ve-sheet); background-image: linear-gradient(180deg, rgba(255, 220, 200, 0.02), rgba(255, 214, 190, 0.17) 46%), var(--ve-env); }
 .ve-flap-foil, .ve-fold-foil, .ve-flap-shade { position: absolute; left: 0; width: 100%; height: auto; aspect-ratio: 2 / 1; pointer-events: none; overflow: visible; }
+${FOLD_DEPTH_CSS}
 .ve-flap-foil { top: 0; }
 .ve-fold-foil, .ve-flap-shade { bottom: 0; z-index: 7; }
 .ve-fold-foil { overflow: hidden; }
-.ve-flap-shade { transition: opacity 0.35s 0.6s ease; }
+.ve-flap-shade { will-change: opacity; transition: opacity 0.3s ${+(FLAP_DOWN - 0.3).toFixed(2)}s ease-in; }
 .ve-stationery .ve-hover-text { margin-bottom: 178px; color: #fbe7b0; letter-spacing: 0.02em; text-shadow: 0 1px 2px rgba(30, 0, 6, 0.8), 0 0 14px rgba(30, 0, 6, 0.5); }
 .ve-stationery.ve-pale .ve-hover-text { color: #3a2412; text-shadow: 0 0 8px rgba(255, 250, 235, 0.9); }
 .ve-stationery .ve-wax { top: 192px; width: 92px; height: 92px; margin-left: -46px; background: none; box-shadow: none; }
@@ -323,8 +375,8 @@ export const STATIONERY_CSS = `
 .ve-wax-light { transform: translate(0.7px, 1.1px); filter: brightness(0) invert(1) sepia(0.5); opacity: 0.55; }
 .ve-wax-dark { filter: brightness(0) invert(0.17) sepia(1) saturate(2.6) hue-rotate(-12deg); opacity: 0.92; }
 .ve-stationery .ve-wax-press img, .ve-stationery .ve-wax-press svg { filter: none; }
-.ve-stationery .ve-li.is-open .ve-flap-shade, .ve-stationery .ve-li:focus-visible .ve-flap-shade { opacity: 0; transition: opacity 0.2s ease; }
-@media (hover: hover) { .ve-stationery .ve-li:hover .ve-flap-shade { opacity: 0; transition: opacity 0.2s ease; } }
+.ve-stationery .ve-li.is-open .ve-flap-shade, .ve-stationery .ve-li:focus-visible .ve-flap-shade { opacity: 0; transition: opacity ${FLAP.turn / 2}s ease-out; }
+@media (hover: hover) { .ve-stationery .ve-li:hover .ve-flap-shade { opacity: 0; transition: opacity ${FLAP.turn / 2}s ease-out; } }
 @media (max-width: 767px) {
   .ve-stationery { --ve-sheet: 260px; }
   .ve-stationery .ve-container { transform: scale(1.55); }
@@ -345,13 +397,13 @@ const fitted = (u: number): string => {
   const px = (n: number) => `${+(n * u).toFixed(2)}px !important`
   const { w, h, flap, card, rise } = FITTED
   const curve = (y: number, inset: number, tip: number) => `path('M ${inset * u} 0 L ${(w - inset) * u} 0 C ${(350 - inset * 0.75) * u} ${y * u}, ${(250 - inset / 4) * u} ${tip * u}, ${200 * u} ${tip * u} C ${(150 + inset / 4) * u} ${tip * u}, ${(50 + inset * 0.75) * u} ${y * u}, ${inset * u} 0') !important`
-  const risen = `transform: translateY(${-rise * u}px) !important; height: ${px(card.h)};`
+  const risen = `transform: translateY(${-rise * u}px) !important;`
   return `
   .ve-fitted .ve-li { height: ${px(h + 200)}; }
   .ve-fitted .ve-mail { height: ${px(h + 100)}; }
   .ve-fitted .ve-left-fold { height: ${px(h)}; }
   .ve-fitted .ve-right-fold { height: ${px(h)}; }
-  .ve-fitted .ve-top-fold { clip-path: ${curve(41, 0, flap)}; }
+  .ve-fitted .ve-top-fold, .ve-fitted .ve-flap-in, .ve-fitted .ve-flap-light i { clip-path: ${curve(41, 0, flap)}; }
   .ve-fitted .ve-top-fold-back { clip-path: ${curve(37, 20, flap - 20)}; }
   .ve-fitted .ve-letter { top: ${px(100 + card.top)}; bottom: auto; left: ${px(card.left)}; width: ${px(card.w)}; height: ${px(card.h)}; padding: 0 !important; background: none; border-radius: ${12 * u}px ${12 * u}px ${4 * u}px ${4 * u}px; }
   .ve-fitted .ve-letter-front { left: ${(card.w - card.h) / 2 * u}px; top: ${(card.h - card.w) / 2 * u}px; width: ${card.h * u}px; height: ${card.w * u}px; }
@@ -385,19 +437,20 @@ export const FITTED_STATIONERY_CSS = `
  *  ivory wax seal with the mark pressed into it. */
 export const MATTE_CSS = `
 .ve-matte { --ve-sheet: 380px; }
-.ve-matte .ve-env-back, .ve-matte .ve-top-fold { filter: none; background-size: var(--ve-sheet); }
-.ve-matte .ve-env-back { background-color: #8a1c18; border-radius: 4px; box-shadow: 0 30px 54px rgba(6, 14, 20, 0.46), 0 9px 18px rgba(6, 14, 20, 0.3); }
+.ve-matte .ve-env-back { filter: none; background-size: var(--ve-sheet); }
+.ve-matte .ve-env-back { background-color: #8a1c18; border-radius: 4px; }
 .ve-matte .ve-env-inner, .ve-matte .ve-top-fold-back { background-image: linear-gradient(180deg, rgba(90, 70, 50, 0.16), rgba(90, 70, 50, 0) 60%); background-color: #f1ece1; }
-.ve-matte .ve-env-inner { box-shadow: inset 0 20px 28px -14px rgba(60, 30, 20, 0.5); clip-path: inset(1px 0 3px); }
+.ve-matte .ve-env-inner { box-shadow: inset 0 14px 22px -14px rgba(60, 30, 20, 0.34); clip-path: inset(1px 0 3px); }
 .ve-matte .ve-left-fold, .ve-matte .ve-right-fold { transform: none; filter: none; background-color: #a3241f; background-size: auto, var(--ve-sheet); }
 .ve-matte .ve-left-fold { background-image: linear-gradient(100deg, rgba(40, 4, 2, 0.02), rgba(40, 4, 2, 0.24)), var(--ve-env); clip-path: polygon(0 0, 100% 50.5%, 0 100%); }
 .ve-matte .ve-right-fold { background-image: linear-gradient(165deg, rgba(255, 220, 200, 0.06), rgba(40, 4, 2, 0.13) 75%), var(--ve-env); clip-path: polygon(0 100%, 100% 100%, 100% 0); }
-.ve-matte .ve-top-fold { background-color: #b22d27; background-size: auto, var(--ve-sheet); background-image: linear-gradient(180deg, rgba(255, 225, 210, 0.01), rgba(255, 220, 200, 0.13) 60%), var(--ve-env); }
+.ve-matte .ve-top-fold, .ve-matte .ve-flap-in { background-color: #b22d27; background-size: auto, var(--ve-sheet); background-image: linear-gradient(180deg, rgba(255, 225, 210, 0.01), rgba(255, 220, 200, 0.13) 60%), var(--ve-env); }
+${FOLD_DEPTH_CSS}
 .ve-fold-foil, .ve-flap-shade { position: absolute; left: 0; bottom: 0; z-index: 7; width: 100%; height: auto; aspect-ratio: 2 / 1; pointer-events: none; overflow: visible; }
 .ve-fold-foil { overflow: hidden; }
-.ve-flap-shade { transition: opacity 0.35s 0.6s ease; }
-.ve-matte .ve-li.is-open .ve-flap-shade, .ve-matte .ve-li:focus-visible .ve-flap-shade { opacity: 0; transition: opacity 0.2s ease; }
-@media (hover: hover) { .ve-matte .ve-li:hover .ve-flap-shade { opacity: 0; transition: opacity 0.2s ease; } }
+.ve-flap-shade { will-change: opacity; transition: opacity 0.3s ${+(FLAP_DOWN - 0.3).toFixed(2)}s ease-in; }
+.ve-matte .ve-li.is-open .ve-flap-shade, .ve-matte .ve-li:focus-visible .ve-flap-shade { opacity: 0; transition: opacity ${FLAP.turn / 2}s ease-out; }
+@media (hover: hover) { .ve-matte .ve-li:hover .ve-flap-shade { opacity: 0; transition: opacity ${FLAP.turn / 2}s ease-out; } }
 .ve-matte .ve-hover-text { color: #f8efe4; font-style: normal; font-weight: 400; letter-spacing: 0.04em; text-shadow: 0 1px 2px rgba(50, 5, 3, 0.45); }
 .ve-matte .ve-wax { width: 72px; height: 72px; margin-left: -36px; background: none; box-shadow: none; }
 .ve-matte .ve-wax > * { max-width: none; max-height: none; }

@@ -413,7 +413,7 @@ describe('a letter\'s greeting and sign-off keep their lines (the operator, 2026
     expect(flat.map((x) => x.index)).toEqual(words.map((_, i) => i))
     expect(flat.map((x) => x.word)).toEqual(words.map((w) => w.w))
   })
-  it('the envelope\'s peek shows the same lines', () => {
+  it('the letter as text keeps the same lines', () => {
     expect(letterPreview(timed('Dear Robin,\nThank you.\nWith love, Sam.'))).toBe('Dear Robin,\nThank you.\nWith love,\nSam.')
   })
 })

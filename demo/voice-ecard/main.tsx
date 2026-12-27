@@ -64,7 +64,10 @@ async function main() {
   const words = (await (await fetch(poem ? '/poem.timings.json' : '/timings.json')).json()) as VoiceEcardTiming[]
   const verse = poem ? (await (await fetch('/poem.txt')).text()).trim() : undefined
   const audio = poem ? '/poem.m4a' : '/card.m4a'
-  const spec: VoiceEcardSpec = { from: 'Sam', occasion: 'thanksgiving', envelope: brand ? 'brand' : 'gold', audio, words, mark: true }
+  const spec: VoiceEcardSpec = { from: 'Sam', occasion: 'thanksgiving', envelope: (brand ? 'brand' : q.get('envelope') ?? 'gold') as VoiceEcardSpec['envelope'], audio, words, mark: true }
+  // ?art=/c1: a real card's own art, from public/c1/ (background, cover, inner, foil, envelope, liner .webp and seal.png; git ignores public/).
+  const art = q.get('art')
+  if (art) Object.assign(spec, { envelope_paper: `${art}/envelope.webp`, liner: `${art}/liner.webp` })
   const look = voiceEcardLook(spec, freedomDefault.type)
   const style = document.createElement('style')
   style.textContent = themeCss(freedomDefault)
@@ -73,9 +76,9 @@ async function main() {
   createRoot(document.getElementById('app')!).render(
     <>
       <VoiceEcard rootId="voice-ecard-root" to="Robin" from="Sam" letter={verse ?? words.map((w) => w.w).join(' ')} words={words} {...look}
-        cover={q.has('nocover') ? undefined : `${__BLESSOUT__}/backgrounds/thanksgiving-dinner.png`}
-        inner={`${__BLESSOUT__}/backgrounds/fall-leaves.png`} background={`${__BLESSOUT__}/backgrounds/${bg}.png`}
-        audio={audio} media={recordingName(audio)} seal={brand ? <Mark /> : undefined} mark reply
+        cover={q.has('nocover') ? undefined : art ? `${art}/cover.webp` : `${__BLESSOUT__}/backgrounds/thanksgiving-dinner.png`}
+        inner={art ? `${art}/inner.webp` : `${__BLESSOUT__}/backgrounds/fall-leaves.png`} foilArt={art ? `${art}/foil.webp` : undefined} background={art ? `${art}/background.webp` : `${__BLESSOUT__}/backgrounds/${bg}.png`}
+        audio={audio} media={recordingName(audio)} seal={brand ? <Mark /> : art ? <img src={`${art}/seal.png`} alt="" /> : undefined} mark reply
         gift={q.has('nogift') ? undefined : q.has('wallet') ? { ...GIFT, link: 'https://example.com/pass.pkpass', link_style: 'apple-wallet' } : GIFT} verse={verse}
         blockId={letterBlockId('Robin', 'Sam')} dateLine={dateLine('2026-11-26T12:00:00Z')}
         artifactId="demo2345" version={1} ownerName="Sam" />
@@ -84,3 +87,22 @@ async function main() {
   )
 }
 void main()
+
+// ?at=460: tap the envelope and hold its opening at that moment (ms; -1 for closed, `play` to let it run), to look at one frame in a browser nothing can
+// drive, such as an iPhone simulator (`xcrun simctl openurl`, then `simctl io screenshot`).
+const at = q.get('at')
+if (at !== null) {
+  const ms = Number(at)
+  const tick = () => {
+    const li = document.querySelector('.ve-li:not(.is-waiting)')
+    if (!li) return void setTimeout(tick, 100)
+    for (const a of document.getAnimations()) if (!(a instanceof CSSTransition)) { try { a.finish() } catch { a.pause(); a.currentTime = 0 } }
+    if (at === 'play') return void setTimeout(() => li.classList.add('is-open'), 3000)
+    if (!(ms >= 0)) return
+    li.classList.add('is-open')
+    const moves = document.getAnimations().filter((a) => a instanceof CSSTransition)
+    for (const a of moves) a.pause()
+    for (const a of moves) if (ms >= Number(a.effect!.getComputedTiming().endTime)) a.finish(); else a.currentTime = ms
+  }
+  setTimeout(tick, 500)
+}

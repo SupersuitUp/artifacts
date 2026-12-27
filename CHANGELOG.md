@@ -3,6 +3,22 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.92.0 (2026-12-27)
+
+**A voice eCard's envelope opens like paper.** The flap was two flat pictures: the outside squashed itself flat, stretched up again still showing the outside, and then a timer put the lining on top. That swap was the flash. The flap is now one sheet with two sides, the paper's outside and the lining, turning on its fold in perspective. The lining is on the back of it the whole time, and it comes into sight as the flap passes edge-on. The seal lifts first and is pressed on last.
+
+**Its shadows are thin, soft and even.** A wide dark smear ran along one side of the open envelope. Paper in an envelope sits about a millimetre behind the fold, so its shadow is a narrow soft line, the same under both sides, with the light from above. No shadow rims the top edge.
+
+**What stands out of the envelope is the front of the card, never its words.** A card with a `cover:` already showed it. A card without one showed "To", "From" and the start of the letter. It now shows a plain front: the letter's paper, a double foil rule, and the sender's mark or first initial. The same front flies out and opens. `names:` now sets only the labels on the open card.
+
+**The envelope arrives whole.** It waits for its paper, its lining and its cover to be drawn, 2.5 seconds at the most, so nothing pops in after the first tap. A second tap while the card is still rising waits for it to be out. Scrolling a phone's address bar away no longer hides the envelope for a moment. Reduced motion covers every moving part.
+
+"Tap me" is dark ink on gold leaf in Safari too. Safari read the paper from 64 single points and called it dark.
+
+- DETECTOR: `.ve-to`, `.ve-from`, `.ve-preview` or `.ve-cover-fallback` in a host's own CSS or tests no longer matches anything. A test that reads "To" or the letter's first words off the closed envelope fails: read them off the open card.
+- REMEDY: bump. No front matter changes.
+- TESTS: `src/reader/voice-ecard.test.tsx`, "the flap is one sheet with two sides" and "a card with no cover shows its front too"; `src/routes/voice-ecard-page.test.tsx`. The golden `voice-ecard-no-gift.json` is rewritten on purpose: the flap's markup, the pocket and the shadows changed. Every frame of the opening was also looked at in Chrome and in Safari on an iPhone simulator (`?at=` on the demo page). Playwright's WebKit screenshots draw both sides of the flap; Safari does not, so do not judge the flap by them.
+
 ## 0.91.2 (2026-12-26)
 
 **A video with a poster shows the poster before play.** The page moved every `sound:` video to its first moment, so that a phone shows a frame and not an empty box. A video that has been moved draws that frame in place of its poster, and the first frame of a film is often nearly empty. A video with a poster now starts at 0 and shows it.

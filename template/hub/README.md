@@ -5,9 +5,13 @@ Google Cloud project they own. It is the `@supersuit/artifacts` shell wired to F
 Storage and Firebase sign-in, and nothing else. It ships inside the `@supersuit/artifacts` npm
 package at `template/hub/`.
 
-**You do not deploy this by hand.** Supersuit's `create-or-update-my-artifact-hub` skill copies this
-folder out of the installed package, runs `npm install`, and deploys it to Firebase App Hosting with
-the settings it writes for that hub. It reads `apphosting.yaml` for the shape of the settings.
+**With Supersuit you do not deploy this by hand.** Its `create-or-update-my-superartifact-hub` skill
+copies this folder out of the installed package, runs `npm install`, and deploys it to Firebase App
+Hosting with the settings it writes for that hub. It reads `apphosting.yaml` for the shape of the
+settings.
+
+**Without Supersuit**, any coding agent can do it from
+[Set up your own superartifact hub](https://github.com/SupersuitUp/artifacts/blob/main/docs/set-up-your-own-hub.md).
 
 ## What configures it
 

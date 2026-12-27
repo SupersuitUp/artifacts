@@ -30,8 +30,6 @@ const PACK_P = specificity('[data-cw-maison] p')
 describe('the letter keeps the card\'s face on a pack that styles every paragraph (#18)', () => {
   for (const [what, el] of [
     ['the open letter\'s paragraphs', '.ve-para'],
-    ['the envelope\'s peek', '.ve-preview'],
-    ['the cover fallback\'s lines', '.ve-cover-fallback p'],
     ['the names', '.ve-names b'],
   ] as const) {
     it(`${what} declare --ve-face with a selector stronger than [data-pack] p`, () => {
