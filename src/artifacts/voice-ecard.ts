@@ -386,7 +386,7 @@ export function withVerse(paras: { word: string; index: number }[][], breaks: nu
   })
 }
 
-/** The letter as text with its lines, for the envelope's peek. */
+/** The letter as text with its lines. */
 export const letterPreview = (words: VoiceEcardTiming[]) => letterLines(words).map((p) => p.map((l) => l.map((x) => x.word).join(' ')).join('\n')).join('\n')
 
 /** A letter with no timings, from the body: one paragraph per blank-line block, words split on

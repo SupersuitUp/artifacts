@@ -13,7 +13,7 @@
  *  of it. `under` is when the raised flap drops behind the letter: past edge-on, where it covers nothing, and before
  *  `rise`, when the letter starts up. Closing waits (`wait`) for the letter to go down, then comes back `over` the folds
  *  before it is edge-on again. No timer picks which side of the paper shows: the turn does. */
-export const FLAP = { turn: 0.7, under: 0.5, rise: 0.54, wait: 0.34, over: 0.44 } as const
+export const FLAP = { turn: 0.7, under: 0.5, rise: 0.54, lift: 0.55, wait: 0.34, over: 0.44 } as const
 const TURN_EASE = 'cubic-bezier(0.45, 0, 0.55, 1)'
 /** The shadows, from one soft light above (0.92.0). What stands in front throws its shadow DOWN: the envelope's falls
  *  under it and never rims its top, and the pocket's falls behind the pocket, so its open edge shows only the thin dark
@@ -41,15 +41,17 @@ export const VOICE_ECARD_CSS = String.raw`
 
 .ve-stage { position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; justify-content: center; align-items: center; }
 
-/* The envelope */
+/* The envelope arrives whole: the lining and the letter used to fade in on their own, for up to 2.5s, so a quick tap opened
+   an envelope whose inside was still appearing (0.92.0). Only .ve-li fades, once its papers are drawn (.is-waiting). */
 .ve-hover { display: inline-block; transition: transform 1s ease-in-out; width: 0; }
 .ve-container { display: flex; justify-content: center; align-items: center; height: 100%; min-height: fit-content; }
 .ve-li { position: relative; width: 600px; height: 400px; cursor: pointer; opacity: 0; animation: ve-float 3s ease-in-out infinite, ve-fade-in 1s ease-in-out; animation-delay: 0.5s, 0.5s; animation-fill-mode: forwards; outline: none; }
+.ve-li.is-waiting { visibility: hidden; animation-play-state: paused; }
 /* The envelope sinks as it opens. While it is hovered its top reaches up, so a pointer at the edge stays on it and the flap never flutters. */
 .ve-li::before { content: ''; position: absolute; inset: 0; }
 .ve-mail { position: absolute; height: 300px; width: 400px; max-width: 100vw; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .ve-env-back { position: absolute; top: 100px; left: 0; width: 100%; min-width: 400px; height: calc(100% - 100px); background-color: #ffcccb; background-image: var(--ve-env); background-size: cover; filter: brightness(1.1); z-index: 1; box-shadow: ${UNDER}; }
-.ve-env-inner { position: absolute; top: 0; left: 20px; right: 20px; width: calc(100% - 40px); min-width: 320px; height: 100%; background-color: #fff0ee; background-image: var(--ve-liner); background-size: cover; z-index: 2; transform: rotateY(180deg) scaleX(-1); opacity: 0; animation: ve-fade-in 2s ease-in-out forwards; animation-delay: 0.5s; }
+.ve-env-inner { position: absolute; top: 0; left: 20px; right: 20px; width: calc(100% - 40px); min-width: 320px; height: 100%; background-color: #fff0ee; background-image: var(--ve-liner); background-size: cover; z-index: 2; transform: rotateY(180deg) scaleX(-1); }
 .ve-left-fold { position: absolute; bottom: 0; width: 200px; height: 200px; transform: rotate(180deg); background-color: #e35449; background-image: var(--ve-env); background-size: cover; z-index: 6; clip-path: polygon(0 49%, 100% 0, 100% 100%); }
 .ve-right-fold { position: absolute; bottom: 0; right: 0; width: 400px; height: 200px; transform: scale(-1, 1); background-color: #e35449; background-image: var(--ve-env); background-size: cover; z-index: 7; clip-path: polygon(0 100%, 100% 100%, 0 0); }
 /* The flap is one sheet of paper with two sides (0.92.0): .ve-top-fold is the paper's outside, .ve-flap-in its inside
@@ -57,12 +59,13 @@ export const VOICE_ECARD_CSS = String.raw`
    the fold, so the sides change over exactly edge-on. WebKit keeps the 3D only while nothing on .ve-flap or
    .ve-flap-turn clips, fades or filters: that belongs inside a side. The layers exist before the first tap
    (will-change), so nothing is drawn while the flap moves. A browser draws a layer that turns in perspective at its own
-   size and stretches it, so a side is laid out at twice the size and halved: the paper stays sharp on the way up. */
+   size and stretches it, so a side is laid out at twice the size and halved: the paper stays sharp on the way up. A side is only as tall as the
+   flap's point (112% of 200%), which nearly halves what the phone keeps in memory. */
 .ve-flap { position: absolute; top: 100px; left: 0; width: 400px; height: 100%; z-index: 8; pointer-events: none; -webkit-perspective: 1300px; perspective: 1300px; -webkit-perspective-origin: 50% 0; perspective-origin: 50% 0; transition: z-index 0s ${FLAP.over}s; }
 .ve-flap-turn { position: absolute; inset: 0; transform-origin: 50% 0; -webkit-transform-style: preserve-3d; transform-style: preserve-3d; will-change: transform; transition: transform ${FLAP.turn}s ${FLAP.wait}s ${TURN_EASE}; }
-.ve-flap-side { position: absolute; top: 0; left: 0; width: 200%; height: 200%; transform-origin: 0 0; -webkit-transform: translateZ(0.1px) scale(0.5); transform: translateZ(0.1px) scale(0.5); -webkit-backface-visibility: hidden; backface-visibility: hidden; will-change: transform; }
+.ve-flap-side { position: absolute; top: 0; left: 0; width: 200%; height: 112%; overflow: hidden; transform-origin: 0 0; -webkit-transform: translateZ(0.1px) scale(0.5); transform: translateZ(0.1px) scale(0.5); -webkit-backface-visibility: hidden; backface-visibility: hidden; will-change: transform; }
 .ve-flap-side.is-inside { -webkit-transform: translateX(50%) rotateY(180deg) translateZ(0.1px) scale(0.5); transform: translateX(50%) rotateY(180deg) translateZ(0.1px) scale(0.5); }
-.ve-top-fold, .ve-flap-in, .ve-flap-light i { position: absolute; top: 0; left: 0; width: 50%; height: 50%; transform: scale(2); transform-origin: 0 0; clip-path: path('M 0 0 L 400 0 C 350 30, 250 150, 200 150 C 150 150, 50 30, 0 0'); }
+.ve-top-fold, .ve-flap-in, .ve-flap-light i { position: absolute; top: 0; left: 0; width: 50%; height: calc(100% / 1.12); transform: scale(2); transform-origin: 0 0; clip-path: path('M 0 0 L 400 0 C 350 30, 250 150, 200 150 C 150 150, 50 30, 0 0'); }
 .ve-top-fold, .ve-flap-in { pointer-events: auto; background-color: #e35449; background-image: linear-gradient(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.08)), var(--ve-env); background-size: auto, cover; }
 .ve-top-fold { display: flex; justify-content: center; align-items: center; }
 .ve-top-fold-back { position: absolute; inset: 0; background-color: #fff0ee; background-image: var(--ve-liner); background-size: cover; clip-path: path('M 20 0 L 380 0 C 335 27, 245 135, 200 135 C 155 135, 65 27, 20 0'); }
@@ -71,10 +74,12 @@ export const VOICE_ECARD_CSS = String.raw`
 .ve-flap-light i { background: linear-gradient(to bottom, rgba(255, 244, 226, 0.03), rgba(255, 244, 226, 0.16) 52%); }
 .is-inside .ve-flap-light { opacity: 1; transition: opacity ${FLAP.turn / 2}s ${FLAP.wait}s ease-in; }
 .is-inside .ve-flap-light i { background: linear-gradient(to bottom, rgba(14, 4, 6, 0.66), rgba(14, 4, 6, 0.38) 52%); }
-.ve-letter { position: absolute; top: 40%; bottom: 0; left: 40px; width: 320px; height: 232px; background: white; background-image: var(--ve-paper); background-size: cover; padding: 20px; transform: translateZ(1px); z-index: 2; overflow: hidden; opacity: 0; animation: ve-fade-in 1s ease-in-out 1s forwards; box-shadow: 0 0 5px rgba(0, 0, 0, 0.24); will-change: transform; transition: transform 0.4s cubic-bezier(0.4, 0, 0.6, 1), box-shadow 0.3s; font-family: var(--ve-face); font-style: var(--ve-face-style); color: #09164d; }
+/* The pocket holds the letter and cuts it off at the envelope's bottom edge, so a letter longer than the envelope is hidden
+   while it rests, and only its transform moves (its height used to grow as it rose, which laid the page out every frame). */
+.ve-pocket { position: absolute; inset: 0; z-index: 2; pointer-events: none; -webkit-clip-path: inset(-400px -80px 0); clip-path: inset(-400px -80px 0); }
+.ve-pocket > * { pointer-events: auto; }
+.ve-letter { position: absolute; top: 40%; bottom: 0; left: 40px; width: 320px; height: 232px; background: white; background-image: var(--ve-paper); background-size: cover; padding: 20px; transform: translateZ(1px); z-index: 2; overflow: hidden; box-shadow: ${LIFTED}; will-change: transform; transition: transform 0.4s cubic-bezier(0.4, 0, 0.6, 1); font-family: var(--ve-face); font-style: var(--ve-face-style); color: #09164d; }
 .ve-letter p { margin: 0.2rem 0; }
-.ve-to, .ve-from { font-size: 1rem; color: #09164d; margin: 0.2rem 0; }
-.ve-preview { white-space: pre-line; line-height: 1.3; font-size: 1.3rem; margin-top: 0.6rem !important; }
 .ve-hover-text { margin-bottom: 100px; font-size: 18px; color: white; white-space: nowrap; pointer-events: none; opacity: 1; font-family: var(--ve-title); font-style: italic; will-change: opacity; transition: opacity 1.2s ease ${FLAP_DOWN}s; text-shadow: 0 0 10px rgba(0, 0, 0, 0.5), 0 0 20px rgba(0, 0, 0, 0.3), 0 0 30px rgba(0, 0, 0, 0.1); }
 .ve-shadow { display: none; }
 
@@ -85,7 +90,7 @@ export const VOICE_ECARD_CSS = String.raw`
 .ve-li.is-open .ve-flap-turn, .ve-li:focus-visible .ve-flap-turn { transform: rotateX(180deg); transition: transform ${FLAP.turn}s ${TURN_EASE}; }
 .ve-li.is-open .ve-flap-light, .ve-li:focus-visible .ve-flap-light { opacity: 1; transition: opacity ${FLAP.turn / 2}s ease-in; }
 .ve-li.is-open .is-inside .ve-flap-light, .ve-li:focus-visible .is-inside .ve-flap-light { opacity: 0; transition: opacity ${FLAP.turn / 2}s ${FLAP.turn / 2}s ease-out; }
-.ve-li.is-open .ve-letter, .ve-li:focus-visible .ve-letter { transform: translateY(-132px); z-index: 3; box-shadow: ${LIFTED}; transition: transform 0.55s ${FLAP.rise}s cubic-bezier(0.22, 0.8, 0.3, 1), box-shadow 0.3s ${FLAP.rise}s; }
+.ve-li.is-open .ve-letter, .ve-li:focus-visible .ve-letter { transform: translateY(-132px); transition: transform ${FLAP.lift}s ${FLAP.rise}s cubic-bezier(0.22, 0.8, 0.3, 1); }
 .ve-li.is-open .ve-hover-text, .ve-li:focus-visible .ve-hover-text { opacity: 0; transition: opacity 0.2s ease; }
 @media (hover: hover) {
   .ve-hover:hover { transform: translateY(40px); }
@@ -93,7 +98,7 @@ export const VOICE_ECARD_CSS = String.raw`
   .ve-li:hover .ve-flap-turn { transform: rotateX(180deg); transition: transform ${FLAP.turn}s ${TURN_EASE}; }
   .ve-li:hover .ve-flap-light { opacity: 1; transition: opacity ${FLAP.turn / 2}s ease-in; }
   .ve-li:hover .is-inside .ve-flap-light { opacity: 0; transition: opacity ${FLAP.turn / 2}s ${FLAP.turn / 2}s ease-out; }
-  .ve-li:hover .ve-letter { transform: translateY(-132px); z-index: 3; box-shadow: ${LIFTED}; transition: transform 0.55s ${FLAP.rise}s cubic-bezier(0.22, 0.8, 0.3, 1), box-shadow 0.3s ${FLAP.rise}s; }
+  .ve-li:hover .ve-letter { transform: translateY(-132px); transition: transform ${FLAP.lift}s ${FLAP.rise}s cubic-bezier(0.22, 0.8, 0.3, 1); }
   .ve-li:hover::before { top: -56px; }
   .ve-li:hover .ve-hover-text { opacity: 0; transition: opacity 0.2s ease; }
 }
@@ -129,8 +134,6 @@ export const VOICE_ECARD_CSS = String.raw`
   .ve-right-fold { width: 200px !important; height: 100px !important; }
   .ve-letter { left: 20px !important; width: 160px !important; height: 116px !important; padding: 8px !important; }
   .ve-li.is-open .ve-letter, .ve-li:focus-visible .ve-letter { transform: translateY(-71px) !important; }
-  .ve-to, .ve-from { font-size: 0.7rem !important; }
-  .ve-preview { font-size: 0.85rem !important; line-height: 1.3 !important; }
   .ve-hover-text { margin-bottom: 60px !important; font-size: 0.8rem !important; }
   .ve-seal { top: 111px; width: 30px; height: 30px; margin-left: -15px; }
   .ve-seal svg, .ve-seal img { width: 16px; height: 16px; }
@@ -160,8 +163,12 @@ export const VOICE_ECARD_CSS = String.raw`
 .ve-front { border-radius: 4px 12px 12px 4px; background-color: #f7f3ea; box-shadow: 0 25px 60px rgba(0, 0, 0, 0.4), 0 0 25px rgba(255, 248, 211, 0.6); display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .ve-back { transform: rotateY(180deg); border-radius: 12px 4px 4px 12px; background: #fffdf5; background-image: var(--ve-paper); background-size: cover; box-shadow: -12px 20px 50px rgba(0, 0, 0, 0.3); }
 .ve-back::after { content: ''; position: absolute; top: 0; bottom: 0; right: 0; width: 26px; background: linear-gradient(to left, rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0)); }
-.ve-cover-fallback { padding: 18px; text-align: center; color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45); font-size: 1.1rem; font-family: var(--ve-face); font-style: var(--ve-face-style); }
-.ve-cover-fallback p { margin: 0.2rem 0; }
+/* The front of a card with no cover: its paper, a foil rule and the sender's mark, or their initial, pressed in foil. */
+.ve-bare-front { position: absolute; inset: 0; container-type: size; display: flex; align-items: center; justify-content: center; border-radius: inherit; background: #fffaf0; background-image: var(--ve-paper); background-size: cover; }
+.ve-bare-front::before { content: ''; position: absolute; inset: 4cqmin; border: max(1px, 0.7cqmin) double color-mix(in srgb, var(--ve-foil) 80%, #5a3d10); border-width: max(3px, 1.6cqmin); border-radius: 3cqmin; }
+.ve-bare-mark { display: flex; align-items: center; justify-content: center; width: 36cqmin; height: 36cqmin; border-radius: 50%; font: italic 400 21cqmin/1 var(--ve-title); color: color-mix(in srgb, var(--ve-foil) 35%, black);
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--ve-foil) 60%, white) 0%, var(--ve-foil) 48%, color-mix(in srgb, var(--ve-foil) 72%, black) 100%); box-shadow: 0 1px 2px rgba(60, 40, 10, 0.4), inset 0 0 0 max(1px, 0.9cqmin) color-mix(in srgb, var(--ve-foil) 72%, black); }
+.ve-bare-mark > * { width: 56%; height: 56%; object-fit: contain; }
 
 /* The open card's letter, pinned over the inside-right page */
 .ve-page-host { position: fixed; z-index: 5; transform-origin: 0 0; box-sizing: border-box; overflow-y: auto; overflow-x: hidden; pointer-events: auto; display: flex; flex-direction: column; animation: ve-fade-in 0.45s ease-out forwards; overscroll-behavior: contain; scrollbar-width: thin; }
@@ -201,7 +208,7 @@ export const VOICE_ECARD_CSS = String.raw`
 /* The card's face is DECLARED on every element that holds its words, with a selector a pack's own
    "[data-pack] p { font-family: <reading face> }" cannot beat (0,2,0+ against 0,1,1): inherited,
    the letter took the pack's sans on CW Maison whatever font: said (issue #18, 0.74.1). */
-[data-voice-ecard] .ve-script, [data-voice-ecard] .ve-script .ve-para, [data-voice-ecard] .ve-letter .ve-preview, [data-voice-ecard] .ve-cover-fallback p, [data-voice-ecard] .ve-names b { font-family: var(--ve-face); font-style: var(--ve-face-style); }
+[data-voice-ecard] .ve-script, [data-voice-ecard] .ve-script .ve-para, [data-voice-ecard] .ve-names b { font-family: var(--ve-face); font-style: var(--ve-face-style); }
 .ve-para:last-child { margin-bottom: 0; }
 .ve-word { transition: color 140ms ease-out, opacity 140ms ease-out; border-radius: 2px; }
 .ve-following .ve-coming { opacity: 0.38; }
@@ -222,7 +229,7 @@ export const VOICE_ECARD_CSS = String.raw`
 /* ADDED: reduced motion. One gentle cross-fade in, one out; nothing flies, floats or flips. */
 @media (prefers-reduced-motion: reduce) {
   .ve-li { animation: ve-fade-in 0.6s ease forwards; }
-  .ve-hover, .ve-flap, .ve-flap-turn, .ve-flap-light, .ve-letter, .ve-seal { transition: none !important; }
+  .ve-hover, .ve-flap, .ve-flap-turn, .ve-flap-light, .ve-flap-shade, .ve-hover-text, .ve-letter, .ve-seal { transition: none !important; }
   .ve-word { transition: none; }
   .ve-tilt-phone { animation: none; }
   .ve-card3d, .ve-rising, .ve-opening, .ve-zooming { transition: opacity 0.32s ease !important; }

@@ -90,8 +90,9 @@ describe('the opening, on BlessOut\'s clock', () => {
   it('the scene recedes while the card flies, and the card art was warmed while it idled', async () => {
     const made: string[] = []
     vi.stubGlobal('Image', class { set src(v: string) { made.push(v) } })
-    render({ inner: 'https://cdn.example.com/inner.webp' })
-    expect(made).toEqual(['https://cdn.example.com/wrap.webp', 'https://cdn.example.com/inner.webp'])
+    render({ inner: 'https://cdn.example.com/inner.webp', liner: "url('/liner.webp')" })
+    // The envelope's own papers too, so its lining is drawn before the flap can lift (0.92.0).
+    expect([...made].sort()).toEqual(['/liner.webp', 'data:image/webp;base64,AA', 'https://cdn.example.com/inner.webp', 'https://cdn.example.com/wrap.webp'])
     click(q('.ve-letter'))
     expect(q('.ve-hover')!.className).toContain('ve-receding')
   })
@@ -214,7 +215,6 @@ describe('the letter on the open card', () => {
   it('the sign-off breaks after its comma, on the card, every word still timed', async () => {
     const words: VoiceEcardTiming[] = [...WORDS.slice(0, 3), { w: 'you.', s: 5.95, e: 6.4, br: 1 }, { w: 'With', s: 7, e: 7.2 }, { w: 'love,', s: 7.25, e: 7.6 }, { w: 'Sam.', s: 7.7, e: 8 }]
     render({ words })
-    expect(q('.ve-preview')).toBeNull()
     click(q('.ve-letter'))
     await openAll()
     const last = [...document.querySelectorAll('[data-voice-ecard-letter] p')].at(-1)!
@@ -325,9 +325,8 @@ describe('the letter on the open card', () => {
     expect(q('[data-voice-reply]')).toBeNull()
     expect(document.body.textContent).not.toContain('Made with Supersuit')
   })
-  it('names: false draws no To or From label: not on the envelope\'s letter, the open card, or a cover-less front', async () => {
+  it('names: false draws no To or From label on the open card', async () => {
     render({ names: false, cover: undefined })
-    expect(q('.ve-letter')!.textContent).not.toMatch(/To:|From:/)
     click(q('.ve-letter'))
     await advance(800)
     expect(document.body.textContent).not.toMatch(/To:|From:/)
@@ -397,6 +396,68 @@ describe('the letter on the open card', () => {
       expect(opening.length).toBeGreaterThan(0)
       for (const l of opening) expect(l).not.toContain('height')
     }
+  })
+  it('the closed envelope hides the whole letter: the pocket cuts it off at the envelope\'s bottom edge', () => {
+    render({ cover: undefined })
+    expect(q('.ve-pocket > .ve-letter')).not.toBeNull()
+    const pocket = VOICE_ECARD_CSS.split('\n.ve-pocket {')[1].split('}')[0]
+    expect(pocket).toMatch(/clip-path: inset\(-\d+px -\d+px 0\)/)
+    // The pocket itself never takes the tap; the letter in it does.
+    expect(pocket).toContain('pointer-events: none')
+    expect(VOICE_ECARD_CSS).toContain('.ve-pocket > * { pointer-events: auto; }')
+  })
+  it('the envelope arrives whole: nothing inside it fades in on its own', () => {
+    const rule = (name: string) => VOICE_ECARD_CSS.split(`\n.${name} {`)[1].split('}')[0]
+    for (const part of ['ve-env-inner', 've-letter']) expect(rule(part)).not.toMatch(/animation|opacity/)
+    // Only what the compositor can move on its own changes while the flap turns.
+    expect(rule('ve-letter')).toMatch(/transition: transform [^,;]+\([^)]*\);/)
+  })
+  it('the envelope waits for its papers, and shows without them when they are slow', async () => {
+    let drawn = () => {}
+    const decode = vi.fn(() => new Promise<void>((r) => { drawn = r }))
+    ;(window.Image.prototype as any).decode = decode
+    try {
+      render({ cover: undefined })
+      expect(q('.ve-li')!.classList.contains('is-waiting')).toBe(true)
+      await act(async () => { drawn() })
+      expect(q('.ve-li')!.classList.contains('is-waiting')).toBe(false)
+      document.body.innerHTML = ''
+      render({ cover: undefined })
+      expect(q('.ve-li')!.classList.contains('is-waiting')).toBe(true)
+      await advance(2500)
+      expect(q('.ve-li')!.classList.contains('is-waiting')).toBe(false)
+    } finally { delete (window.Image.prototype as any).decode }
+  })
+  it('a second tap while the flap is still opening waits for the letter to rise, then takes it out once', async () => {
+    render()
+    let risen = () => {}
+    const finished = new Promise<void>((r) => { risen = r })
+    tap(q('.ve-top-fold'))
+    ;(q('.ve-letter') as any).getAnimations = () => [{ transitionProperty: 'transform', finished }]
+    tap(q('.ve-letter')); tap(q('.ve-letter'))
+    expect(phase()).toBe('idle')
+    await act(async () => { risen() })
+    expect(phase()).toBe('rising')
+  })
+  it('a flap closed again before the letter has risen drops the waiting tap', async () => {
+    render()
+    let cancel = () => {}
+    const finished = new Promise<void>((_, no) => { cancel = () => no(new Error('cancelled')) })
+    tap(q('.ve-top-fold'))
+    ;(q('.ve-letter') as any).getAnimations = () => [{ transitionProperty: 'transform', finished }]
+    tap(q('.ve-letter'))
+    await act(async () => { cancel() })
+    expect(phase()).toBe('idle')
+  })
+  it('a phone toolbar sliding away does not blink the envelope out; a change of width does', () => {
+    size(390, 844)
+    render()
+    size(390, 780)
+    act(() => { window.dispatchEvent(new Event('resize')) })
+    expect(q('.ve-resizing')).toBeNull()
+    size(844, 390)
+    act(() => { window.dispatchEvent(new Event('resize')) })
+    expect(q('.ve-resizing')).not.toBeNull()
   })
   it('the open pocket has a thin line on both sides of its mouth, under the folds, and no wide smear over the card', () => {
     for (const over of [{ wax: 'data:image/webp;base64,AA' }, { matte: 'data:image/webp;base64,AA' }]) {
@@ -474,11 +535,19 @@ describe('what the envelope shows before the card is opened (0.85.0)', () => {
     await advance(700)
     expect(s().transform).toBe('')
   })
-  it('a card with no cover shows its first line only', () => {
-    render({ cover: undefined })
+  it('a card with no cover shows its front too: the sender\'s mark, never a name or a word of the letter', async () => {
+    render({ cover: undefined, seal: <svg data-test-mark /> })
     expect(q('.ve-root')!.classList.contains('ve-fitted')).toBe(false)
-    expect(q('.ve-preview')!.textContent).toBe('Dear Robin,')
-    expect(q('.ve-letter')!.textContent).not.toContain('Thank you')
+    expect(q('.ve-letter .ve-bare-front [data-test-mark]')).not.toBeNull()
+    expect(q('.ve-letter')!.textContent).toBe('')
+    // The front that stood in the envelope is the front that flies out.
+    const front = q('.ve-letter')!.innerHTML
+    click(q('.ve-letter'))
+    expect(q('.ve-card3d .ve-front')!.innerHTML).toBe(front)
+  })
+  it('with no cover and no mark, the front carries the sender\'s initial', () => {
+    render({ cover: undefined })
+    expect(q('.ve-letter')!.textContent).toBe('S')
   })
 })
 
