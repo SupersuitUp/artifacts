@@ -87,3 +87,22 @@ async function main() {
   )
 }
 void main()
+
+// ?at=460: tap the envelope and hold its opening at that moment (ms; -1 for closed, `play` to let it run), to look at one frame in a browser nothing can
+// drive, such as an iPhone simulator (`xcrun simctl openurl`, then `simctl io screenshot`).
+const at = q.get('at')
+if (at !== null) {
+  const ms = Number(at)
+  const tick = () => {
+    const li = document.querySelector('.ve-li:not(.is-waiting)')
+    if (!li) return void setTimeout(tick, 100)
+    for (const a of document.getAnimations()) if (!(a instanceof CSSTransition)) { try { a.finish() } catch { a.pause(); a.currentTime = 0 } }
+    if (at === 'play') return void setTimeout(() => li.classList.add('is-open'), 3000)
+    if (!(ms >= 0)) return
+    li.classList.add('is-open')
+    const moves = document.getAnimations().filter((a) => a instanceof CSSTransition)
+    for (const a of moves) a.pause()
+    for (const a of moves) if (ms >= Number(a.effect!.getComputedTiming().endTime)) a.finish(); else a.currentTime = ms
+  }
+  setTimeout(tick, 500)
+}

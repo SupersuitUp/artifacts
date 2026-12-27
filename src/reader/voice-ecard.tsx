@@ -559,11 +559,13 @@ function isPale(url: string): Promise<boolean> {
     img.onerror = () => done(false)
     img.onload = () => {
       try {
-        const c = document.createElement('canvas'); c.width = c.height = 8
-        const x = c.getContext('2d')!; x.drawImage(img, 0, 0, 8, 8)
-        const d = x.getImageData(0, 0, 8, 8).data; const sum = [0, 0, 0]
+        // Safari picks single points where Chrome blends, and 64 points of a gold leaf fell on the dark side of the line.
+        const n = 64
+        const c = document.createElement('canvas'); c.width = c.height = n
+        const x = c.getContext('2d')!; x.drawImage(img, 0, 0, n, n)
+        const d = x.getImageData(0, 0, n, n).data; const sum = [0, 0, 0]
         for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += d[i + k]
-        done(paleRgb(sum[0] / 64, sum[1] / 64, sum[2] / 64))
+        done(paleRgb(sum[0] / (n * n), sum[1] / (n * n), sum[2] / (n * n)))
       } catch { done(false) }
     }
     img.src = url
