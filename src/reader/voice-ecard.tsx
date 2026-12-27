@@ -127,18 +127,36 @@ const Foil = ({ id }: { id: string }) => (
     <stop offset=".6" stopColor="#b98528" /><stop offset=".8" stopColor="#f4dc94" /><stop offset="1" stopColor="#a87722" />
   </linearGradient>
 )
-/** The flap's edge, foiled, with a second fine line inside it. Drawn in the flap, so it turns with it. */
-function FlapFoil({ tip }: { tip: number }) {
+/** The flap's edge, foiled, with a second fine line inside it on the outside of the paper. Drawn on both sides of the
+ *  flap, so it turns with it. */
+function FlapFoil({ tip, inside }: { tip: number; inside?: boolean }) {
   const c = tip / 5
+  const id = inside ? 've-foil-flap-in' : 've-foil-flap'
   return (
     <svg className="ve-flap-foil" viewBox={`0 0 400 ${tip + 50}`} style={{ aspectRatio: `400 / ${tip + 50}` }} aria-hidden>
-      <defs><Foil id="ve-foil-flap" /></defs>
-      <path d={`M0 0C50 ${c} 150 ${tip} 200 ${tip}C250 ${tip} 350 ${c} 400 0`} fill="none" stroke="url(#ve-foil-flap)" strokeWidth="6" />
-      <path d={`M31 6C78 ${c + 12} 160 ${tip - 13} 200 ${tip - 13}C240 ${tip - 13} 322 ${c + 12} 369 6`} fill="none" stroke="url(#ve-foil-flap)" strokeWidth=".9" opacity=".85" />
+      <defs><Foil id={id} /></defs>
+      <path d={`M0 0C50 ${c} 150 ${tip} 200 ${tip}C250 ${tip} 350 ${c} 400 0`} fill="none" stroke={`url(#${id})`} strokeWidth="6" />
+      {inside ? null : <path d={`M31 6C78 ${c + 12} 160 ${tip - 13} 200 ${tip - 13}C240 ${tip - 13} 322 ${c + 12} 369 6`} fill="none" stroke={`url(#${id})`} strokeWidth=".9" opacity=".85" />}
     </svg>
   )
 }
-/** The two lower folds' edges, foiled, and the shadows the folds and the flap throw on the paper below. */
+/** Where two papers touch (0.92.0): a thin dark line under the pocket's open edge, the same on both sides, and one under
+ *  the side fold that lies over the other. The light is above, so the pocket's own shadow falls behind it, out of sight. */
+function FoldDepth({ h }: { h: number }) {
+  const shape = { viewBox: `0 0 400 ${h}`, style: { aspectRatio: `400 / ${h}` } }
+  return (
+    <>
+      <svg className="ve-mouth-shade" {...shape} aria-hidden>
+        <defs><filter id="ve-touch" x="-5%" y="-10%" width="110%" height="120%"><feGaussianBlur stdDeviation="1.7" /></filter></defs>
+        <path d={`M0 -1L200 ${h / 2 - 1}L400 -1`} fill="none" stroke="#140306" strokeOpacity=".34" strokeWidth="3.4" filter="url(#ve-touch)" />
+      </svg>
+      <svg className="ve-seam-shade" {...shape} aria-hidden>
+        <path d={`M0 ${h - 1.5}L200 ${h / 2 - 1.5}`} fill="none" stroke="#140306" strokeOpacity=".4" strokeWidth="4" filter="url(#ve-touch)" />
+      </svg>
+    </>
+  )
+}
+/** The two lower folds' edges, foiled, and the soft shadow the closed flap throws on them. */
 /** Plain paper folds: a thin lit edge where a side fold meets the other, and the flap's soft shadow. No foil. */
 function FoldShade({ h, tip }: { h: number; tip: number }) {
   const c = tip / 5
@@ -147,11 +165,10 @@ function FoldShade({ h, tip }: { h: number; tip: number }) {
     <>
       <svg className="ve-fold-foil" {...shape} aria-hidden>
         <defs><filter id="ve-fold-soft" x="-10%" y="-20%" width="120%" height="140%"><feGaussianBlur stdDeviation="5" /></filter></defs>
-        <path d={`M0 ${h + 5}L400 5`} stroke="#3a0503" strokeOpacity=".34" strokeWidth="7" filter="url(#ve-fold-soft)" />
         <path d={`M0 ${h}L400 0`} stroke="#ffd9cc" strokeOpacity=".2" strokeWidth=".9" />
       </svg>
       <svg className="ve-flap-shade" {...shape} aria-hidden>
-        <path d={`M0 0C50 ${c} 150 ${tip + 7} 200 ${tip + 7}C250 ${tip + 7} 350 ${c} 400 0Z`} fill="#2a0302" fillOpacity=".55" filter="url(#ve-fold-soft)" />
+        <path d={`M0 0C50 ${c} 150 ${tip + 7} 200 ${tip + 7}C250 ${tip + 7} 350 ${c} 400 0Z`} fill="#2a0302" fillOpacity=".42" filter="url(#ve-fold-soft)" />
       </svg>
     </>
   )
@@ -166,13 +183,12 @@ function FoldFoil({ h, tip }: { h: number; tip: number }) {
           <Foil id="ve-foil-fold" />
           <filter id="ve-fold-soft" x="-10%" y="-20%" width="120%" height="140%"><feGaussianBlur stdDeviation="5" /></filter>
         </defs>
-        <path d={`M0 ${h - 8}L400 -8`} stroke="#1d0207" strokeOpacity=".42" strokeWidth="8" filter="url(#ve-fold-soft)" />
         <path d={`M0 0L200 ${h / 2}`} stroke="url(#ve-foil-fold)" strokeWidth="1.6" />
         <path d={`M0 ${h}L400 0`} stroke="url(#ve-foil-fold)" strokeWidth="1.8" />
         <path d={`M.7 0V${h - 4}Q.7 ${h - 0.7} 4 ${h - 0.7}H396Q399.3 ${h - 0.7} 399.3 ${h - 4}V0`} fill="none" stroke="url(#ve-foil-fold)" strokeWidth="1.4" />
       </svg>
       <svg className="ve-flap-shade" {...shape} aria-hidden>
-        <path d={`M0 0C50 ${c} 150 ${tip + 8} 200 ${tip + 8}C250 ${tip + 8} 350 ${c} 400 0Z`} fill="#160105" fillOpacity=".75" filter="url(#ve-fold-soft)" />
+        <path d={`M0 0C50 ${c} 150 ${tip + 8} 200 ${tip + 8}C250 ${tip + 8} 350 ${c} 400 0Z`} fill="#160105" fillOpacity=".5" filter="url(#ve-fold-soft)" />
       </svg>
     </>
   )
@@ -382,6 +398,7 @@ export function VoiceEcard(p: VoiceEcardProps) {
   const lines = (p.verse !== undefined ? letterLinesFor(p.words ?? [], p.letter, p.verse).map((q) => q.map((l) => l.map((x) => x.word).join(' ')).join('\n')).join('\n')
     : p.words?.length ? letterPreview(p.words) : withLines(letterFromText(p.letter)).map((q) => q.map((l) => l.map((x) => x.word).join(' ')).join('\n')).join('\n')).split('\n').filter(Boolean)
   const peek = p.greeting ?? (lines.length > 1 ? lines[0] : '')
+  const tip = p.cover ? FITTED.flap : 150
   const helper = touch ? 'Tap me' : 'Hover over me'
   // The words on the flap are cream, which a pale paper of the sender's own swallows: there they are ink (0.91.1).
   const [pale, setPale] = useState(false)
@@ -436,11 +453,22 @@ export function VoiceEcard(p: VoiceEcardProps) {
                     </>}
                     {p.cover ? null : <p className="ve-preview">{peek.length > 80 ? `${peek.slice(0, 80).trimEnd()}...` : peek}</p>}
                   </div>
-                  <div className="ve-top-fold" onClick={onLetter}><span className="ve-hover-text">{helper}</span>{p.wax ? <FlapFoil tip={p.cover ? FITTED.flap : 150} /> : null}</div>
-                  <div className="ve-top-fold-back" onClick={onLetter} />
+                  <div className="ve-flap">
+                    <div className="ve-flap-turn">
+                      <div className="ve-flap-side">
+                        <div className="ve-top-fold" onClick={onLetter}><span className="ve-hover-text">{helper}</span>{p.wax ? <FlapFoil tip={tip} /> : null}</div>
+                        <div className="ve-flap-light" aria-hidden><i /></div>
+                      </div>
+                      <div className="ve-flap-side is-inside">
+                        <div className="ve-flap-in" onClick={onLetter}><div className="ve-top-fold-back" />{p.wax ? <FlapFoil tip={tip} inside /> : null}</div>
+                        <div className="ve-flap-light" aria-hidden><i /></div>
+                      </div>
+                    </div>
+                  </div>
                   <div className="ve-right-fold" onClick={onLetter} />
                   <div className="ve-left-fold" onClick={onLetter} />
-                  {p.wax ? <FoldFoil h={p.cover ? FITTED.h : 200} tip={p.cover ? FITTED.flap : 150} /> : p.matte ? <FoldShade h={p.cover ? FITTED.h : 200} tip={p.cover ? FITTED.flap : 150} /> : null}
+                  {p.wax || p.matte ? <FoldDepth h={p.cover ? FITTED.h : 200} /> : null}
+                  {p.wax ? <FoldFoil h={p.cover ? FITTED.h : 200} tip={tip} /> : p.matte ? <FoldShade h={p.cover ? FITTED.h : 200} tip={tip} /> : null}
                   {p.wax || p.matte ? (
                     <div className="ve-seal ve-wax" aria-hidden>
                       <img className="ve-wax-body" src={p.wax ?? p.matte} alt="" draggable={false} />

@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { paleRgb, VoiceEcard, type VoiceEcardProps } from './voice-ecard.js'
-import { FITTED, FITTED_CSS, STATIONERY_CSS, VOICE_ECARD_CSS } from './voice-ecard-css.js'
+import { FITTED, FITTED_CSS, FLAP, MATTE_CSS, STATIONERY_CSS, VOICE_ECARD_CSS } from './voice-ecard-css.js'
 import { LISTENED } from './page-bridge.js'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
@@ -361,11 +361,60 @@ describe('the letter on the open card', () => {
   })
   it('on close the seal is pressed on only once the flap is down', () => {
     const rule = (name: string) => VOICE_ECARD_CSS.split(`\n.${name} {`)[1].split('}')[0]
-    const flap = /transition: transform ([\d.]+)s ([\d.]+)s/.exec(rule('ve-top-fold'))!
+    const flap = /transition: transform ([\d.]+)s ([\d.]+)s/.exec(rule('ve-flap-turn'))!
     const down = Number(flap[1]) + Number(flap[2])
     const seal = [.../transition: ([^;]+);/.exec(rule('ve-seal'))![1].matchAll(/(?:opacity|transform) [\d.]+s ([\d.]+)s/g)].map((m) => Number(m[1]))
     expect(seal).toHaveLength(2)
     for (const wait of seal) expect(wait).toBeGreaterThanOrEqual(down)
+  })
+  it('the flap is one sheet with two sides: the paper turns, and nothing on a clock picks the side', () => {
+    // 0.91: the outside and the liner were two sheets on the same turn, and a z-index timer swapped them 0.1s after
+    // edge-on, so the raised flap flashed its outside colour before the liner appeared.
+    render({ wax: 'data:image/webp;base64,AA' })
+    const turn = q('.ve-flap > .ve-flap-turn')!
+    expect([...turn.children].map((c) => c.className)).toEqual(['ve-flap-side', 've-flap-side is-inside'])
+    expect(q('.ve-flap-side:not(.is-inside) .ve-top-fold')).not.toBeNull()
+    expect(q('.ve-flap-side.is-inside .ve-flap-in .ve-top-fold-back')).not.toBeNull()
+    const rule = (name: string) => VOICE_ECARD_CSS.split(`\n.${name} {`)[1].split('}')[0]
+    expect(rule('ve-flap-turn')).toContain('transform-style: preserve-3d')
+    expect(rule('ve-flap-side')).toContain('backface-visibility: hidden')
+    for (const side of ['ve-flap-side', 've-flap-side.is-inside', 've-top-fold, .ve-flap-in', 've-top-fold-back']) expect(rule(side)).not.toMatch(/transition|z-index|opacity|visibility: visible/)
+    // What flattens the 3D in WebKit stays off the stage and the turning sheet.
+    for (const name of ['ve-flap', 've-flap-turn']) expect(rule(name)).not.toMatch(/clip-path|filter|opacity|overflow/)
+  })
+  it('the raised flap drops behind the letter after it is edge-on and before the letter rises, and comes back before it is edge-on again', () => {
+    expect(FLAP.under).toBeGreaterThan(FLAP.turn / 2)
+    expect(FLAP.under).toBeLessThan(FLAP.rise)
+    expect(FLAP.over).toBeLessThan(FLAP.wait + FLAP.turn / 2)
+    // Edge-on is half the time only while the turn is symmetric.
+    const ease = /\.ve-flap-turn \{[^}]*cubic-bezier\(([^)]+)\)/.exec(VOICE_ECARD_CSS)![1].split(',').map(Number)
+    expect(ease[0] + ease[2]).toBeCloseTo(1)
+    expect(ease[1] + ease[3]).toBeCloseTo(1)
+  })
+  it('the letter moves and is never resized while it rises, on any envelope', () => {
+    for (const css of [VOICE_ECARD_CSS, FITTED_CSS]) {
+      const opening = css.split('\n').filter((l) => /(is-open|:hover|:focus-visible) \.ve-letter/.test(l))
+      expect(opening.length).toBeGreaterThan(0)
+      for (const l of opening) expect(l).not.toContain('height')
+    }
+  })
+  it('the open pocket has a thin line on both sides of its mouth, under the folds, and no wide smear over the card', () => {
+    for (const over of [{ wax: 'data:image/webp;base64,AA' }, { matte: 'data:image/webp;base64,AA' }]) {
+      const el = render(over)
+      const mouth = el.querySelector('.ve-mouth-shade path')!
+      const [x0, y0, x1, y1, x2, y2] = mouth.getAttribute('d')!.match(/-?[\d.]+/g)!.map(Number)
+      expect([x0, x1, x2]).toEqual([0, 200, 400])
+      expect(y0).toBe(y2)
+      expect(y1).toBeGreaterThan(y0)
+      for (const p of el.querySelectorAll('.ve-fold-foil path[filter], .ve-mouth-shade path, .ve-seam-shade path')) expect(Number(p.getAttribute('stroke-width'))).toBeLessThanOrEqual(4)
+    }
+    for (const css of [STATIONERY_CSS, MATTE_CSS]) expect(css).toMatch(/\.ve-mouth-shade \{ z-index: 5; \}/)
+  })
+  it('the light is above: the envelope\'s shadow is drawn in at the sides, so none rims its top edge', () => {
+    const shadows = [...VOICE_ECARD_CSS.matchAll(/\.ve-env-back \{[^}]*box-shadow: ([^;]+);/g)].map((m) => m[1])
+    expect(shadows).toHaveLength(2)
+    for (const one of shadows) for (const [, y, blur, spread] of one.matchAll(/0 (\d+)px (\d+)px (-?\d+)px/g)) expect(Number(y) - Number(blur) - Number(spread)).toBeGreaterThanOrEqual(-2)
+    for (const css of [STATIONERY_CSS, MATTE_CSS]) expect(css).not.toMatch(/\.ve-env-back \{[^}]*box-shadow/)
   })
   it('a stationery envelope is foiled along its folds and closed with wax: the seal pressed in, else the initial', () => {
     render({ wax: 'data:image/webp;base64,AA', seal: <img data-test-mark src="/m.png" alt="" /> })
