@@ -3,6 +3,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/navigation', () => ({
+  notFound: () => { throw new Error('NOT_FOUND') },
+  redirect: (to: string) => { throw new Error(`REDIRECT ${to}`) },
+}))
+import { renderToStaticMarkup } from 'react-dom/server'
 import { createArtifactRoutes, type ArtifactRoutesConfig } from './artifacts.js'
 import { memoryArtifactStore, testConfig } from './test-config.js'
 
@@ -34,5 +39,25 @@ describe('the decks setting', () => {
   it('the health answer says whether this host can', async () => {
     expect(await host().health()).toMatchObject({ ok: true, can: [] })
     expect(await host({ decks: true }).health()).toMatchObject({ ok: true, can: ['decks'] })
+  })
+})
+
+describe('a deck already stored', () => {
+  const ID = 'dckb2345'
+  const markdown = '## One {#one}\n\nIt [works][^how].\n\n## Two\n\n## Three\n\n[^how]:\n    ## How\n\n    So.\n'
+  const drawn = async (format: 'deck' | undefined, decks: boolean | undefined) => {
+    const store = memoryArtifactStore([{ id: ID, title: 'T', markdown, ...(format ? { format } : {}) }])
+    return renderToStaticMarkup(await createArtifactRoutes(testConfig({ store, decks })).Page({ params: Promise.resolve({ id: ID }) }))
+  }
+  it('is drawn on a host with the setting off exactly as an ordinary page is', async () => {
+    const ordinary = await drawn(undefined, undefined)
+    expect(ordinary).toContain('id="how"')
+    expect(await drawn('deck', undefined)).toBe(ordinary)
+    expect(await drawn('deck', false)).toBe(ordinary)
+    // Contents and the headings know a deck only where decks are on.
+    expect(await drawn('deck', true)).not.toContain('id="how"')
+  })
+  it('turning the setting on changes no ordinary page', async () => {
+    expect(await drawn(undefined, true)).toBe(await drawn(undefined, undefined))
   })
 })

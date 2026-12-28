@@ -1,0 +1,16 @@
+[
+  { "heading": "Why us", "id": "why-us" },
+  { "heading": "3 rules", "id": "s-3-rules" },
+  { "heading": "Café menu", "id": "cafe-menu" },
+  { "heading": "snake_case words", "id": "snake-case-words" },
+  { "heading": "Straße", "id": "strae" },
+  { "heading": "The ﬁrst", "id": "the-first" },
+  { "heading": "A &amp; B", "id": "a--b" },
+  { "heading": "![logo](a.png) Hi", "id": "logo-hi" },
+  { "heading": "It **really** `works`", "id": "it-really-works" },
+  { "heading": "It [works][^how] now", "id": "it-works-now" },
+  { "heading": "日本", "id": "section" },
+  { "heading": "???", "id": "section" },
+  { "heading": "Why us {#why}", "id": "why" },
+  { "heading": "A heading of more than forty-eight characters is cut", "id": "s-a-heading-of-more-than-forty-eight-characters-" }
+]

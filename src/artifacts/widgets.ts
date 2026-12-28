@@ -17,13 +17,13 @@ import remarkGfm from 'remark-gfm'
 import type { Root, RootContent, PhrasingContent, Code, Nodes } from 'mdast'
 import type { StateConfig, Visibility } from './state.js'
 import { blockId } from './anchor.js'
-import { MAX_NOTE_CHARS, NOTES_SLOT, slugify, type Heading } from './notes-place.js'
-import { claimPagesIn, headingName, nameOf } from './deck.js'
+import { MAX_NOTE_CHARS, NOTES_SLOT, type Heading } from './notes-place.js'
+import { claimPagesIn, headingName, nameOf, noteTyped } from './deck.js'
 import { isEmbedKind, parseEmbedFence } from './simulator.js'
 import { scanVoiceNotes, TRANSCRIPT_LANG } from './voice-note.js'
 import { CHECKLIST_SLOT, assignChecklistIds, parseChecklistFence, type ChecklistBlock, type ChecklistItem, type RawChecklistBlock } from './checklist.js'
 
-export { MAX_NOTE_CHARS, NOTES_SLOT, placeNotes, slugify, type Heading, type NoteValue, type PlacedNote } from './notes-place.js'
+export { MAX_NOTE_CHARS, NOTES_SLOT, placeNotes, type Heading, type NoteValue, type PlacedNote } from './notes-place.js'
 
 /** Widgets the design names and this version does not draw yet. A fence using one is refused at
  *  publish, so a page never ships a code block that turns into a live widget on a later update. */
@@ -52,14 +52,22 @@ function walk(nodes: RootContent[], visit: (n: RootContent) => void, skip?: (n: 
   }
 }
 
+/** GitHub's rule: lowercase, drop everything but letters, digits, spaces, dashes and
+ *  underscores, spaces to dashes. A heading of only punctuation is `section`. */
+export function slugify(text: string): string {
+  const s = text.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-')
+  return s || 'section'
+}
+
 /** Every heading in source order, with the line it starts on and a slug unique on the page
  *  (a repeated heading gets `-1`, `-2`). A name written on a heading, `Why us {#why}`, is its slug,
  *  and slugs made from words go around it. The renderer finds a heading here by its line, so the
- *  slug a note stores is exactly the slug the page draws. A heading in the page a claim opens is
- *  that page's own and is not listed; one in a plain footnote is. */
-export function headingsOf(markdown: string): Heading[] {
+ *  slug a note stores is exactly the slug the page draws. In a deck (the page's `format`, never
+ *  guessed from its body) a heading in the page a claim opens is that page's own and is not listed. */
+export function headingsOf(markdown: string, page: { format?: 'deck' } = {}): Heading[] {
   const tree = parse(markdown)
-  const claimed = claimPagesIn(tree)
+  if (page.format === 'deck') noteTyped(tree, markdown)
+  const claimed = page.format === 'deck' ? claimPagesIn(tree) : new Set<string>()
   const found: { depth: number; line: number; text: string; name: string | null }[] = []
   walk(tree.children, (n) => {
     if (n.type !== 'heading') return

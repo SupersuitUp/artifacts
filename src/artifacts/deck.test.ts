@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { claimAt, deckProblems, headingName, placesOf, PLACE_NAME } from './deck.js'
+import { headingsOf } from './widgets.js'
 
 const DECK = `Words on the cover.
 
@@ -87,9 +90,39 @@ describe('placesOf, on the shapes people write', () => {
   it('a name the writer chose wins over one made from words, and every name is one an address can hold', () => {
     const md = '## Why\n\n## Other {#why}\n\n## Cover\n\n## Café menu\n\n## 日本\n\n## ' + 'long '.repeat(20) + '\n\n## ' + 'long '.repeat(20)
     const ids = placesOf(md, page).map((p) => p.id)
-    expect(ids.slice(0, 5)).toEqual(['cover', 'why-1', 'why', 'cover-1', 's-cafe-menu'])
+    expect(ids.slice(0, 5)).toEqual(['cover', 'why-1', 'why', 'cover-1', 'cafe-menu'])
     expect(new Set(ids).size).toBe(ids.length)
     for (const id of ids) expect(id).toMatch(PLACE_NAME)
+  })
+})
+
+// The publisher makes these ids too, and tests itself against the same list.
+const IDS = JSON.parse(readFileSync(join(__dirname, '__fixtures__', 'heading-ids.json'), 'utf8')) as { heading: string; id: string }[]
+it.each(IDS)('the slide "$heading" is #$id', ({ heading, id }) => {
+  expect(placesOf(`## ${heading}\n\n[^how]: So.\n`, page)[1].id).toBe(id)
+})
+
+describe('words typed with a backslash, and what a widget says', () => {
+  const words = (md: string) => placesOf(`${md}\n\n[^a]: Page.`, page)[0].claims.map((c) => c.words)
+  it('brackets typed with a backslash are words, not a claim', () => {
+    expect(words('\\[x\\][^a]')).toEqual([])
+    expect(words('[x\\][^a]')).toEqual([])
+    expect(words('&#91;x&#93;[^a]')).toEqual([])
+    expect(words('[x \\] y][^a]')).toEqual(['x ] y'])
+    expect(words('\\[no\\] [yes][^a]')).toEqual(['yes'])
+  })
+  it('also after a byte order mark', () => {
+    expect(words('\uFEFF[y][^a] \\[x\\][^a] z')).toEqual(['y'])
+    expect(headingsOf('\uFEFF## A\n\n\\[x\\][^a]\n\n[^a]:\n    ## B', { format: 'deck' }).map((h) => h.text)).toEqual(['A', 'B'])
+  })
+  it('also beside an email address, which the parser cuts out of the words', () => {
+    expect(words('ana@example.com \\[x\\][^a]')).toEqual([])
+    expect(words('ana@example.com [x][^a] ben@example.com')).toEqual(['x'])
+    expect(deckProblems('ana@example.com \\[^y] [z][^gone]', page)).toHaveLength(1)
+  })
+  it('a links block and a checklist give the words on them, no address and no setting', () => {
+    const md = '```links\nhttps://example.com/a | The plan\nhttps://example.com/b\n```\n\n```checklist\nsend: anyone\n- [ ] Bring a **pen** {#pen}\n  A [blue](https://example.com/pen) one.\n```\n'
+    expect(placesOf(md, page)[0].text).toBe('The plan Bring a pen A blue one.')
   })
 })
 
@@ -102,6 +135,11 @@ describe('notes belong to the place they are written in', () => {
     const md = '## A\n\n[w][^x] [v][^y]\n\n[^x]:\n    <!-- one\ntwo -->\n    Words.\n\n    <!-- three -->\n\n[^y]:\n    <!-- ASK: a, , b -->\n    <!-- Source: secret -->\n\n<!-- the slide\'s -->\n'
     expect(at(md)[1]).toEqual([['the slide\'s'], ['x', ['one two', 'three'], []], ['y', [], ['a', 'b']]])
     expect(JSON.stringify(placesOf(md, page))).not.toContain('secret')
+  })
+  it('in a quote, without the marks of the quote', () => {
+    const md = '> <!--\n> source: SECRET\n> -->\n> Hi. <!-- say\n> this > that -->\n\n> > <!-- two\n> > deep -->\n\n[w][^x]\n\n[^x]:\n    > <!--\n    > ask: a,\n    > b\n    > -->\n    > Words.\n'
+    expect(at(md)).toEqual([[['say this > that', 'two deep'], ['x', [], ['a', 'b']]]])
+    expect(JSON.stringify(placesOf(md, page))).not.toContain('SECRET')
   })
   it('never takes the rest of the page from a comment that does not end, or a word to ask with from a slide', () => {
     expect(at('## A\n\n<!-- ask: x -->\nHi.\n\n<!-- never\n\nask: more')).toEqual([[[]], [[]]])
@@ -149,6 +187,43 @@ describe('deckProblems', () => {
     const r = deckProblems(md, page)
     expect(r.map((p) => /\[\^\w+\]/.exec(p)![0])).toEqual(['[^a]', '[^b]', '[^c]'])
     for (const p of r) expect(p).toContain('slide 1, "What is it?"')
+  })
+  it.each([
+    ['capitals', '## Why {#Why}'],
+    ['words after it', '## Why {#why} us'],
+    ['inside bold', '## **Why {#why}**'],
+    ['a smaller heading', 'Hi.\n\n### Why {#Why}'],
+  ])('refuses a name written wrong: %s', (_, md) => {
+    const line = md.split('\n').length + 4
+    const r = deckProblems(md, page, 4)
+    expect(r).toHaveLength(1)
+    expect(r[0]).toMatch(new RegExp(`^line ${line}: the name on the heading "Why`))
+  })
+  it('allows braces that are no name, or shown as code', () => {
+    expect(deckProblems('## Why {braces}\n\n## Write `{#Why}`', page)).toEqual([])
+  })
+  it('refuses two pages with one name', () => {
+    expect(deckProblems('[w][^a]\n\n[^a]: one\n\n[^a]: two\n', page, 2)).toEqual(['line 7: there are two pages named [^a], and only the first, on line 5, would open. Give one of them another name, or take it out.'])
+  })
+  it.each([['nothing', ''], ['only a comment', '    <!-- later -->'], ['words not indented', 'Some words.']])('refuses a claim whose page is empty: %s', (_, rest) => {
+    expect(deckProblems(`[w][^a]\n\n[^a]:\n${rest}\n`, page, 2)).toEqual(['line 5: the page [^a] is empty. Write it under [^a]: with four spaces before every line.'])
+  })
+  it('a page that is only a picture is not empty', () => {
+    expect(deckProblems('[w][^a]\n\n[^a]: ![](https://example.com/a.png)\n', page)).toEqual([])
+  })
+  it('refuses brackets that hold another mark', () => {
+    for (const id of ['1', 'x']) {
+      const r = deckProblems(`Hi.\n\n[one[^b] two][^${id}]\n\n[^${id}]: x\n\n[^b]: y\n`, page, 1)
+      expect(r).toEqual([`line 4: the words in brackets before [^${id}] hold another mark, so they would open nothing. Take the other mark out of the brackets.`])
+    }
+  })
+  it('refuses a smaller heading with a slide\'s name, and leaves one inside a claim\'s page alone', () => {
+    expect(deckProblems('## Why\n\n### More {#why}', page)).toEqual(['line 3: the heading "More" is named {#why}, which is the address of slide 2, "Why". Give it another name.'])
+    expect(deckProblems('## Why\n\n> ### More {#cover}', page)[0]).toBe('line 3: the heading "More" is named {#cover}, which is the address of slide 1, "What is it?". Give it another name.')
+    expect(deckProblems('## [Why][^a] {#why}\n\n[^a]:\n    ### More {#why}\n', page)).toEqual([])
+  })
+  it('a page opened only from inside another claim\'s page is refused', () => {
+    expect(deckProblems('[w][^a]\n\n[^a]: See [this][^b].\n\n[^b]: x\n', page)).toEqual([expect.stringContaining('no slide opens the page [^b]')])
   })
   it('leaves alone a mark shown as code or typed with a backslash', () => {
     expect(deckProblems('Type `[^x]` or \\[^y].', page)).toEqual([])

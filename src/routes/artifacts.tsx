@@ -288,7 +288,12 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   // An unpublished page (0.48.0) is KEPT, versions, comments and files all, and served to nobody:
   // every reader-facing path reads through this view, which does not see it. The publisher's own
   // routes (POST, GET, DELETE, the uploads) read `kept`, so the page can be put back or destroyed.
-  const store: ArtifactStore = { ...kept, get: async (id) => { const a = await kept.get(id); return a?.unpublishedAt ? null : a } }
+  // With decks off, a stored deck is an ordinary page to everything that draws or serves it.
+  const store: ArtifactStore = { ...kept, get: async (id) => {
+    const a = await kept.get(id)
+    if (!a || a.unpublishedAt) return null
+    return a.format && config.decks !== true ? { ...a, format: undefined } : a
+  } }
   // The pack as configured draws the share card; the page paints with its theme variables, so a
   // page follows its light, dark or system mode (brand/theme.ts).
   const pack = config.brand
@@ -950,7 +955,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     const title = v.title ?? a.title
     const summary = v.summary ?? a.summary
     const drawn = readerMarkdown(v.markdown)
-    const toc = showToc(drawn, a.toc) ? tocOf(drawn) : []
+    const toc = showToc(drawn, a.toc, a) ? tocOf(drawn, a) : []
     return (
       <>
         <Menu a={a} reader={reader} history={history} viewing={n} settings={await settingsFor(a, reader)}
@@ -987,7 +992,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             </div>
           )}
         >
-          <ArtifactMarkdown lang={a.lang} markdown={drawn} embeds={embeds} definitions={a.definitions} checklist={{ artifactId: a.id, accent: brand.accent }} Section={pack.Section} figure={pack.figure} />
+          <ArtifactMarkdown lang={a.lang} format={a.format} markdown={drawn} embeds={embeds} definitions={a.definitions} checklist={{ artifactId: a.id, accent: brand.accent }} Section={pack.Section} figure={pack.figure} />
         </Framed>
       </>
     )
@@ -1040,7 +1045,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
               <img data-artifact-image src={cover} alt="" className="mt-5 w-full rounded-xl border border-[color:var(--a-line)]" />
             ) : null}
             <div data-broadcast-body className="mt-4">
-              <ArtifactMarkdown lang={a.lang}
+              <ArtifactMarkdown lang={a.lang} format={a.format}
                 markdown={drawn}
                 checklist={{ artifactId: a.id, owner, accent: brand.accent }}
                 embeds={embeds}
@@ -1130,7 +1135,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     }
     // What is drawn and handed to the browser; only an admin's own source keeps the writer's comments.
     const drawn = readerMarkdown(a.markdown)
-    const toc = showToc(drawn, a.toc) ? tocOf(drawn) : []
+    const toc = showToc(drawn, a.toc, a) ? tocOf(drawn, a) : []
     // Shared comments need the page to take them AND a host that keeps answers; personal notes need neither.
     const mode: CommentsMode = config.state && a.state && a.comments && a.comments !== 'off' && a.state.slots[COMMENTS_SLOT] ? a.comments : 'off'
     const askCtx: AskCtx | undefined = a.asks?.length && config.state && a.state?.slots.asks
@@ -1196,7 +1201,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
                   </>
                 }
               >
-                <ArtifactMarkdown lang={a.lang}
+                <ArtifactMarkdown lang={a.lang} format={a.format}
                   markdown={drawn}
                   definitions={a.definitions}
                   notes={config.state && a.state ? { artifactId: a.id, accent: brand.accent } : undefined}

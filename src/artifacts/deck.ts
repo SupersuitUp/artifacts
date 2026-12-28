@@ -7,8 +7,8 @@ import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import type { FootnoteDefinition, FootnoteReference, Heading, Nodes, Root, RootContent, Text } from 'mdast'
-import { hiddenCommentsOf, readerMarkdown, WIDGET_FENCES } from './hidden-comments.js'
-import { slugify } from './notes-place.js'
+import { splitComments, WIDGET_FENCES } from './hidden-comments.js'
+import { parseChecklistFence } from './checklist.js'
 
 export const COVER = 'cover'
 export const PLACE_NAME = /^[a-z][a-z0-9-]{0,47}$/
@@ -51,40 +51,100 @@ export function remarkNames() {
 }
 
 const tidy = (s: string) => s.replace(/\s+/g, ' ').trim()
+const parse = (markdown: string) => unified().use(remarkParse).use(remarkGfm).parse(markdown) as Root
 
-/** Is the footnote mark at `index` a claim? Then where its words begin: `from` is the sibling that
- *  holds `[`, `at` its place in that text. The words end at the `]` that ends the sibling before the
- *  mark. They may hold emphasis, links and brackets of their own, never another mark. */
-export function claimAt(siblings: readonly Nodes[], index: number): { from: number; at: number; words: string } | null {
+/** The brackets in a text that were typed to be words, `\\[` or `&#91;`, by their place in it. */
+const typedIn = (n: Text) => (n.data as { typed?: number[] } | undefined)?.typed ?? []
+const textNode = (value: string, typed: number[]): Text => ({ type: 'text', value, data: { typed } as Text['data'] })
+
+/** Notes on each text of a tree which of its brackets were typed to be words. The parser drops the
+ *  backslash, so `claimAt` can only tell them apart after this. `parsed` is what the tree was parsed from. */
+export function noteTyped(tree: Root, parsed: string) {
+  // The parser drops a byte order mark before it counts.
+  const source = parsed.replace(/^\uFEFF/, '')
+  const textsIn = (n: Nodes): Text[] => (n.type === 'text' ? [n] : 'children' in n ? (n.children as Nodes[]).flatMap(textsIn) : [])
+  const note = (texts: Text[], from: number, to: number) => {
+    const marks = [...source.slice(from, to).matchAll(/\\[!-/:-@[-`{-~]|[[\]]|&(?:#91|#93|#x5b|#x5d|lbrack|rbrack|lsqb|rsqb);/gi)].map((m) => m[0]).filter((m) => !/^\\[^[\]]/.test(m))
+    const brackets = texts.flatMap((t) => [...t.value.matchAll(/[[\]]/g)].map((m) => ({ t, at: m.index })))
+    if (marks.length !== brackets.length) return
+    for (const t of texts) {
+      const typed = brackets.filter((b, i) => b.t === t && marks[i].length > 1).map((b) => b.at)
+      if (typed.length) t.data = textNode('', typed).data
+    }
+  }
+  const visit = (parent: Nodes) => {
+    if (!('children' in parent)) return
+    const kids = parent.children as Nodes[]
+    for (let i = 0; i < kids.length; i++) {
+      const at = kids[i].position
+      if (at) {
+        if (kids[i].type === 'text') note([kids[i] as Text], at.start.offset!, at.end.offset!)
+        else visit(kids[i])
+        continue
+      }
+      // An address found in the words cuts their text into pieces that carry no position. Together
+      // they are what stands between their neighbours.
+      let end = i
+      while (end < kids.length && !kids[end].position) end++
+      const from = kids[i - 1]?.position?.end.offset ?? parent.position?.start.offset
+      const to = kids[end]?.position?.start.offset ?? parent.position?.end.offset
+      if (from !== undefined && to !== undefined) note(kids.slice(i, end).flatMap(textsIn), from, to)
+      i = end - 1
+    }
+  }
+  visit(tree)
+}
+
+/** The brackets right before the footnote mark at `index`, and whether another mark is inside them. */
+function bracketsBefore(siblings: readonly Nodes[], index: number): { from: number; at: number; holdsMark: boolean } | null {
   const last = siblings[index - 1]
-  if (siblings[index]?.type !== 'footnoteReference' || last?.type !== 'text' || !last.value.endsWith(']')) return null
+  if (siblings[index]?.type !== 'footnoteReference' || last?.type !== 'text') return null
+  if (!last.value.endsWith(']') || typedIn(last).includes(last.value.length - 1)) return null
   let open = 0
+  let holdsMark = false
   for (let from = index - 1; from >= 0; from--) {
     const n = siblings[from]
-    if (n.type === 'footnoteReference') return null
+    if (n.type === 'footnoteReference') holdsMark = true
     if (n.type !== 'text') continue
+    const typed = typedIn(n)
     for (let at = n.value.length - 1; at >= 0; at--) {
+      if (typed.includes(at)) continue
       if (n.value[at] === ']') open++
-      else if (n.value[at] === '[' && --open === 0) {
-        const between = siblings.slice(from, index).map(say).join('')
-        const words = tidy(between.slice(at + 1, -1))
-        return words ? { from, at, words } : null
-      }
+      else if (n.value[at] === '[' && --open === 0) return { from, at, holdsMark }
     }
   }
   return null
 }
 
+/** Is the footnote mark at `index` a claim? Then where its words begin: `from` is the sibling that
+ *  holds `[`, `at` its place in that text. The words end at the `]` that ends the sibling before the
+ *  mark. They may hold emphasis, links and brackets of their own, never another mark. Run `noteTyped`
+ *  on the tree first, so that brackets typed with a backslash stay words. */
+export function claimAt(siblings: readonly Nodes[], index: number): { from: number; at: number; words: string } | null {
+  const b = bracketsBefore(siblings, index)
+  if (!b || b.holdsMark) return null
+  const words = tidy(siblings.slice(b.from, index).map(say).join('').slice(b.at + 1, -1))
+  return words ? { from: b.from, at: b.at, words } : null
+}
+
 const BLOCKS = new Set(['root', 'blockquote', 'list', 'listItem', 'table', 'tableRow', 'footnoteDefinition'])
-/** Widget fences whose lines are words a reader sees. */
-const WORDED = ['links', 'checklist']
+
+/** The words a fence shows. A widget's addresses and settings are not words. */
+function sayFence(lang: string, value: string): string {
+  if (lang === 'links') return value.split('\n').map((row) => row.split('|').slice(1).join('|').trim()).join(' ')
+  if (lang === 'checklist') {
+    const list = parseChecklistFence(value, 1)
+    return list.ok ? list.block.items.map((i) => `${say(parse(i.text))} ${say(parse(i.description))}`).join(' ') : ''
+  }
+  return WIDGET_FENCES.includes(lang) ? '' : value
+}
 
 /** What one node says to a reader, in plain words. */
 function say(n: Nodes): string {
   if (n.type === 'text' || n.type === 'inlineCode') return n.value
   if (n.type === 'break') return ' '
   if (n.type === 'image') return n.alt ?? ''
-  if (n.type === 'code') return !WIDGET_FENCES.includes(n.lang ?? '') || WORDED.includes(n.lang!) ? n.value : ''
+  if (n.type === 'code') return sayFence(n.lang ?? '', n.value)
   if (n.type === 'heading' && nameOf(n)) return headingName(sayAll(n.children)).text
   if (!('children' in n)) return ''
   return BLOCKS.has(n.type) ? sayBlocks(n.children) : sayAll(n.children)
@@ -105,8 +165,9 @@ function sayAll(nodes: readonly Nodes[]): string {
   return out.join('')
 }
 
-/** A footnote mark: its words when it is a claim, and `missing` when nothing is behind it. */
-type Mark = { id: string; label: string; words: string | null; missing: boolean }
+/** A footnote mark: its words when it is a claim, `missing` when nothing is behind it, and `holdsMark`
+ *  when the brackets before it hold another mark. */
+type Mark = { id: string; label: string; line: number; words: string | null; missing: boolean; holdsMark: boolean }
 /** The parser leaves a mark with no page behind it as text. Here it is a mark like the others. */
 type MissingMark = FootnoteReference & { missing?: true }
 
@@ -114,7 +175,10 @@ type MissingMark = FootnoteReference & { missing?: true }
 function marksIn(nodes: readonly Nodes[]): Mark[] {
   return nodes.flatMap((n, i): Mark[] => {
     if (n.type === 'footnoteReference')
-      return [{ id: n.identifier, label: n.label ?? n.identifier, words: claimAt(nodes, i)?.words ?? null, missing: !!(n as MissingMark).missing }]
+      return [{
+        id: n.identifier, label: n.label ?? n.identifier, line: n.position?.start.line ?? 0, words: claimAt(nodes, i)?.words ?? null,
+        missing: !!(n as MissingMark).missing, holdsMark: !!bracketsBefore(nodes, i)?.holdsMark,
+      }]
     return 'children' in n && n.type !== 'footnoteDefinition' ? marksIn(n.children) : []
   })
 }
@@ -124,30 +188,38 @@ export function claimPagesIn(tree: Root): Set<string> {
   return new Set(marksIn(tree.children).filter((m) => m.words && !m.missing).map((m) => m.id))
 }
 
-function findMissing(tree: Root, source: string) {
+/** Run after `noteTyped`: a mark typed with a backslash is words. */
+function findMissing(tree: Root) {
   const visit = (parent: { children: Nodes[] }) => {
     parent.children = parent.children.flatMap((n): Nodes[] => {
       if ('children' in n) visit(n as { children: Nodes[] })
       if (n.type !== 'text' || !n.value.includes('[^')) return [n]
-      // One typed with a backslash is words: only the source still tells them apart.
-      const typed = source.slice(n.position!.start.offset, n.position!.end.offset)
-      const real = new Set([...typed.matchAll(/(?<!\\)\[\^([^\]\s]+)\]/g)].map((m) => m[1]))
-      return n.value.split(/\[\^([^\]\s]+)\]/).flatMap((part, i): Nodes[] => {
-        if (i % 2 === 0) return part ? [{ type: 'text', value: part }] : []
-        if (!real.has(part)) return [{ type: 'text', value: `[^${part}]` }]
-        return [{ type: 'footnoteReference', identifier: part.toLowerCase(), label: part, missing: true } as MissingMark]
-      })
+      const typed = typedIn(n)
+      const out: Nodes[] = []
+      let done = 0
+      const words = (to: number) => {
+        if (to > done) out.push(textNode(n.value.slice(done, to), typed.filter((at) => at >= done && at < to).map((at) => at - done)))
+      }
+      for (const m of n.value.matchAll(/\[\^([^\]\s]+)\]/g)) {
+        const end = m.index + m[0].length
+        if (typed.includes(m.index) || typed.includes(end - 1)) continue
+        words(m.index)
+        out.push({ type: 'footnoteReference', identifier: m[1].toLowerCase(), label: m[1], missing: true } as MissingMark)
+        done = end
+      }
+      words(n.value.length)
+      return out
     })
   }
   visit(tree)
 }
 
-/** A name for a heading that has none, made from its words. */
+/** A name for a heading that has none, made from its words. The publisher makes the same one before it
+ *  sends a deck, and tests itself against the same list (__fixtures__/heading-ids.json). */
 function nameFrom(words: string): string {
-  const slug = slugify(words)
-  if (PLACE_NAME.test(slug)) return slug
-  const plain = slug.normalize('NFKD').replace(/_/g, '-').replace(/[^a-z0-9-]/g, '')
-  return plain ? `s-${plain}`.slice(0, MAX_NAME_CHARS) : 'section'
+  const slug = words.normalize('NFKD').replace(/\p{M}/gu, '').trim().toLowerCase().replace(/_/g, '-').replace(/[^a-z0-9\s-]/g, '').replace(/\s/g, '-')
+  if (!/[a-z0-9]/.test(slug)) return 'section'
+  return PLACE_NAME.test(slug) ? slug : `s-${slug}`.slice(0, MAX_NAME_CHARS)
 }
 
 function untaken(base: string, taken: ReadonlySet<string>): string {
@@ -156,13 +228,13 @@ function untaken(base: string, taken: ReadonlySet<string>): string {
   return name
 }
 
-type Slide = { place: Place; name: string | null; nodes: RootContent[] }
+type Slide = { place: Place; heading: Heading | null; name: string | null; nodes: RootContent[] }
 
-function read(markdown: string, page: { title: string }): { slides: Slide[]; pages: FootnoteDefinition[] } {
-  // The parser drops a byte order mark before it counts.
-  const body = readerMarkdown(markdown).replace(/^\uFEFF/, '')
-  const tree = unified().use(remarkParse).use(remarkGfm).parse(body) as Root
-  findMissing(tree, body)
+function read(markdown: string, page: { title: string }): { tree: Root; slides: Slide[]; pages: FootnoteDefinition[] } {
+  const { body, comments: hidden } = splitComments(markdown)
+  const tree = parse(body)
+  noteTyped(tree, body)
+  findMissing(tree)
 
   const pages: FootnoteDefinition[] = []
   const collect = (n: Nodes) => {
@@ -185,7 +257,7 @@ function read(markdown: string, page: { title: string }): { slides: Slide[]; pag
   const lines = body.split('\n')
   const onSlide = parts.map((): string[] => [])
   const onPage = new Map(pages.map((p) => [p, [] as string[]]))
-  for (const c of hiddenCommentsOf(markdown)) {
+  for (const c of hidden) {
     if (!c.text || /^source\s*:/i.test(c.text)) continue
     const from = (p: FootnoteDefinition) => p.position!.start.line
     const to = (p: FootnoteDefinition) => p.position!.end.line
@@ -222,9 +294,29 @@ function read(markdown: string, page: { title: string }): { slides: Slide[]; pag
       })
     }
     const text = tidy(sayBlocks(heading ? nodes.slice(1) : nodes))
-    return { place: { id, n: i + 1, title, text, notes: notesOf(onSlide[i]), claims: [...claims.values()] }, name, nodes }
+    return { place: { id, n: i + 1, title, text, notes: notesOf(onSlide[i]), claims: [...claims.values()] }, heading, name, nodes }
   })
-  return { slides, pages }
+  return { tree, slides, pages }
+}
+
+/** Every heading, leaving out those in the footnotes `skip` names. */
+function headingsIn(n: Nodes, skip: ReadonlySet<string>): Heading[] {
+  if (n.type === 'heading') return [n]
+  if (n.type === 'footnoteDefinition' && skip.has(n.identifier)) return []
+  return 'children' in n ? (n.children as Nodes[]).flatMap((c) => headingsIn(c, skip)) : []
+}
+
+/** Does this draw `{#`, a name the reader would see because it was not written as one? */
+function showsName(heading: Heading): boolean {
+  const typed = (n: Nodes): string => (n.type === 'text' ? n.value : 'children' in n ? (n.children as Nodes[]).map(typed).join('') : '')
+  const words = typed(heading)
+  return (nameOf(heading) ? headingName(words).text : words).includes('{#')
+}
+
+/** Does this draw anything at all? */
+function draws(n: Nodes): boolean {
+  if (n.type === 'text') return !!n.value.trim()
+  return 'children' in n ? (n.children as Nodes[]).some(draws) : true
 }
 
 /** Every slide of a page in order, the cover first, each with its claims. */
@@ -234,9 +326,13 @@ export function placesOf(markdown: string, page: { title: string }): Place[] {
 
 /** What is wrong with a deck, in words that name the slide; [] when it is right. `offset` is the front matter's line count. */
 export function deckProblems(markdown: string, page: { title: string }, offset = 0): string[] {
-  const { slides, pages } = read(markdown, page)
+  const { tree, slides, pages } = read(markdown, page)
   const out: string[] = []
   const called = ({ place }: Slide) => `slide ${place.n}, "${place.title}"`
+  const lineOf = (n: Nodes) => `line ${n.position!.start.line + offset}`
+
+  for (const h of headingsIn(tree, new Set()))
+    if (showsName(h)) out.push(`${lineOf(h)}: the name on the heading "${tidy(say(h))}" is not written right, so it would show. Put it last, in lowercase letters, digits and dashes, starting with a letter, at most ${MAX_NAME_CHARS} characters, like {#why-us}. To show it, put it in backticks.`)
 
   const byName = new Map<string, Slide>()
   for (const s of slides) {
@@ -247,12 +343,19 @@ export function deckProblems(markdown: string, page: { title: string }, offset =
     else byName.set(s.name, s)
   }
 
+  for (const h of headingsIn(tree, claimPagesIn(tree))) {
+    const name = nameOf(h)
+    const same = name && !slides.some((s) => s.heading === h) && slides.find((s) => s.place.id === name)
+    if (same) out.push(`${lineOf(h)}: the heading "${tidy(say(h))}" is named {#${name}}, which is the address of ${called(same)}. Give it another name.`)
+  }
+
   const opened = new Set<string>()
   const walked = new Set<string>()
   for (const s of slides) {
     const said = new Set<string>()
     const check = (nodes: readonly Nodes[], onSlide: boolean) => {
       for (const m of marksIn(nodes)) {
+        if (m.holdsMark && !m.missing) out.push(`line ${m.line + offset}: the words in brackets before [^${m.label}] hold another mark, so they would open nothing. Take the other mark out of the brackets.`)
         if (!said.has(m.id)) {
           if (m.missing) out.push(`${called(s)}: the claim [^${m.label}] has no page behind it. Write one that starts with [^${m.label}]: at the end of the file.`)
           else if (m.words && onSlide && !PLACE_NAME.test(m.id)) out.push(`${called(s)}: the claim [^${m.label}] needs a name that can be part of an address: lowercase letters, digits and dashes, starting with a letter, at most ${MAX_NAME_CHARS} characters.`)
@@ -268,10 +371,19 @@ export function deckProblems(markdown: string, page: { title: string }, offset =
     }
     check(s.nodes, true)
   }
+
+  const claimed = claimPagesIn(tree)
+  const firsts = new Map<string, FootnoteDefinition>()
   for (const p of pages) {
-    if (opened.has(p.identifier)) continue
     const label = p.label ?? p.identifier
-    out.push(`line ${p.position!.start.line + offset}: no slide opens the page [^${label}]. Put [some words][^${label}] on a slide, or take the page out.`)
+    const first = firsts.get(p.identifier)
+    if (first) {
+      out.push(`${lineOf(p)}: there are two pages named [^${label}], and only the first, on ${lineOf(first)}, would open. Give one of them another name, or take it out.`)
+      continue
+    }
+    firsts.set(p.identifier, p)
+    if (claimed.has(p.identifier) && !p.children.some(draws)) out.push(`${lineOf(p)}: the page [^${label}] is empty. Write it under [^${label}]: with four spaces before every line.`)
+    if (!opened.has(p.identifier)) out.push(`${lineOf(p)}: no slide opens the page [^${label}]. Put [some words][^${label}] on a slide, or take the page out.`)
   }
   return out
 }

@@ -10,14 +10,14 @@ export type TocItem = { slug: string; text: string }
 /** Sections below this count read fine without a contents list. */
 const AUTO_MIN = 4
 
-export function tocOf(markdown: string): TocItem[] {
-  return headingsOf(markdown).filter((h) => h.depth === 2).map(({ slug, text }) => ({ slug, text }))
+export function tocOf(markdown: string, page?: { format?: 'deck' }): TocItem[] {
+  return headingsOf(markdown, page).filter((h) => h.depth === 2).map(({ slug, text }) => ({ slug, text }))
 }
 
 /** `flag` is the page's `toc:`. Absent, the list appears once there are enough sections. */
-export function showToc(markdown: string, flag?: boolean): boolean {
+export function showToc(markdown: string, flag?: boolean, page?: { format?: 'deck' }): boolean {
   if (flag === false) return false
-  const n = tocOf(markdown).length
+  const n = tocOf(markdown, page).length
   return flag === true ? n > 0 : n >= AUTO_MIN
 }
 

@@ -334,6 +334,13 @@ describe('a name written on a heading', () => {
     expect(out).toMatch(/<h3 id="end"/)
     expect(out).toMatch(/<h4 id="q"[^>]*>Quoted<\/h4>/)
   })
+  it('a heading in the page a claim opens keeps its address on an ordinary page, and has none in a deck', () => {
+    const md = '## A\n\nIt [works][^how].\n\n[^how]:\n    ## How\n'
+    expect(html(md)).toMatch(/<h2 id="how"/)
+    const deck = renderToStaticMarkup(<ArtifactMarkdown markdown={md} format="deck" />)
+    expect(deck).toMatch(/<h2 id="a"/)
+    expect(deck).not.toContain('id="how"')
+  })
   it('is not read aloud, so the voice stays with the words', () => {
     expect(narrationTextFromMarkdown('## Why us {#why}\n\nHi.')).toBe('Why us\nHi.')
   })

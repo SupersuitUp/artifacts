@@ -40,9 +40,15 @@ describe('a name written on a heading', () => {
 })
 
 describe('headings in a footnote', () => {
-  it('are not the page\'s own when a claim opens it, and still are in a plain footnote', () => {
-    const md = 'It [works][^how], as noted.[^1]\n\n## A\n\n[^how]:\n    ## How\n\n[^1]:\n    ## Note\n'
-    expect(headingsOf(md).map((h) => h.text)).toEqual(['A', 'Note'])
+  const md = 'It [works][^how], as noted.[^1]\n\n## A\n\n[^how]:\n    ## How\n\n[^1]:\n    ## Note\n'
+  it('in a deck are not the page\'s own when a claim opens it, and still are in a plain footnote', () => {
+    expect(headingsOf(md, { format: 'deck' }).map((h) => h.text)).toEqual(['A', 'Note'])
+  })
+  it('on an ordinary page all are its own, with the ids they always had', () => {
+    expect(headingsOf(md).map((h) => h.text)).toEqual(['A', 'How', 'Note'])
+    const old = '## Why x\n\nSome [words][^a].\n\n## Why\n\n[^a]:\n    ## Deep\n\n    ## Why\n'
+    expect(headingsOf(old).map((h) => h.slug)).toEqual(['why-x', 'why', 'deep', 'why-1'])
+    expect(headingsOf(old, { format: 'deck' }).map((h) => h.slug)).toEqual(['why-x', 'why'])
   })
 })
 

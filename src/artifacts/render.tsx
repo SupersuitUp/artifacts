@@ -564,6 +564,7 @@ export function ArtifactMarkdown({
   embeds: hosted,
   asks,
   lang,
+  format,
 }: {
   markdown: string
   /** The page a ```checklist keeps its ticks under, and whether its Send can reach the owner
@@ -590,12 +591,14 @@ export function ArtifactMarkdown({
   asks?: AskCtx
   /** The page's `lang:`: host-drawn words (a callout's label) follow it. */
   lang?: string
+  /** The page's `format:`, on a host that shows decks. */
+  format?: 'deck'
 }) {
   // The one door every body is drawn through, so no caller can print the writer's comments.
   const markdown = readerMarkdown(written)
   const on = !!notes && hasNotesWidget(markdown)
   const embeds: EmbedCtx = { ...hosted, ...(simulator ? { simulator } : {}), ...(messages ? { messages } : {}) }
-  const headings = headingsOf(markdown)
+  const headings = headingsOf(markdown, { format })
   const blocks = blocksOf(markdown)
   const block: BlockAttr = (node) => {
     const id = blocks.get(node?.position?.start.offset ?? -1)

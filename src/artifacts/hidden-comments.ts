@@ -118,13 +118,28 @@ function strip(markdown: string): { body: string; comments: Found[] } {
 
 const lineAt = (markdown: string, offset: number) => markdown.slice(0, offset).split('\n').length
 
+/** A comment's words on one line. In a quote each further line starts with the quote's marks, which are
+ *  not its words; `depth` is how many the line it starts on has. */
+function wordsIn(markdown: string, start: number, end: number): string {
+  const before = markdown.slice(markdown.lastIndexOf('\n', start - 1) + 1, start)
+  const marks = /^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])(?=[ \t])|\[\^[^\]\s]+\]:)*/.exec(before)![0]
+  const depth = marks.split('>').length - 1
+  const inQuote = new RegExp(`\\n(?:[ \\t]*>){0,${depth}}`, 'g')
+  return markdown.slice(start + 4, end - 3).replace(inQuote, '\n').replace(/\s*\n\s*/g, ' ').trim()
+}
+
+/** The body as a reader may have it, and everything taken out of it, from one reading. */
+export function splitComments(markdown: string): { body: string; comments: HiddenComment[] } {
+  const { body, comments } = strip(markdown)
+  return { body, comments: comments.map(({ start, end, closed }) => ({
+    text: closed ? wordsIn(markdown, start, end) : '', line: lineAt(markdown, start), start, end,
+  })) }
+}
+
 /** Everything `readerMarkdown` hides, with its words and its place in the text as given. One that never
  *  ends has no words here: what it hides is the rest of the page. */
 export function hiddenCommentsOf(markdown: string): HiddenComment[] {
-  return strip(markdown).comments.map(({ start, end, closed }) => ({
-    text: closed ? markdown.slice(start + 4, end - 3).replace(/\s*\n\s*/g, ' ').trim() : '',
-    line: lineAt(markdown, start), start, end,
-  }))
+  return splitComments(markdown).comments
 }
 
 /** The body as a reader may have it. A comment that never ends hides everything after it. */
