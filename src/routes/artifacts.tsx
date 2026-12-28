@@ -12,6 +12,7 @@ import { ReaderShelves, shelvesFor, type ShelfConfig } from './reader-home.js'
 import { ACTIVITY_MAX, activityOf, decodeCursor } from '../artifacts/activity.js'
 import { ARTIFACT_KINDS, parseArtifactSource, type ArtifactKind } from '../artifacts/front-matter.js'
 import { narrationText } from '../artifacts/narration.js'
+import { readerMarkdown } from '../artifacts/hidden-comments.js'
 import { ArtifactMarkdown, type EmbedCtx } from '../artifacts/render.js'
 import { CHECKLIST_SLOT } from '../artifacts/checklist.js'
 import { ArtifactDoor } from '../artifacts/door.js'
@@ -943,7 +944,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     const of = history?.[0]?.version ?? n
     const title = v.title ?? a.title
     const summary = v.summary ?? a.summary
-    const toc = showToc(v.markdown, a.toc) ? tocOf(v.markdown) : []
+    const drawn = readerMarkdown(v.markdown)
+    const toc = showToc(drawn, a.toc) ? tocOf(drawn) : []
     return (
       <>
         <Menu a={a} reader={reader} history={history} viewing={n} settings={await settingsFor(a, reader)}
@@ -960,7 +962,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
           toc={toc.length ? <TocInline items={toc} label={frameWords(a.lang).contents} /> : null}
           cover={pack.Cover ? (
             <pack.Cover
-              title={title} subtitle={v.subtitle} summary={summary} to={v.to} markdown={v.markdown}
+              title={title} subtitle={v.subtitle} summary={summary} to={v.to} markdown={drawn}
               kicker={<Kicker to={v.to} brand={brand} mark={a.mark} lang={a.lang} />} meta={<VersionLine n={n} at={v.at} numbered />}
               version={n} showVersion updatedAt={v.at} createdAt={a.createdAt}
             />
@@ -980,7 +982,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             </div>
           )}
         >
-          <ArtifactMarkdown lang={a.lang} markdown={v.markdown} embeds={embeds} definitions={a.definitions} checklist={{ artifactId: a.id, accent: brand.accent }} Section={pack.Section} figure={pack.figure} />
+          <ArtifactMarkdown lang={a.lang} markdown={drawn} embeds={embeds} definitions={a.definitions} checklist={{ artifactId: a.id, accent: brand.accent }} Section={pack.Section} figure={pack.figure} />
         </Framed>
       </>
     )
@@ -1011,8 +1013,9 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     const { brand } = lookOf(a)
     const mode: CommentsMode = !bot && config.state && a.state && a.comments && a.comments !== 'off' && a.state.slots[COMMENTS_SLOT] ? a.comments : 'off'
     const admin = isAdmin(reader)
+    const drawn = readerMarkdown(a.markdown)
     // A photo sent with no other media can ride as the cover; with media in the body it would repeat it.
-    const cover = !bot && a.cover && !/!\[[^\]]*\]\(/.test(a.markdown) ? a.cover : null
+    const cover = !bot && a.cover && !/!\[[^\]]*\]\(/.test(drawn) ? a.cover : null
     return (
       <>
         {admin ? (
@@ -1033,7 +1036,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             ) : null}
             <div data-broadcast-body className="mt-4">
               <ArtifactMarkdown lang={a.lang}
-                markdown={a.markdown}
+                markdown={drawn}
                 checklist={{ artifactId: a.id, owner, accent: brand.accent }}
                 embeds={embeds}
               />
@@ -1077,6 +1080,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   async function VoiceEcardBody(a: Rec, { reader, perReader, untracked = false }: { reader: Reader | null; untracked?: boolean; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; forwarded?: boolean; closesAt: string | null; token: string } }) {
     const { brand } = lookOf(a)
     const spec = a.voiceEcard!
+    const drawn = readerMarkdown(a.markdown)
     const words = await voiceEcardWords(spec, a.timings, async (url) => {
       const r = await fetch(/^https?:/.test(url) ? url : `${siteUrl}${url}`, { next: { revalidate: 3600 } })
       if (!r.ok) throw new Error(String(r.status))
@@ -1092,14 +1096,14 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         <Menu a={a} reader={reader} perReader={perReader} comments={mode !== 'off'} history={await historyOf(a.id)} viewing={a.version ?? (a.versions?.length ?? 0) + 1}
           settings={await settingsFor(a, reader)} source={isAdmin(reader) ? sourceOf(a.id, a, a.markdown) : null} />
         <VoiceEcard
-          rootId={rootId} to={a.to ?? ''} from={spec.from} letter={letterText(a.markdown)} words={words.length ? words : undefined}
+          rootId={rootId} to={a.to ?? ''} from={spec.from} letter={letterText(drawn)} words={words.length ? words : undefined}
           {...look}
           cover={a.cover} foilArt={spec.foil} inner={spec.inner} background={spec.background} cinemagraph={spec.cinemagraph}
           audio={spec.audio} media={spec.audio ? recordingName(spec.audio) : undefined}
           seal={spec.seal ? <img src={spec.seal} alt="" draggable={false} /> : Mark ? <Mark className="ve-seal-mark" /> : undefined}
           mark={spec.mark && a.mark !== 'none' && config.supersuitCredit !== false} names={spec.names !== false} greeting={readerGreeting(spec, perReader) ?? undefined} reply={canShare} blockId={letterBlockId(a.to ?? '', spec.from)} dateLine={dateLine(spec.card_date ?? a.createdAt)}
           artifactId={a.id} version={a.version ?? (a.versions?.length ?? 0) + 1} ownerName={owner} requireName={a.commentName === 'required' && perReader?.group === true}
-          gift={spec.gift} verse={spec.layout === 'verse' ? verseText(a.markdown) : undefined}
+          gift={spec.gift} verse={spec.layout === 'verse' ? verseText(drawn) : undefined}
         />
         {perReader && !perReader.owner ? <QuietView id={a.id} rid={perReader.rid} sig={perReader.sig} token={perReader.token} /> : null}
         {await Analytics(a, { reader, perReader, untracked })}
@@ -1120,7 +1124,9 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         words = []
       }
     }
-    const toc = showToc(a.markdown, a.toc) ? tocOf(a.markdown) : []
+    // What is drawn and handed to the browser; only an admin's own source keeps the writer's comments.
+    const drawn = readerMarkdown(a.markdown)
+    const toc = showToc(drawn, a.toc) ? tocOf(drawn) : []
     // Shared comments need the page to take them AND a host that keeps answers; personal notes need neither.
     const mode: CommentsMode = config.state && a.state && a.comments && a.comments !== 'off' && a.state.slots[COMMENTS_SLOT] ? a.comments : 'off'
     const askCtx: AskCtx | undefined = a.asks?.length && config.state && a.state?.slots.asks
@@ -1145,7 +1151,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             )
             const header = pack.Cover ? (
               <pack.Cover
-                title={a.title} subtitle={a.subtitle} summary={a.summary} to={a.to} markdown={a.markdown}
+                title={a.title} subtitle={a.subtitle} summary={a.summary} to={a.to} markdown={drawn}
                 kicker={<Kicker to={a.to} brand={brand} mark={a.mark} lang={a.lang} />} meta={meta}
                 version={n} showVersion={seesHistory(a, reader)} updatedAt={a.updatedAt} createdAt={a.createdAt}
               />
@@ -1187,7 +1193,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
                 }
               >
                 <ArtifactMarkdown lang={a.lang}
-                  markdown={a.markdown}
+                  markdown={drawn}
                   definitions={a.definitions}
                   notes={config.state && a.state ? { artifactId: a.id, accent: brand.accent } : undefined}
                   // Ticks are kept in the reader's browser on any host; Send needs one that keeps answers.

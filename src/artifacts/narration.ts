@@ -9,6 +9,7 @@ import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import type { Root, RootContent, PhrasingContent } from 'mdast'
+import { readerMarkdown } from './hidden-comments.js'
 
 const CALLOUT = /^\[!(note|warning)\]\s*/i
 
@@ -75,7 +76,8 @@ function clean(lines: string[]): string {
 }
 
 export function narrationTextFromMarkdown(markdown: string): string {
-  const tree = unified().use(remarkParse).use(remarkGfm).parse(markdown) as Root
+  // The body the page draws: words after a hidden comment on its line are on the page, so they are read.
+  const tree = unified().use(remarkParse).use(remarkGfm).parse(readerMarkdown(markdown)) as Root
   const out: string[] = []
   blocks(tree.children, out)
   return clean(out)

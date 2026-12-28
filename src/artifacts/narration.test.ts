@@ -29,6 +29,10 @@ describe('narration text', () => {
     expect(t).not.toContain('the note')
     expect(t).toContain('Ref.')
   })
+  it('reads the words after a hidden comment on its line, which the page draws, and never the comment', () => {
+    const t = narrationText({ title: 'T', summary: 'S', markdown: '<!-- slowly --> Good morning.\n\nBye.' })
+    expect(t.split('\n').slice(2)).toEqual(['Good morning.', 'Bye.'])
+  })
   it('keeps punctuation and apostrophes as written', () => {
     expect(narrationText({ title: 'T', summary: 'S', markdown: "God's & mine, *really*." })).toContain("God's & mine, really.")
   })

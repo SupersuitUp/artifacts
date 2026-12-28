@@ -143,6 +143,12 @@ hostname and pick by the `host` header.
 body. The response carries the page's id and URL. Posting a file whose front matter carries
 that `id:` republishes it in place, keeping every earlier version.
 
+**A hidden comment stays hidden.** `<!-- a note to yourself -->` in the body is never drawn, read
+aloud or sent to a reader's browser. `GET /api/artifacts/<id>` and the owner's Copy the markdown
+still return it as written. One inside code or any other fenced block is shown, because it is
+there to be read. Close every comment with `-->`, and start one that holds a blank line on a line
+of its own: otherwise markdown does not read it as a comment and its words are printed.
+
 **Taking a page down keeps its history (0.48.0).** `POST /api/artifacts?id=<id>&unpublish=1`
 (publish key, empty body) takes the page off the web: every reader path answers 404, and the
 record, every version, every comment and every file are kept. Republishing to that id puts it back

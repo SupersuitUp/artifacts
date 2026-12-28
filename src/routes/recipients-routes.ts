@@ -6,6 +6,7 @@ import { perReaderGate } from './per-reader.js'
 import { LEGACY_KEY, summarizeViews, type ForwardedBy, type Provenance, type RecipientsStore } from '../artifacts/recipients-store.js'
 import { COMMENTS_SLOT } from '../artifacts/comments.js'
 import { CTA_ID, ctasIn, outcomeThresholds, type OutcomeThresholds } from '../artifacts/goal.js'
+import { readerMarkdown } from '../artifacts/hidden-comments.js'
 import type { ArtifactStore } from '../artifacts/store.js'
 import type { StateStore } from '../artifacts/state-store.js'
 import type { ArtifactAssets } from '../artifacts/assets.js'
@@ -135,7 +136,7 @@ export function createRecipientsRoutes(given: RecipientsRoutesCtx) {
       const cta = str(b?.cta)
       if (!CTA_ID.test(cta)) return json({ error: 'cta must be a CTA id' }, 400)
       const page = await ctx.store.get(id)
-      if (!page || !ctasIn(page.markdown ?? '').includes(cta)) return json({ error: 'this page carries no such CTA' }, 400)
+      if (!page || !ctasIn(readerMarkdown(page.markdown ?? '')).includes(cta)) return json({ error: 'this page carries no such CTA' }, 400)
       await ctx.recipients.recordView({ artifactId: id, rid, session, device, at, addSeconds: 0, click: cta })
       return json({})
     }

@@ -52,6 +52,11 @@ describe('POST /seen with event: click', () => {
     const [v] = await recipients.views(ID)
     expect(v.clicks ?? []).toEqual([])
   })
+  it('refuses a CTA only a hidden comment carries: no reader was shown it', async () => {
+    const { seen, base, open } = await setup({ id: ID, links: 'per-reader', markdown: `Words.\n\n<!-- ${MD} -->` })
+    const beat = await open()
+    expect((await seen({ ...base, event: 'click', beat, cta: 'book-call' })).status).toBe(400)
+  })
   it('a revoked reader\'s click is 410 and records nothing', async () => {
     const { recipients, ana, seen, base, open } = await setup()
     const beat = await open()

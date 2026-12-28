@@ -37,6 +37,7 @@ import { readerKeyFor, type StateEntry, type StateStore, type Writer } from '../
 import { REACTION_FULL, REACTION_NO_COMMENT, checkReaction, marksOf, reactionCounts, withoutReactions } from '../artifacts/reactions.js'
 import { COMMENTS_FEED_INDEX, missingIndexOf } from '../artifacts/firestore-indexes.js'
 import { NOTES_SLOT, checkNoteValue, checklistAnswerIds, hasNotesWidget } from '../artifacts/widgets.js'
+import { readerMarkdown } from '../artifacts/hidden-comments.js'
 import { CHECKLIST_SLOT, checkChecklistValue } from '../artifacts/checklist.js'
 import { responsesCsv, responsesOf, stateView } from '../artifacts/state-view.js'
 import type { ArtifactRecord, ArtifactStore } from '../artifacts/store.js'
@@ -377,9 +378,10 @@ export function createStateRoutes(ctx: StateRoutesContext) {
       const n = await ctx.state!.remove({ artifactId: id, slot, readerKey: writer.key, entryId })
       if (isComments && entryId && !n) return json({ error: 'no comment of yours with that id' }, 404)
     } else {
-      const sendIds = slot === CHECKLIST_SLOT ? checklistAnswerIds(a.markdown) : null
+      // Checked against the body as it was drawn, so the page and this check see the same widgets.
+      const sendIds = slot === CHECKLIST_SLOT ? checklistAnswerIds(readerMarkdown(a.markdown)) : null
       const bad = checkValue(b.value)
-        ?? (slot === NOTES_SLOT && hasNotesWidget(a.markdown) ? checkNoteValue(b.value) : null)
+        ?? (slot === NOTES_SLOT && hasNotesWidget(readerMarkdown(a.markdown)) ? checkNoteValue(b.value) : null)
         ?? (sendIds ? checkChecklistValue(b.value, sendIds) : null)
         ?? (isAsks ? checkAskAnswer(b.value, (a as { asks: AskData[] }).asks) : null)
       if (bad) return json({ error: bad }, 400)
