@@ -18,7 +18,7 @@ import type { Root, RootContent, PhrasingContent, Code, Nodes } from 'mdast'
 import type { StateConfig, Visibility } from './state.js'
 import { blockId } from './anchor.js'
 import { MAX_NOTE_CHARS, NOTES_SLOT, type Heading } from './notes-place.js'
-import { claimPagesIn, headingName, nameOf, noteTyped } from './deck.js'
+import { claimPagesIn, headingName, nameOf, noteTyped, withoutBrackets, type Typed } from './deck.js'
 import { isEmbedKind, parseEmbedFence } from './simulator.js'
 import { scanVoiceNotes, TRANSCRIPT_LANG } from './voice-note.js'
 import { CHECKLIST_SLOT, assignChecklistIds, parseChecklistFence, type ChecklistBlock, type ChecklistItem, type RawChecklistBlock } from './checklist.js'
@@ -34,14 +34,14 @@ export type NotesWidget = { line: number; visibility?: Exclude<Visibility, 'tall
 
 const parse = (markdown: string) => unified().use(remarkParse).use(remarkGfm).parse(markdown) as Root
 
-function inline(nodes: PhrasingContent[]): string {
-  let out = ''
-  for (const n of nodes) {
-    if (n.type === 'text' || n.type === 'inlineCode') out += n.value
-    else if (n.type === 'break') out += ' '
-    else if ('children' in n) out += inline(n.children as PhrasingContent[])
-  }
-  return out
+/** With `typed`, the words without the brackets of a claim. */
+function inline(nodes: PhrasingContent[], typed?: Typed): string {
+  const said = nodes.map((n) => {
+    if (n.type === 'text' || n.type === 'inlineCode') return n.value
+    if (n.type === 'break') return ' '
+    return 'children' in n ? inline(n.children as PhrasingContent[], typed) : ''
+  })
+  return typed ? withoutBrackets(nodes, said, typed) : said.join('')
 }
 
 function walk(nodes: RootContent[], visit: (n: RootContent) => void, skip?: (n: RootContent) => boolean) {
@@ -63,16 +63,21 @@ export function slugify(text: string): string {
  *  (a repeated heading gets `-1`, `-2`). A name written on a heading, `Why us {#why}`, is its slug,
  *  and slugs made from words go around it. The renderer finds a heading here by its line, so the
  *  slug a note stores is exactly the slug the page draws. In a deck (the page's `format`, never
- *  guessed from its body) a heading in the page a claim opens is that page's own and is not listed. */
+ *  guessed from its body) a heading in the page a claim opens is that page's own and is not listed.
+ *  `text` has no brackets around a claim's words; the slug is made from the words as they are written,
+ *  so an address someone already has stays. */
 export function headingsOf(markdown: string, page: { format?: 'deck' } = {}): Heading[] {
   const tree = parse(markdown)
-  const claimed = page.format === 'deck' ? claimPagesIn(tree, noteTyped(tree, markdown)) : new Set<string>()
-  const found: { depth: number; line: number; text: string; name: string | null }[] = []
+  // `][^` is in every claim, so most pages skip this.
+  const typed = /\]\[\^/.test(markdown) ? noteTyped(tree, markdown) : undefined
+  const claimed = page.format === 'deck' && typed ? claimPagesIn(tree, typed) : new Set<string>()
+  const found: { depth: number; line: number; text: string; written: string; name: string | null }[] = []
   walk(tree.children, (n) => {
     if (n.type !== 'heading') return
     const name = nameOf(n)
-    const words = inline(n.children)
-    found.push({ depth: n.depth, line: n.position?.start.line ?? 0, text: (name ? headingName(words).text : words).replace(/\s+/g, ' ').trim(), name })
+    const plain = (words: string) => (name ? headingName(words).text : words).replace(/\s+/g, ' ').trim()
+    const written = plain(inline(n.children))
+    found.push({ depth: n.depth, line: n.position?.start.line ?? 0, text: typed ? plain(inline(n.children, typed)) : written, written, name })
   }, (n) => n.type === 'footnoteDefinition' && claimed.has(n.identifier))
   const named = new Set<string>()
   const free = (base: string, k = 0) => {
@@ -86,9 +91,9 @@ export function headingsOf(markdown: string, page: { format?: 'deck' } = {}): He
     return slug
   })
   const seen = new Map<string, number>()
-  return found.map(({ depth, line, text }, i) => {
+  return found.map(({ depth, line, text, written }, i) => {
     if (slugs[i]) return { depth, line, text, slug: slugs[i] }
-    const base = slugify(text)
+    const base = slugify(written)
     const { slug, next } = free(base, seen.get(base))
     seen.set(base, next)
     return { depth, line, text, slug }

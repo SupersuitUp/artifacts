@@ -833,6 +833,26 @@ visibility: shared   # optional: private | shared
   can leave or read notes; the banner, watermark and print refusal are unchanged. On a public
   page with `writers: signed-in`, the control offers sign-in through `signInOrigin`.
 
+## Claims (`[words][^name]`)
+
+Words in brackets with a footnote's mark right behind them are a claim: `It [knows your work][^knows].`
+The page draws the words with a small number after them and no brackets, and the footnote becomes the
+page behind the claim. It can hold anything a page can: headings, lists, tables, films, a checklist, a
+voice note. Write it with four spaces before every line:
+
+```markdown
+It [knows your work][^knows].
+
+[^knows]:
+    ### It learns
+    It reads what you give it.
+```
+
+Every claim's page stands once at the end of the body, however many times it is claimed, and the
+number links to it at `#<slide>/<name>` (`#cover/knows` before the first of the page's largest
+headings). A mark with no brackets before it is an ordinary footnote. Inside a claim's page a claim is
+only its words: nothing opens from there. `\[x\][^a]` keeps its brackets.
+
 ## Voice notes with their words (`transcript`)
 
 An audio line in a page (`![caption](note.m4a)`, or `.mp3`) plays as a clip with the native

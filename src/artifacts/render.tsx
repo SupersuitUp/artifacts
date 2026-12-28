@@ -11,11 +11,11 @@
 // A change to the markup this draws for every page changes the golden page in
 // src/routes/unchanged-default.test.tsx: rewrite it on purpose with WRITE_GOLDEN=1 (issue #11).
 import { FRAME_WORDS, frameWords } from './frame-words.js'
-import { Children, isValidElement, type ComponentType, type ReactElement, type ReactNode } from 'react'
+import { Children, cloneElement, isValidElement, type ComponentType, type ReactElement, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
-import { unified } from 'unified'
+import { unified, type Pluggable, type PluggableList } from 'unified'
 import type { Root, RootContent } from 'mdast'
 import type { FigureProps, SectionOutline, SectionProps } from '../brand/pack.js'
 import { blocksOf, checklistSyncs, checklistsOf, hasNotesWidget, headingsOf, type Heading } from './widgets.js'
@@ -25,7 +25,8 @@ import { Checklist } from '../widgets/checklist.js'
 import { AskFence, type AskCtx } from '../widgets/ask-card.js'
 import { embedSrc, isEmbedKind, parseEmbedFence, type EmbedKind } from './simulator.js'
 import { readerMarkdown, WIDGET_FENCES } from './hidden-comments.js'
-import { remarkNames } from './deck.js'
+import { placesOf, remarkNames, type Place } from './deck.js'
+import { CLAIM_CSS, CLAIM_PAGES, remarkClaimNumbers, remarkClaims } from './claims-remark.js'
 import { EmbedFrame } from './embed-frame.js'
 import { VideoAutoplay } from '../reader/video-autoplay.js'
 import { CodeCopy } from '../reader/code-copy.js'
@@ -276,6 +277,26 @@ function ChecklistFence({ line, ctx }: { line: number; ctx: ChecklistCtx }) {
   )
 }
 
+/** Did our own plugin put this property on the node? No page can: raw HTML is escaped. */
+const propOf = (node: unknown, name: string) => (node as HastLike | undefined)?.properties?.[name]
+const holdsClaim = (node: unknown): boolean => propOf(node, 'dataClaim') !== undefined || !!(node as HastLike | undefined)?.children?.some(holdsClaim)
+
+/** A callout's children without its `[!note]`, which opens their first text. */
+function withoutLabel(children: ReactNode): ReactNode {
+  let done = false
+  const strip = (n: ReactNode): ReactNode => {
+    if (done) return n
+    if (typeof n === 'string') {
+      if (!n.trim()) return n
+      done = true
+      return n.replace(CALLOUT, '')
+    }
+    if (Array.isArray(n)) return n.map(strip)
+    return isValidElement<{ children?: ReactNode }>(n) ? cloneElement(n, undefined, strip(n.props.children)) : n
+  }
+  return strip(children)
+}
+
 /** A blockquote, or a `> [!note]` / `> [!warning]` callout labelled in the page's language. */
 function quoteComponent(block: BlockAttr, labels: { note: string; warning: string } = FRAME_WORDS.en.callout): Components['blockquote'] {
   return function Quote({ node, children }) {
@@ -300,7 +321,10 @@ function quoteComponent(block: BlockAttr, labels: { note: string; warning: strin
         <span data-nospeak className="block text-[11px] uppercase tracking-[0.2em]" style={{ color: GOLD }}>
           {labels[kind]}
         </span>
-        <p className="mt-1 text-[color:var(--a-strong)]">{body}</p>
+        {/* A callout is drawn as plain words, except that a claim in one must still open. */}
+        {holdsClaim(node)
+          ? <div className="mt-1 text-[color:var(--a-strong)]">{withoutLabel(children)}</div>
+          : <p className="mt-1 text-[color:var(--a-strong)]">{body}</p>}
       </aside>
     )
   }
@@ -317,6 +341,7 @@ function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: Check
     return <VoiceNote src={artifactUrlTransform(v.src)} label={v.label} media={mediaName(v.src)} paragraphs={v.paragraphs} kind={v.kind} block={block(node) as Record<string, string>} />
   },
   p: ({ node, children }) => {
+    if (propOf(node, 'dataClaimWords') !== undefined) return <p data-claim-words="">{children}</p>
     // An image alone in its paragraph that the pack draws itself replaces the paragraph, so the
     // pack's figure may hold block content (a <p> cannot) and still carry the comment anchor.
     const img = figure ? soleImage(node) : null
@@ -360,7 +385,10 @@ function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: Check
       <img data-artifact-image src={typeof src === 'string' ? src : undefined} alt={alt ?? ''} className="my-6 w-full rounded-lg border border-[color:var(--a-line)]" />
     )
   },
-  a: ({ href, children, title }) => {
+  a: ({ node, ...props }) => {
+    // A claim (remarkClaims) opens its page here, never a tab.
+    if (propOf(node, 'dataClaim') !== undefined) return <a {...props} />
+    const { href, children, title } = props
     // A link titled `cta:<id>` is a CTA (issue #12): the page records a press of it for a
     // per-reader link, and the title, which is markup for this, is never shown.
     const cta = ctaOf(title)
@@ -505,7 +533,7 @@ function remarkSections(depth: number) {
         body = { children: [] }
         const b = { type: 'artifactSectionBody', data: { hName: 'div', hProperties: { dataArtifactSectionBody: '' } }, children: body.children }
         out.push({ type: 'artifactSection', data: { hName: 'section', hProperties: { dataArtifactSection: String(i++) } }, children: [n, b] } as unknown as RootContent)
-      } else if (body) body.children.push(n)
+      } else if (body && (n.type as string) !== CLAIM_PAGES) body.children.push(n)
       else out.push(n)
     }
     tree.children = out
@@ -514,6 +542,7 @@ function remarkSections(depth: number) {
 
 function sectionComponent(Section: ComponentType<SectionProps>, outline: SectionOutline[], block: BlockAttr): Components['section'] {
   return function ArtifactSection({ node, children }) {
+    if (propOf(node, 'dataClaimPages') !== undefined) return <section data-claim-pages="" data-nospeak="">{children}</section>
     const i = Number((node?.properties as Record<string, unknown> | undefined)?.dataArtifactSection)
     const o = outline[i]
     // Not one of ours (a raw <section> never reaches here: raw HTML is escaped).
@@ -565,6 +594,7 @@ export function ArtifactMarkdown({
   asks,
   lang,
   format,
+  places: listed,
 }: {
   markdown: string
   /** The page a ```checklist keeps its ticks under, and whether its Send can reach the owner
@@ -593,11 +623,17 @@ export function ArtifactMarkdown({
   lang?: string
   /** The page's `format:`, on a host that shows decks. */
   format?: 'deck'
+  /** The page's places (`placesOf`), when the caller already has them: reading them is slow on a long
+   *  page. Without them a page that can hold a claim is read here. */
+  places?: Place[]
 }) {
   // The one door every body is drawn through, so no caller can print the writer's comments.
   const markdown = readerMarkdown(written)
   const on = !!notes && hasNotesWidget(markdown)
   const embeds: EmbedCtx = { ...hosted, ...(simulator ? { simulator } : {}), ...(messages ? { messages } : {}) }
+  // `][^` is in every claim, so a page without it never pays for the list. The cover's title is not drawn here.
+  const places = /\]\[\^/.test(markdown) ? listed ?? placesOf(written, { title: '' }) : []
+  const claims = places.some((p) => p.claims.length > 0)
   const headings = headingsOf(markdown, { format })
   const blocks = blocksOf(markdown)
   const block: BlockAttr = (node) => {
@@ -608,9 +644,10 @@ export function ArtifactMarkdown({
   const outline = Section ? sectionOutline(markdown, headings) : []
   // Voice notes first, so a section groups the note node the pair became.
   const voiceNotes: VoiceNoteBlock[] = []
-  const voiced = /^ {0,3}(`{3,}|~{3,})\s*transcript\b/m.test(markdown)
-  const plugins = [remarkGfm, remarkNames, remarkLetterBreaks, ...(voiced ? [remarkVoiceNotes(voiceNotes)] : []), ...(defined ? [remarkDefinitions(defined)] : []), ...(outline.length ? [remarkSections(outline[0].depth)] : [])]
-  const lists = /^ {0,3}(`{3,}|~{3,})\s*checklist\b/m.test(markdown) ? checklistsOf(markdown) : null
+  // The blocks in a claim's page are indented, so there the tree is asked and not the text.
+  const voiced = claims || /^ {0,3}(`{3,}|~{3,})\s*transcript\b/m.test(markdown)
+  const plugins: PluggableList = [remarkGfm, ...(claims ? [[remarkClaims, { places, format }] as Pluggable] : []), remarkNames, remarkLetterBreaks, ...(voiced ? [remarkVoiceNotes(voiceNotes)] : []), ...(defined ? [remarkDefinitions(defined)] : []), ...(claims ? [remarkClaimNumbers] : []), ...(outline.length ? [remarkSections(outline[0].depth)] : [])]
+  const lists = claims || /^ {0,3}(`{3,}|~{3,})\s*checklist\b/m.test(markdown) ? checklistsOf(markdown) : null
   const checklists: ChecklistCtx | undefined = lists
     // `send` from the host means it keeps answers and the page declared the `checklist` slot; on a
     // page whose checklists sync, that same slot is the shared set, so it turns sync on instead.
@@ -633,8 +670,9 @@ export function ArtifactMarkdown({
         </NotesProvider>
       ) : body}
       {VIDEO_IN_MD.test(markdown) ? <VideoAutoplay /> : null}
-      {CODE_IN_MD.test(markdown) ? <CodeCopy /> : null}
+      {CODE_IN_MD.test(markdown) || (claims && /^[ \t]+(`{3}|~{3})/m.test(markdown)) ? <CodeCopy /> : null}
       <MediaViewer />
+      {claims ? <style>{CLAIM_CSS}</style> : null}
       {defined ? (
         <>
           <style>{DEFINED_TERM_CSS}</style>
