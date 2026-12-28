@@ -4,6 +4,13 @@
 export const NOTES_SLOT = 'notes'
 export const MAX_NOTE_CHARS = 4000
 
+/** GitHub's rule: lowercase, drop everything but letters, digits, spaces, dashes and
+ *  underscores, spaces to dashes. A heading of only punctuation is `section`. */
+export function slugify(text: string): string {
+  const s = text.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-')
+  return s || 'section'
+}
+
 export type Heading = { depth: number; line: number; text: string; slug: string }
 export type NoteValue = { slug: string; heading: string; note: string }
 /** A note as a reader's page holds it: the stored value plus who and when. */

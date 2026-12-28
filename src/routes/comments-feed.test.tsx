@@ -229,7 +229,7 @@ describe('a missing Firestore index', () => {
     const { routes } = await build()
     const res = await routes.HEALTH(new NextRequest('https://artifacts.example.com/api/health'))
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ ok: true, checks: [{ name: 'comments-feed-index', ok: true }] })
+    expect(await res.json()).toEqual({ ok: true, checks: [{ name: 'comments-feed-index', ok: true }], can: [] })
   })
 
   it('HEALTH reports another query failure without its message', async () => {
@@ -247,6 +247,6 @@ describe('a missing Firestore index', () => {
     const { routes } = await build({ state: null })
     const res = await routes.HEALTH(new NextRequest('https://artifacts.example.com/api/health'))
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ ok: true, checks: [] })
+    expect(await res.json()).toEqual({ ok: true, checks: [], can: [] })
   })
 })

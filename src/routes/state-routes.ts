@@ -105,6 +105,8 @@ export type StateRoutesContext = {
    *  `createResolveDigests(...).onResolve` turns it into resolution emails. Awaited, and anything
    *  it throws is logged and swallowed: a broken mailer never costs the owner their resolve. */
   onResolve?: (event: ResolveEvent) => void | Promise<void>
+  /** ArtifactRoutesConfig.decks, for `can` in HEALTH. */
+  decks?: boolean
 }
 type Params = { params: Promise<{ id: string }> }
 /** Whoever came through a per-reader link. `perBrowser`: a group link on a page with
@@ -671,7 +673,8 @@ export function createStateRoutes(ctx: StateRoutesContext) {
   /** GET /api/health: whether the queries this host's routes run will be served, today the
    *  comments feed's composite index. 200 with `ok: true`, or 503 naming what is missing. No key:
    *  it reveals nothing a public package does not already say, and a deploy check can call it. The
-   *  probe asks for one comment after now, so it reads at most one document. */
+   *  probe asks for one comment after now, so it reads at most one document. `can` names what this
+   *  host has turned on, so a publisher can ask before it sends: `decks`. */
   async function HEALTH(_req: NextRequest) {
     const checks: Record<string, unknown>[] = []
     if (ctx.state?.slotSince) {
@@ -686,7 +689,7 @@ export function createStateRoutes(ctx: StateRoutesContext) {
       }
     }
     const ok = checks.every((c) => c.ok === true)
-    return json({ ok, checks }, ok ? 200 : 503)
+    return json({ ok, checks, can: ctx.decks === true ? ['decks'] : [] }, ok ? 200 : 503)
   }
 
   return { STATE_GET, STATE_POST, RESPONSES, COMMENTS_FEED, RESOLVE, REPLY, HEALTH }

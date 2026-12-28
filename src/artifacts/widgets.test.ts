@@ -21,6 +21,31 @@ describe('slugify and headingsOf', () => {
   })
 })
 
+describe('a name written on a heading', () => {
+  const slugs = (md: string) => headingsOf(md).map((h) => h.slug)
+  it('is its address, and is not in its words', () => {
+    expect(headingsOf('## Why us {#why}')).toEqual([{ depth: 2, line: 1, text: 'Why us', slug: 'why' }])
+  })
+  it('leaves braces that are no name, or a name shown as code, as they were', () => {
+    expect(headingsOf('## Why {braces}')).toEqual([{ depth: 2, line: 1, text: 'Why {braces}', slug: 'why-braces' }])
+    expect(headingsOf('## Write `{#why}`')).toEqual([{ depth: 2, line: 1, text: 'Write {#why}', slug: 'write-why' }])
+  })
+  it('is kept for its own heading, whatever comes before it', () => {
+    expect(slugs('## Why\n\n## Same\n\n## Same\n\n## Other {#why}\n\n## Third {#same-1}\n\n## Again {#why}')).toEqual(['why-2', 'same', 'same-2', 'why', 'same-1', 'why-1'])
+  })
+  it('does not move the comments left on the heading', () => {
+    expect([...blocksOf('## Why us {#why}').values()]).toEqual([...blocksOf('## Why us').values()])
+    expect([...blocksOf('## Why **us** {#why}').values()]).toEqual([...blocksOf('## Why **us**').values()])
+  })
+})
+
+describe('headings in a footnote', () => {
+  it('are not the page\'s own when a claim opens it, and still are in a plain footnote', () => {
+    const md = 'It [works][^how], as noted.[^1]\n\n## A\n\n[^how]:\n    ## How\n\n[^1]:\n    ## Note\n'
+    expect(headingsOf(md).map((h) => h.text)).toEqual(['A', 'Note'])
+  })
+})
+
 describe('scanWidgets', () => {
   it('finds a notes fence with its line and optional visibility', () => {
     const r = scanWidgets('## A\n\n```notes\nvisibility: shared\n```\n', 10)

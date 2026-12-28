@@ -25,6 +25,7 @@ import { Checklist } from '../widgets/checklist.js'
 import { AskFence, type AskCtx } from '../widgets/ask-card.js'
 import { embedSrc, isEmbedKind, parseEmbedFence, type EmbedKind } from './simulator.js'
 import { readerMarkdown, WIDGET_FENCES } from './hidden-comments.js'
+import { remarkNames } from './deck.js'
 import { EmbedFrame } from './embed-frame.js'
 import { VideoAutoplay } from '../reader/video-autoplay.js'
 import { CodeCopy } from '../reader/code-copy.js'
@@ -605,7 +606,7 @@ export function ArtifactMarkdown({
   // Voice notes first, so a section groups the note node the pair became.
   const voiceNotes: VoiceNoteBlock[] = []
   const voiced = /^ {0,3}(`{3,}|~{3,})\s*transcript\b/m.test(markdown)
-  const plugins = [remarkGfm, remarkLetterBreaks, ...(voiced ? [remarkVoiceNotes(voiceNotes)] : []), ...(defined ? [remarkDefinitions(defined)] : []), ...(outline.length ? [remarkSections(outline[0].depth)] : [])]
+  const plugins = [remarkGfm, remarkNames, remarkLetterBreaks, ...(voiced ? [remarkVoiceNotes(voiceNotes)] : []), ...(defined ? [remarkDefinitions(defined)] : []), ...(outline.length ? [remarkSections(outline[0].depth)] : [])]
   const lists = /^ {0,3}(`{3,}|~{3,})\s*checklist\b/m.test(markdown) ? checklistsOf(markdown) : null
   const checklists: ChecklistCtx | undefined = lists
     // `send` from the host means it keeps answers and the page declared the `checklist` slot; on a

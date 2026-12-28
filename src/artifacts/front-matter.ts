@@ -12,6 +12,7 @@ import { parseLang, parseTranslations } from './language.js'
 import { parseFileBody, type FileBody } from './file-page.js'
 import { parseAsks, askcardIds, mergeAsksState, type AskData } from './asks.js'
 import { commentProblem, readerMarkdown } from './hidden-comments.js'
+import { deckProblems } from './deck.js'
 import { VOICE_ECARD_KEYS, parseVoiceEcard, type VoiceEcardSpec } from './voice-ecard.js'
 
 export type ArtifactMeta = {
@@ -20,6 +21,10 @@ export type ArtifactMeta = {
   /** The page kind. `document` (the default) is the read-along reader; `broadcast` is one message
    *  card sent to several people, each through their own link (0.37.0). */
   template: ArtifactKind
+  /** `format: deck`: the page is shown as slides, one for each of its largest headings (deck.ts). Only
+   *  on a document, and only on a host that turned decks on. Content, like `theme:`: a republish
+   *  without the line makes it an ordinary page again. */
+  format?: 'deck'
   /** A line under the title. Title, subtitle and summary are three separate fields; the summary
    *  is the teaser, and the unfurl carries the title and the summary. */
   subtitle?: string
@@ -148,7 +153,7 @@ export const MAX_TO_CHARS = 60
 /** A shelf's name: lowercase letters, digits and single hyphens, at most 32 characters. */
 export const SHELF_NAME = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,31}$/
 
-const KNOWN = new Set(['title', 'summary', 'subtitle', 'to', 'template', 'audience', 'cover', 'id', 'voice', 'narration', 'timings', 'narrationHash', 'password', 'access', 'state', 'theme', 'pack', 'toc', 'shelf', 'definitions', 'change', 'comments', 'comments_visible', 'links', 'media', 'comment_name', 'history', 'forward', 'goal', 'mark', 'lang', 'translations', 'file', 'asks', ...VOICE_ECARD_KEYS])
+const KNOWN = new Set(['title', 'summary', 'subtitle', 'to', 'template', 'format', 'audience', 'cover', 'id', 'voice', 'narration', 'timings', 'narrationHash', 'password', 'access', 'state', 'theme', 'pack', 'toc', 'shelf', 'definitions', 'change', 'comments', 'comments_visible', 'links', 'media', 'comment_name', 'history', 'forward', 'goal', 'mark', 'lang', 'translations', 'file', 'asks', ...VOICE_ECARD_KEYS])
 
 export function parseArtifactSource(
   text: string,
@@ -171,6 +176,11 @@ export function parseArtifactSource(
     title: String(d.title).trim(),
     summary: String(d.summary).trim(),
     template: template as ArtifactKind,
+  }
+  if (d.format !== undefined && d.format !== null) {
+    if (d.format !== 'deck') return { ok: false, error: 'format must be deck, or left out' }
+    if (meta.template !== 'document') return { ok: false, error: 'format: deck belongs to an ordinary page: drop template' }
+    meta.format = 'deck'
   }
   // A broadcast opens only through each person's own link: a door or a shared thread of comments
   // would make it something else, so those lines are refused in words rather than dropped.
@@ -272,6 +282,10 @@ export function parseArtifactSource(
   const offset = text.endsWith(content) ? (text.slice(0, text.length - content.length).match(/\n/g) ?? []).length : 0
   const hidden = commentProblem(content)
   if (hidden) return { ok: false, error: `line ${hidden.line + offset}: ${hidden.why}` }
+  if (meta.format === 'deck') {
+    const wrong = deckProblems(content, meta, offset)
+    if (wrong.length) return { ok: false, error: wrong.join(' ') }
+  }
   // What a reader can press or answer is asked of the body the page draws. The media check below reads
   // the body as written: a private file named in a comment still counts.
   const drawn = readerMarkdown(content)

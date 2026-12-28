@@ -259,3 +259,26 @@ describe('hidden comments in the body', () => {
     expect(!r.ok && r.error).toContain('media: private')
   })
 })
+
+describe('format: deck', () => {
+  const page = (lines: string, body = '## A {#a}\n\nHi.\n') => parseArtifactSource(`---\ntitle: X\nsummary: Y\n${lines}---\n${body}`)
+  it('is taken on a document, and absent on every other page', () => {
+    const r = page('format: deck\n')
+    expect(r.ok && r.meta.format).toBe('deck')
+    expect(page('template: document\nformat: deck\n').ok).toBe(true)
+    const plain = page('')
+    expect(plain.ok && 'format' in plain.meta).toBe(false)
+  })
+  it.each(['slides', 'true', '[deck]', 'Deck'])('refuses %s', (v) => {
+    expect(page(`format: ${v}\n`)).toEqual({ ok: false, error: 'format must be deck, or left out' })
+  })
+  it.each(['broadcast', 'file', 'voice-ecard'])('refuses a %s', (template) => {
+    expect(page(`template: ${template}\nformat: deck\n`)).toEqual({ ok: false, error: 'format: deck belongs to an ordinary page: drop template' })
+  })
+  it('refuses a deck with a problem, saying all of them, with lines counted in the file', () => {
+    const body = '## It [works][^gone]\n\n[^lost]: x\n'
+    const r = page('format: deck\n', body)
+    expect(r).toEqual({ ok: false, error: 'slide 2, "It works": the claim [^gone] has no page behind it. Write one that starts with [^gone]: at the end of the file. line 8: no slide opens the page [^lost]. Put [some words][^lost] on a slide, or take the page out.' })
+    expect(page('', body).ok).toBe(true)
+  })
+})

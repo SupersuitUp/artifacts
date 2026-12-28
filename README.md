@@ -379,6 +379,7 @@ summary: Three bets, what each costs, and what we stop doing to afford them.
 | `access` | `freedom`, `invite` or `public`: a confidential page (below) |
 | `theme` | `light`, `dark` or `system` (follow the reader's device). Overrides the brand pack's mode for this page |
 | `pack` | A brand pack the host registered by name (`packs` in the routes config). An unknown name renders in the host's default pack; a republish without the line goes back to it |
+| `format` | `deck`: the page is a deck, one slide for each of its largest headings, on a host with `decks: true` in its routes config. A host without it refuses the publish. Only on a `document`; a republish without the line makes it an ordinary page again. On any page, `## Why us {#why}` gives a heading its own address, `#why`, and the braces are never shown |
 | `toc` | The table of contents. Absent, it appears once the page has four `##` sections; `false` never; `true` from one |
 | `shelf` | A short lowercase name (`proposals`, `board-papers`): the shelf a signed-in reader's home lists this page on when it is shared with them by name. It never shares the page. A republish without it moves the page to "Other pages" |
 | `definitions` | Terms defined inline (below). A republish without it removes them |
@@ -1250,7 +1251,8 @@ committed file still contains `firestoreIndexesFor(...)`, so a release that need
 fails your tests rather than your readers.
 
 **`HEALTH`** (`GET /api/health`, no key) runs the feed's query for one comment after now and
-answers 200 `{ ok: true, checks }`, or 503 naming the missing index. Call it after every deploy;
+answers 200 `{ ok: true, checks, can }`, or 503 naming the missing index. `can` lists what the host
+has turned on, today `decks` or nothing. Call it after every deploy;
 a hub with no index went five days answering every feed request with a bare 500.
 
 ## Per-reader links

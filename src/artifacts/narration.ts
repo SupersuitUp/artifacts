@@ -10,6 +10,7 @@ import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import type { Root, RootContent, PhrasingContent } from 'mdast'
 import { readerMarkdown } from './hidden-comments.js'
+import { headingName, nameOf } from './deck.js'
 
 const CALLOUT = /^\[!(note|warning)\]\s*/i
 
@@ -42,7 +43,11 @@ function inline(nodes: PhrasingContent[]): string {
 function blocks(nodes: RootContent[], out: string[]): void {
   for (const n of nodes) {
     switch (n.type) {
-      case 'heading':
+      case 'heading': {
+        const said = inline(n.children)
+        out.push(nameOf(n) ? headingName(said).text : said)
+        break
+      }
       case 'paragraph':
         out.push(inline(n.children as PhrasingContent[]))
         break

@@ -17,12 +17,13 @@ import remarkGfm from 'remark-gfm'
 import type { Root, RootContent, PhrasingContent, Code, Nodes } from 'mdast'
 import type { StateConfig, Visibility } from './state.js'
 import { blockId } from './anchor.js'
-import { MAX_NOTE_CHARS, NOTES_SLOT, type Heading } from './notes-place.js'
+import { MAX_NOTE_CHARS, NOTES_SLOT, slugify, type Heading } from './notes-place.js'
+import { claimPagesIn, headingName, nameOf } from './deck.js'
 import { isEmbedKind, parseEmbedFence } from './simulator.js'
 import { scanVoiceNotes, TRANSCRIPT_LANG } from './voice-note.js'
 import { CHECKLIST_SLOT, assignChecklistIds, parseChecklistFence, type ChecklistBlock, type ChecklistItem, type RawChecklistBlock } from './checklist.js'
 
-export { MAX_NOTE_CHARS, NOTES_SLOT, placeNotes, type Heading, type NoteValue, type PlacedNote } from './notes-place.js'
+export { MAX_NOTE_CHARS, NOTES_SLOT, placeNotes, slugify, type Heading, type NoteValue, type PlacedNote } from './notes-place.js'
 
 /** Widgets the design names and this version does not draw yet. A fence using one is refused at
  *  publish, so a page never ships a code block that turns into a live widget on a later update. */
@@ -43,35 +44,48 @@ function inline(nodes: PhrasingContent[]): string {
   return out
 }
 
-function walk(nodes: RootContent[], visit: (n: RootContent) => void) {
+function walk(nodes: RootContent[], visit: (n: RootContent) => void, skip?: (n: RootContent) => boolean) {
   for (const n of nodes) {
+    if (skip?.(n)) continue
     visit(n)
-    if ('children' in n && n.type !== 'heading' && n.type !== 'paragraph') walk(n.children as RootContent[], visit)
+    if ('children' in n && n.type !== 'heading' && n.type !== 'paragraph') walk(n.children as RootContent[], visit, skip)
   }
 }
 
-/** GitHub's rule: lowercase, drop everything but letters, digits, spaces, dashes and
- *  underscores, spaces to dashes. A heading of only punctuation is `section`. */
-export function slugify(text: string): string {
-  const s = text.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-')
-  return s || 'section'
-}
-
 /** Every heading in source order, with the line it starts on and a slug unique on the page
- *  (a repeated heading gets `-1`, `-2`). The renderer finds a heading here by its line, so the
- *  slug a note stores is exactly the slug the page draws. */
+ *  (a repeated heading gets `-1`, `-2`). A name written on a heading, `Why us {#why}`, is its slug,
+ *  and slugs made from words go around it. The renderer finds a heading here by its line, so the
+ *  slug a note stores is exactly the slug the page draws. A heading in the page a claim opens is
+ *  that page's own and is not listed; one in a plain footnote is. */
 export function headingsOf(markdown: string): Heading[] {
-  const out: Heading[] = []
-  const seen = new Map<string, number>()
-  walk(parse(markdown).children, (n) => {
+  const tree = parse(markdown)
+  const claimed = claimPagesIn(tree)
+  const found: { depth: number; line: number; text: string; name: string | null }[] = []
+  walk(tree.children, (n) => {
     if (n.type !== 'heading') return
-    const text = inline(n.children).replace(/\s+/g, ' ').trim()
-    const base = slugify(text)
-    const k = seen.get(base) ?? 0
-    seen.set(base, k + 1)
-    out.push({ depth: n.depth, line: n.position?.start.line ?? 0, text, slug: k ? `${base}-${k}` : base })
+    const name = nameOf(n)
+    const words = inline(n.children)
+    found.push({ depth: n.depth, line: n.position?.start.line ?? 0, text: (name ? headingName(words).text : words).replace(/\s+/g, ' ').trim(), name })
+  }, (n) => n.type === 'footnoteDefinition' && claimed.has(n.identifier))
+  const named = new Set<string>()
+  const free = (base: string, k = 0) => {
+    while (named.has(k ? `${base}-${k}` : base)) k++
+    return { slug: k ? `${base}-${k}` : base, next: k + 1 }
+  }
+  const slugs = found.map(({ name }) => {
+    if (!name) return null
+    const { slug } = free(name)
+    named.add(slug)
+    return slug
   })
-  return out
+  const seen = new Map<string, number>()
+  return found.map(({ depth, line, text }, i) => {
+    if (slugs[i]) return { depth, line, text, slug: slugs[i] }
+    const base = slugify(text)
+    const { slug, next } = free(base, seen.get(base))
+    seen.set(base, next)
+    return { depth, line, text, slug }
+  })
 }
 
 /** Finds the widget fences in a body. `offset` is how many lines of the file sit above the body
@@ -257,7 +271,11 @@ export function blocksOf(markdown: string): Map<number, string> {
       const only = n.children.filter((c) => !(c.type === 'text' && !c.value.trim()))
       if (only.length === 1 && only[0].type === 'image') { kind = 'img'; content = assetName(only[0].url) }
       else { kind = 'p'; content = plain(n) }
-    } else if (n.type === 'heading') { kind = 'h'; content = plain(n) }
+    } else if (n.type === 'heading') {
+      kind = 'h'; content = plain(n)
+      // Naming a heading keeps the comments left on it.
+      if (nameOf(n)) content = headingName(content).text
+    }
     else if (n.type === 'list') { kind = n.ordered ? 'ol' : 'ul'; content = plain(n) }
     else if (n.type === 'table') { kind = 'table'; content = plain(n) }
     else if (n.type === 'blockquote') { kind = 'quote'; content = plain(n) }

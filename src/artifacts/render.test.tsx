@@ -325,3 +325,16 @@ describe('an embed block is not read aloud', () => {
     })
   }
 })
+
+describe('a name written on a heading', () => {
+  it('is the address of the drawn heading and never shown', () => {
+    const out = html('## Why **us** {#why}\n\n### Bold **end** {#end}\n\n> #### Quoted {#q}')
+    expect(out).not.toContain('{#')
+    expect(out).toMatch(/<h2 id="why"[^>]*>Why <strong>us<\/strong><\/h2>/)
+    expect(out).toMatch(/<h3 id="end"/)
+    expect(out).toMatch(/<h4 id="q"[^>]*>Quoted<\/h4>/)
+  })
+  it('is not read aloud, so the voice stays with the words', () => {
+    expect(narrationTextFromMarkdown('## Why us {#why}\n\nHi.')).toBe('Why us\nHi.')
+  })
+})

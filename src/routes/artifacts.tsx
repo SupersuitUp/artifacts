@@ -96,6 +96,9 @@ export type ArtifactRoutesConfig = {
   /** Choose a page's pack on the host, ahead of its front matter: for a page whose file cannot
    *  carry the line, or a look the host decides. Undefined means no opinion. */
   packFor?: (artifact: ArtifactRecord) => BrandPack | undefined
+  /** `true`: this host shows a page that says `format: deck` as slides. Off, publishing one is
+   *  refused, and a deck already stored is shown as an ordinary page. */
+  decks?: boolean
   /** The host that serves a 200, e.g. https://artifacts.example.com. No trailing slash. */
   siteUrl: string
   /** The embed page of this host's Supersuit Session demo (an https URL, e.g.
@@ -367,6 +370,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     store, state: config.state, readers: config.readers, readerSecret, recipients: config.recipients, recipientSecret: config.recipientSecret, publishKey: config.publishKey,
     publisherSecret: config.publisherSecret, publisherHost: config.publisherHost, ownPass, pageUrl, signInOrigin, siteUrl,
     clientIp: config.clientIp, ownerEmail: config.ownerEmail, admins: config.admins, audioUrl, onResolve: config.onResolve,
+    decks: config.decks,
   })
   const recipientsRoutes = createRecipientsRoutes({
     store, recipients: config.recipients, recipientSecret: config.recipientSecret, publishKey: config.publishKey,
@@ -1536,6 +1540,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
       if (stored && kindOf(stored) === 'voice-ecard') parsed = parseArtifactSource(text, { defaultKind: 'voice-ecard' })
     }
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
+    if (parsed.meta.format === 'deck' && config.decks !== true)
+      return NextResponse.json({ error: 'this hub does not show decks yet: turn them on (decks: true) or update it' }, { status: 400 })
     const id = request.nextUrl.searchParams.get('id') ?? parsed.meta.id ?? undefined
     // The kind is sticky, like `links:`: a republish of a broadcast that leaves `template:` out is
     // still a broadcast, and one that says `document` is refused rather than quietly changed.
