@@ -143,13 +143,16 @@ hostname and pick by the `host` header.
 body. The response carries the page's id and URL. Posting a file whose front matter carries
 that `id:` republishes it in place, keeping every earlier version.
 
-**A hidden comment stays hidden.** `<!-- a note to yourself -->` is never drawn, read aloud or
-sent to a reader's browser. It may run over several lines and sit in a list, a table, a heading, an
+**A hidden comment stays hidden.** `<!-- a note to yourself -->` is never drawn, read aloud or sent
+to a reader's browser. It may run over several lines and sit in a list, a table, a heading, an
 image's description or a widget block. `GET /api/artifacts/<id>` and the owner's Copy the markdown
-still return it as written. One inside code is shown, because it is there to be read: in backticks,
-in an ordinary fence, or in a block indented by four spaces. A comment that never ends is refused at
-publish, naming its line; on a page stored before that check it hides the rest of the body.
-`ArtifactMarkdown` takes comments out itself, and `readerMarkdown` returns a body without them.
+still return it as written. To show a comment to readers, put it in a code fence. A whole one in
+backticks (`` `<!-- like this -->` ``) and a bare `` `<!--` `` show too; one that is only partly in
+backticks, one on the line that opens a fence, and one indented by four spaces with nothing beside
+it are all hidden. Publishing is refused, naming the line, when a comment never ends, when another
+`<!--` starts inside one, or when its two hyphens were turned into a dash. On a page stored before
+that check, a comment that never ends hides the rest of the body. `ArtifactMarkdown` takes comments
+out itself, and `readerMarkdown` returns a body without them.
 
 **Taking a page down keeps its history (0.48.0).** `POST /api/artifacts?id=<id>&unpublish=1`
 (publish key, empty body) takes the page off the web: every reader path answers 404, and the

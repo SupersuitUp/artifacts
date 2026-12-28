@@ -11,7 +11,7 @@ import { parseGoal, checkGoalAgainstBody, type ArtifactGoal } from './goal.js'
 import { parseLang, parseTranslations } from './language.js'
 import { parseFileBody, type FileBody } from './file-page.js'
 import { parseAsks, askcardIds, mergeAsksState, type AskData } from './asks.js'
-import { readerMarkdown, unclosedCommentLine } from './hidden-comments.js'
+import { commentProblem, readerMarkdown } from './hidden-comments.js'
 import { VOICE_ECARD_KEYS, parseVoiceEcard, type VoiceEcardSpec } from './voice-ecard.js'
 
 export type ArtifactMeta = {
@@ -270,8 +270,8 @@ export function parseArtifactSource(
   }
   // Errors name the line in the FILE: the body's lines are counted after the front matter's.
   const offset = text.endsWith(content) ? (text.slice(0, text.length - content.length).match(/\n/g) ?? []).length : 0
-  const unclosed = unclosedCommentLine(content)
-  if (unclosed !== null) return { ok: false, error: `line ${unclosed + offset}: a hidden comment starts here and never ends. Close it with -->, or put it in backticks to show it.` }
+  const hidden = commentProblem(content)
+  if (hidden) return { ok: false, error: `line ${hidden.line + offset}: ${hidden.why}` }
   // What a reader can press or answer is asked of the body the page draws. The media check below reads
   // the body as written: a private file named in a comment still counts.
   const drawn = readerMarkdown(content)

@@ -227,11 +227,17 @@ describe('comment_name', () => {
 
 describe('hidden comments in the body', () => {
   const page = (body: string, extra = '') => parseArtifactSource(`---\ntitle: T\nsummary: S\n${extra}---\n${body}`)
-  const never = (line: number) => ({ ok: false, error: `line ${line}: a hidden comment starts here and never ends. Close it with -->, or put it in backticks to show it.` })
+  const never = (line: number) => ({ ok: false, error: `line ${line}: a hidden comment starts here and never ends. Close it with -->, or put it in a code fence to show it.` })
   it('refuses one that never ends, naming its line in the file', () => {
     expect(page('Hi.\n\n- point <!-- a note\n\nMore.')).toEqual(never(7))
     expect(page('<!-- a note --!>\n')).toEqual(never(5))
     expect(page('```checklist\n- One <!-- a note\n```\n')).toEqual(never(6))
+  })
+  it('refuses one inside another, and one whose hyphens became a dash, naming the line', () => {
+    const nested = page('Hi.\n\n<!-- one <!-- two --> three -->')
+    expect(!nested.ok && nested.error).toMatch(/^line 7: another <!-- starts inside this hidden comment/)
+    const dashed = page('Hi.\n\n<!\u2014 a note \u2014>')
+    expect(!dashed.ok && dashed.error).toMatch(/^line 7: .*turned into a dash/)
   })
   it('keeps a closed one in the body as written, and takes one shown in code', () => {
     for (const body of ['Hi <!-- a\n\nnote --> there.', 'Start it with `<!--`.', '```html\n<!--\n```\n']) {

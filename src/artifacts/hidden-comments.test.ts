@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hiddenCommentsOf, readerMarkdown, unclosedCommentLine } from './hidden-comments.js'
+import { commentProblem, hiddenCommentsOf, readerMarkdown } from './hidden-comments.js'
 import { narrationTextFromMarkdown } from './narration.js'
 import { letterText, verseText } from './voice-ecard-page.js'
 
@@ -51,6 +51,17 @@ const CUT_THROUGH: Record<string, string> = {
   'a backtick in an earlier note': 'Words <!-- it`s --> and <!-- SECRET --> `a`\n\nEnd.',
   'a line that is code only while the note above it stands': '<!-- a --> b\n    <!-- SECRET -->\n\nEnd.',
   'a body that opens with a byte order mark': '\uFEFF- point\n  <!-- say this\nSECRET slowly -->\n\nEnd.',
+  'a stray backtick before the note and one inside it': 'Use the ` key. <!-- the ` key SECRET -->\n\nEnd.',
+  'a stray backtick around the start of the note': 'The key is ` <!-- ` is SECRET -->\n\nEnd.',
+  'a stray backtick on each side of the note': 'Press the ` key <!-- SECRET --> and then ` again.\n\nEnd.',
+  'a backtick typed for an apostrophe on each side': 'it`s Ana <!-- SECRET --> and Ben`s.\n\nEnd.',
+  'a note indented by four that ends outside the indent': 'Words.\n\n    <!-- one\nSECRET -->\n\nEnd.',
+  'a note indented by four': 'Words.\n\n    <!-- SECRET -->\n\nEnd.',
+  'a note indented by a tab': 'Words.\n\n\t<!-- SECRET -->\n\nEnd.',
+  'two notes indented by four, one of them over two lines': 'Words.\n\n    <!-- SECRET -->\n\n    <!-- one\n    SECRET -->\n\nEnd.',
+  'two notes indented by four, the second ending outside': 'Words.\n\n    <!-- SECRET -->\n    <!-- one\nSECRET -->\n\nEnd.',
+  'a note indented under a list item': '- point\n\n      <!-- SECRET -->\n\nEnd.',
+  'a note indented in a quote': '> Words.\n>\n>     <!-- one\n>     SECRET -->\n\nEnd.',
 }
 
 describe('a closed comment is hidden wherever markdown cuts through it', () => {
@@ -74,16 +85,50 @@ describe('a closed comment is hidden wherever markdown cuts through it', () => {
   })
 })
 
+/** A comment the page means to show: a fence, or a whole one in backticks. */
+const SHOWN: Record<string, string> = {
+  'a fence in a list': '- one\n\n  ```html\n  <!-- shown -->\n  ```\n',
+  'a fence in a quote': '> ```html\n> <!-- shown\n> twice -->\n> ```\n',
+  'a fence after a byte order mark': '\uFEFF```\n<!-- shown -->\n```',
+  'a fence that shows only how one starts': '~~~\n<!--\n~~~\n',
+  'the two marks, each in backticks': 'Open with `<!--` and close with `-->`.',
+  'the first mark in backticks': 'Start it with `<!--`.',
+  'a whole one in backticks': 'Write `<!-- like this -->`.',
+  'a whole one in two backticks, with the spaces those take': 'Write `` <!-- a ` b --> ``.',
+  'an indented block that holds more than comments': 'Words.\n\n    <div>\n    <!-- shown -->\n    </div>\n',
+}
+
 describe('code shown on purpose keeps its comments, and a widget is not code', () => {
-  it.each([
-    ['a fence in a list', '- one\n\n  ```html\n  <!-- shown -->\n  ```\n'],
-    ['a fence in a quote', '> ```html\n> <!-- shown\n> twice -->\n> ```\n'],
-    ['the two marks, each in backticks', 'Open with `<!--` and close with `-->`.'],
-    ['a fence after a byte order mark', '\uFEFF```\n<!-- shown -->\n```'],
-  ])('%s', (_, md) => {
+  it.each(Object.entries(SHOWN))('%s', (_, md) => {
     expect(readerMarkdown(md)).toBe(md)
     expect(hiddenCommentsOf(md)).toEqual([])
-    expect(unclosedCommentLine(md)).toBeNull()
+    expect(commentProblem(md)).toBeNull()
+  })
+  it('one shown only in part is hidden: a fence is the way to show it', () => {
+    expect(readerMarkdown('Start `<!-- your note` and end `-->`.')).not.toContain('your note')
+  })
+  it.each([
+    ['a fence', '```\nSECRET -->\n\n```html\n<!-- shown -->\n```\n'],
+    ['a fence, above one that shows how a comment starts', '```\nSECRET -->\n\n```html\n<!--\n```\n'],
+    ['a widget', '```checklist\nSECRET -->\n\n```html\n<!-- shown -->\n```\n'],
+  ])('a note that opens %s and never closes it leaves the fence below it alone', (_, rest) => {
+    const md = `- a <!-- one\n${rest}`
+    expect(readerMarkdown(md)).toBe(`- a \n\n\n\n${rest.slice(rest.indexOf('```html'))}`)
+    expect(hiddenCommentsOf(md)).toHaveLength(1)
+    expect(commentProblem(md)).toBeNull()
+  })
+  it('a page whose notes keep upsetting what is code is read twenty times, then hides every comment left', () => {
+    const page = (notes: number) => '- a <!-- one\n\n  the ` key --> then `b`.\n\n'.repeat(notes) + '```html\n<!-- shown -->\n```\n'
+    expect(readerMarkdown(page(5))).toContain('<!-- shown -->')
+    expect(readerMarkdown(page(5))).not.toContain('key')
+    expect(readerMarkdown(page(40))).not.toMatch(/<!--|key/)
+  })
+  it.each([
+    ['```html <!-- SECRET -->\n<!-- shown -->\n```\n', '```html \n<!-- shown -->\n```\n'],
+    ['```html<!--SECRET-->\n<!-- shown -->\n```\n', '```html\n<!-- shown -->\n```\n'],
+    ['~~~js one <!-- SECRET --> two\ncode\n~~~\n', '~~~js one  two\ncode\n~~~\n'],
+  ])('a comment on the line that opens a fence is hidden: %j', (md, out) => {
+    expect(readerMarkdown(md)).toBe(out)
   })
   it.each(['links', 'checklist', 'notes', 'askcard', 'transcript', 'simulator', 'messages', 'figure', 'helm'])('a comment in a %s block is hidden', (lang) => {
     expect(readerMarkdown(`\`\`\`${lang}\n- One <!-- SECRET -->\n\`\`\`\n`)).toBe(`\`\`\`${lang}\n- One \n\`\`\`\n`)
@@ -94,15 +139,17 @@ it('a verse has no code, so an indented line of it keeps no comment', () => {
   expect(verseText('One\n\n    two <!-- SECRET -->\n    three <!-- SECRET\nSECRET -->\n\nEnd.')).toBe('One\n\ntwo\nthree\n\nEnd.')
 })
 
+const SPACES: [string, string][] = [
+  ['<!-- a -->    kept', 'kept'],
+  ['   <!-- a -->    kept', '   kept'],
+  ['<!-- a\nb -->     kept', '\nkept'],
+  ['-    <!-- a -->     kept', '-    kept'],
+  ['> <!-- a -->      kept', '>  kept'],
+  ['<!-- a --> <!-- b -->     kept', 'kept'],
+]
+
 describe('words after a comment never turn into a code block', () => {
-  it.each([
-    ['<!-- a -->    kept', 'kept'],
-    ['   <!-- a -->    kept', '   kept'],
-    ['<!-- a\nb -->     kept', '\nkept'],
-    ['-    <!-- a -->     kept', '-    kept'],
-    ['> <!-- a -->      kept', '>  kept'],
-    ['<!-- a --> <!-- b -->     kept', 'kept'],
-  ])('%j', (md, out) => {
+  it.each(SPACES)('%j', (md, out) => {
     expect(readerMarkdown(md)).toBe(out)
     expect(narrationTextFromMarkdown(md)).toBe('kept')
   })
@@ -111,20 +158,64 @@ describe('words after a comment never turn into a code block', () => {
   })
 })
 
+const NEVER_ENDS: [string, string, number][] = [
+  ['on its own line', 'Hi.\n\n<!-- SECRET\n\nMore.', 3],
+  ['mid-line', 'Hi <!-- SECRET', 1],
+  ['closed with --!>, which is not a close', 'Hi.\n<!-- SECRET --!>\nMore.', 2],
+  ['after one that does end', '<!-- a -->\n\n- b <!-- SECRET', 3],
+  ['in a checklist', '```checklist\n- One <!-- SECRET\n```', 2],
+  ['closed with a dash', 'Hi.\n\n<!-- SECRET \u2014>\n\nMore.', 3],
+]
+
 describe('a comment that never ends', () => {
-  it.each([
-    ['on its own line', 'Hi.\n\n<!-- SECRET\n\nMore.', 3],
-    ['mid-line', 'Hi <!-- SECRET', 1],
-    ['closed with --!>, which is not a close', 'Hi.\n<!-- SECRET --!>\nMore.', 2],
-    ['after one that does end', '<!-- a -->\n\n- b <!-- SECRET', 3],
-    ['in a checklist', '```checklist\n- One <!-- SECRET\n```', 2],
-  ])('%s hides the rest of the page, and says its line', (_, md, line) => {
+  it.each(NEVER_ENDS)('%s hides the rest of the page, and says its line', (_, md, line) => {
     expect(readerMarkdown(md)).not.toMatch(/SECRET|More|<!--/)
     expect(readerMarkdown(md).split('\n')).toHaveLength(md.split('\n').length)
-    expect(unclosedCommentLine(md)).toBe(line)
-    expect(hiddenCommentsOf(md).map((c) => c.text)).not.toContain('SECRET')
+    expect(commentProblem(md)).toEqual({ line, why: 'a hidden comment starts here and never ends. Close it with -->, or put it in a code fence to show it.' })
   })
   it('says nothing when every comment ends', () => {
-    expect(unclosedCommentLine('Hi <!-- a\n\nb --> there.')).toBeNull()
+    expect(commentProblem('Hi <!-- a\n\nb --> there.')).toBeNull()
+  })
+})
+
+const INSIDE: [string, number][] = [
+  ['Hi.\n\n<!-- one <!-- two --> SECRET -->', 3],
+  ['<!-- fine -->\n<!-- never closed\n\nWords.\n\n<!-- two -->', 2],
+]
+
+describe('what would show by mistake is named', () => {
+  it.each(INSIDE)('another comment starting inside one: %j', (md, line) => {
+    expect(commentProblem(md)).toEqual({ line, why: expect.stringContaining('another <!-- starts inside this hidden comment') })
+  })
+  it.each(['\u2014', '\u2013'])('two hyphens turned into %s', (dash) => {
+    expect(commentProblem(`<!-- a\nb -->\n\nHi <!${dash} SECRET ${dash}>`)).toEqual({ line: 4, why: expect.stringContaining('turned into a dash') })
+    expect(commentProblem('```\n<!' + dash + ' shown\n```\n')).toBeNull()
+    expect(commentProblem(`<!-- not <!${dash} this -->`)).toBeNull()
+  })
+  it('the first one on the page is the one named', () => {
+    expect(commentProblem('<!\u2014 a\n\n<!-- b')?.line).toBe(1)
+    expect(commentProblem('<!-- a <!-- b -->\n\n<!\u2014 c')?.line).toBe(1)
+  })
+})
+
+describe('the comments a page keeps are the ones it hides', () => {
+  const second = '<!-- a --> b\n    <!-- SECOND -->\n'
+  it('one that is found only once another is out is there too, in its own place', () => {
+    expect(hiddenCommentsOf(second)).toEqual([{ text: 'a', line: 1, start: 0, end: 10 }, { text: 'SECOND', line: 2, start: 17, end: 32 }])
+  })
+  it('a comment that forms around another takes it in', () => {
+    const md = 'Hi <!<!-- a -->-- SECRET --> there.'
+    expect(readerMarkdown(md)).toBe('Hi  there.')
+    expect(hiddenCommentsOf(md)).toEqual([{ text: '-- a -->-- SECRET', line: 1, start: 3, end: 28 }])
+  })
+  const shapes = [second, ...Object.values(CUT_THROUGH), ...Object.values(SHOWN), ...SPACES.map(([md]) => md), ...NEVER_ENDS.map(([, md]) => md), ...INSIDE.map(([md]) => md)]
+  it.each(shapes)('%j', (md) => {
+    const found = hiddenCommentsOf(md)
+    const rest = [...found].reverse().reduce((out, c) => out.slice(0, c.start) + out.slice(c.end), md)
+    expect(rest.replace(/\s/g, '')).toBe(readerMarkdown(md).replace(/\s/g, ''))
+    for (const c of found) {
+      expect(md.slice(c.start, c.start + 4)).toBe('<!--')
+      expect(md.slice(0, c.start).split('\n')).toHaveLength(c.line)
+    }
   })
 })

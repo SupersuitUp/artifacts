@@ -234,9 +234,10 @@ const VERSION_N = /^[1-9]\d{0,5}$/
  *  the owner taps Keep (`expires: null` on the recipients route). */
 export const BROADCAST_TTL_MS = 90 * 24 * 60 * 60 * 1000
 
-/** Media in a body, as markdown image syntax: what an unfurl fetcher's copy of a page leaves out. */
+/** Media in a body, as markdown image syntax: what an unfurl fetcher's copy of a page leaves out. The
+ *  hidden comments go first: one in a description can hold a link, and cutting there would split it. */
 const MEDIA_MD = /!\[[^\]]*\]\([^)]*\)/g
-const withoutMedia = (md: string) => md.replace(MEDIA_MD, '')
+const withoutMedia = (md: string) => readerMarkdown(md).replace(MEDIA_MD, '')
 /** A colour from a pack, only if it is plainly a colour: it is written into a raw HTML answer. */
 const SAFE_COLOUR = /^(#[0-9a-f]{3,8}|[a-z]+|rgba?\([0-9.,\s%]+\))$/i
 

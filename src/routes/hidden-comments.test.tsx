@@ -66,12 +66,23 @@ describe('no reader is shown a hidden comment', () => {
     ['an image description', '![Still <!-- PRIVATENOTE -->](/a.png)', 'alt="Still'],
     ['a video description', '![Film <!-- PRIVATENOTE -->](/a.mp4)', 'aria-label="Film'],
     ['a reference-style image', '![Still <!-- PRIVATENOTE -->][s]\n\n[s]: /a.png', 'alt="Still'],
+    ['the line that opens a code fence', '```html<!--PRIVATENOTE-->\nwords\n```', '<pre'],
+    ['a sentence with a stray backtick', 'Use the ` key. <!-- the ` key PRIVATENOTE -->', 'Use the ` key.'],
     ['a checklist', '```checklist\n- Bring a pen {#pen} <!-- PRIVATENOTE -->\n```', 'data-checklist-item="pen"'],
     ['link cards', '```links\nhttps://example.com | A card <!-- PRIVATENOTE -->\n```', 'data-artifact-links'],
   ])('inside %s', async (_, block, drawn) => {
     const html = renderToStaticMarkup(await routes({ markdown: `Hi.\n\n${block}\n\nBye.` }).Page(params))
     expectOnlyTheWords(html)
     expect(html).toContain(drawn)
+  })
+  it('in the copy a link preview is given, which leaves the media out', async () => {
+    const recipients = memoryRecipientsStore()
+    const [ana] = await recipients.add(ID, [{ label: 'Ana' }])
+    const markdown = 'Hi.\n\n![Clip <!-- see [the page](https://example.com) PRIVATENOTE -->](/a.mp3)\n\nBye.'
+    const r = routes({ markdown, links: 'per-reader' }, { recipients, recipientSecret: () => S, readHeader: async (n) => (n === 'user-agent' ? 'facebookexternalhit/1.1' : undefined) })
+    const html = renderToStaticMarkup(await r.Page({ ...params, searchParams: Promise.resolve({ r: `${ana.rid}.${ridSig(S, ID, ana.rid)}` }) }))
+    expectOnlyTheWords(html)
+    expect(html).not.toContain('a.mp3')
   })
   it('on a stored page whose comment never ends: the rest of the body stays hidden', async () => {
     const html = renderToStaticMarkup(await routes({ markdown: 'Hi.\n\n<!-- PRIVATENOTE\n\nBye.' }).Page(params))
