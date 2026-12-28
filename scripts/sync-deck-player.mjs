@@ -15,7 +15,13 @@ if (files.length !== 1 || files[0].startsWith('-')) {
   process.exit(2)
 }
 
-const player = readFileSync(files[0], 'utf8')
+let player
+try {
+  player = readFileSync(files[0], 'utf8')
+} catch (e) {
+  console.error(`cannot read the player at ${files[0]} (${e.code})`)
+  process.exit(2)
+}
 const sha = createHash('sha256').update(player).digest('hex')
 const out = fileURLToPath(new URL('../src/reader/deck-js.ts', import.meta.url))
 const text = [
