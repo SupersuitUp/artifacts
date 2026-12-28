@@ -224,3 +224,32 @@ describe('comment_name', () => {
     expect(parseArtifactSource(page('comment_name: required\n'))).toEqual({ ok: false, error: 'comment_name: required needs links: per-reader' })
   })
 })
+
+describe('hidden comments in the body', () => {
+  const page = (body: string, extra = '') => parseArtifactSource(`---\ntitle: T\nsummary: S\n${extra}---\n${body}`)
+  const never = (line: number) => ({ ok: false, error: `line ${line}: a hidden comment starts here and never ends. Close it with -->, or put it in backticks to show it.` })
+  it('refuses one that never ends, naming its line in the file', () => {
+    expect(page('Hi.\n\n- point <!-- a note\n\nMore.')).toEqual(never(7))
+    expect(page('<!-- a note --!>\n')).toEqual(never(5))
+    expect(page('```checklist\n- One <!-- a note\n```\n')).toEqual(never(6))
+  })
+  it('keeps a closed one in the body as written, and takes one shown in code', () => {
+    for (const body of ['Hi <!-- a\n\nnote --> there.', 'Start it with `<!--`.', '```html\n<!--\n```\n']) {
+      const r = page(body)
+      expect(r.ok && r.body).toBe(body)
+    }
+  })
+  it('counts a button only where a reader can press it', () => {
+    expect(page('<!-- [Got it](#got-it "cta:ack") -->', 'goal: ack\n')).toEqual({ ok: false, error: 'goal: ack needs a link marked "cta:ack" for the reader to press' })
+  })
+  it('ignores a question or a widget put away in a comment, and declares one drawn after it', () => {
+    expect(page('<!--\n```askcard\nold-question\n```\n-->\n\nHi.').ok).toBe(true)
+    expect(page('- point <!-- later\n```poll next-city\nquestion: x\n```\n-->\n\nHi.').ok).toBe(true)
+    const r = page('<!-- for Ana --> ```checklist\nsend: anyone\n- Bring a pen\n```\n')
+    expect(r.ok && r.meta.state?.slots.checklist).toEqual({ shape: 'one', visibility: 'private', writers: 'anyone' })
+  })
+  it('still counts private media named in a comment: the stricter reading', () => {
+    const r = page('Hi.\n\n<!-- ![Old](old.jpg) -->', 'template: broadcast\n')
+    expect(!r.ok && r.error).toContain('media: private')
+  })
+})

@@ -1080,7 +1080,6 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   async function VoiceEcardBody(a: Rec, { reader, perReader, untracked = false }: { reader: Reader | null; untracked?: boolean; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; forwarded?: boolean; closesAt: string | null; token: string } }) {
     const { brand } = lookOf(a)
     const spec = a.voiceEcard!
-    const drawn = readerMarkdown(a.markdown)
     const words = await voiceEcardWords(spec, a.timings, async (url) => {
       const r = await fetch(/^https?:/.test(url) ? url : `${siteUrl}${url}`, { next: { revalidate: 3600 } })
       if (!r.ok) throw new Error(String(r.status))
@@ -1096,14 +1095,14 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         <Menu a={a} reader={reader} perReader={perReader} comments={mode !== 'off'} history={await historyOf(a.id)} viewing={a.version ?? (a.versions?.length ?? 0) + 1}
           settings={await settingsFor(a, reader)} source={isAdmin(reader) ? sourceOf(a.id, a, a.markdown) : null} />
         <VoiceEcard
-          rootId={rootId} to={a.to ?? ''} from={spec.from} letter={letterText(drawn)} words={words.length ? words : undefined}
+          rootId={rootId} to={a.to ?? ''} from={spec.from} letter={letterText(a.markdown)} words={words.length ? words : undefined}
           {...look}
           cover={a.cover} foilArt={spec.foil} inner={spec.inner} background={spec.background} cinemagraph={spec.cinemagraph}
           audio={spec.audio} media={spec.audio ? recordingName(spec.audio) : undefined}
           seal={spec.seal ? <img src={spec.seal} alt="" draggable={false} /> : Mark ? <Mark className="ve-seal-mark" /> : undefined}
           mark={spec.mark && a.mark !== 'none' && config.supersuitCredit !== false} names={spec.names !== false} greeting={readerGreeting(spec, perReader) ?? undefined} reply={canShare} blockId={letterBlockId(a.to ?? '', spec.from)} dateLine={dateLine(spec.card_date ?? a.createdAt)}
           artifactId={a.id} version={a.version ?? (a.versions?.length ?? 0) + 1} ownerName={owner} requireName={a.commentName === 'required' && perReader?.group === true}
-          gift={spec.gift} verse={spec.layout === 'verse' ? verseText(drawn) : undefined}
+          gift={spec.gift} verse={spec.layout === 'verse' ? verseText(a.markdown) : undefined}
         />
         {perReader && !perReader.owner ? <QuietView id={a.id} rid={perReader.rid} sig={perReader.sig} token={perReader.token} /> : null}
         {await Analytics(a, { reader, perReader, untracked })}

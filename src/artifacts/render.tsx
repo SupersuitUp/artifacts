@@ -23,7 +23,8 @@ import type { ChecklistBlock } from './checklist.js'
 import { HeadingNotes, NoteToggle, NotesEarlier, NotesProvider } from '../widgets/notes.js'
 import { Checklist } from '../widgets/checklist.js'
 import { AskFence, type AskCtx } from '../widgets/ask-card.js'
-import { embedSrc, isEmbedKind, parseEmbedFence, EMBED_KINDS, type EmbedKind } from './simulator.js'
+import { embedSrc, isEmbedKind, parseEmbedFence, type EmbedKind } from './simulator.js'
+import { readerMarkdown, WIDGET_FENCES } from './hidden-comments.js'
 import { EmbedFrame } from './embed-frame.js'
 import { VideoAutoplay } from '../reader/video-autoplay.js'
 import { CodeCopy } from '../reader/code-copy.js'
@@ -181,7 +182,7 @@ type SimulatorCtx = { embed: string }
 /** The host's embed page for each embed kind it serves (ArtifactMarkdown `embeds`). */
 export type EmbedCtx = Partial<Record<EmbedKind, SimulatorCtx>>
 /** Fences that draw something other than code, so `pre` must not wrap them. */
-const OWN_BLOCK = new RegExp(`language-(links|notes|checklist|askcard|transcript|${EMBED_KINDS.join('|')})\\b`)
+const OWN_BLOCK = new RegExp(`language-(${WIDGET_FENCES.join('|')})\\b`)
 
 // A session demo on a wide screen is wider than the reading column, so the device it draws (a
 // laptop, or a phone beside what was made) has room: up to 64rem, centred on the column, and clear
@@ -551,7 +552,7 @@ const DEFINED_TERM_CSS =
 /** `notes` turns on the notes widget, for a host that keeps answers; it draws only when the
  *  page carries a ```notes block. */
 export function ArtifactMarkdown({
-  markdown,
+  markdown: written,
   notes,
   checklist,
   definitions,
@@ -589,6 +590,8 @@ export function ArtifactMarkdown({
   /** The page's `lang:`: host-drawn words (a callout's label) follow it. */
   lang?: string
 }) {
+  // The one door every body is drawn through, so no caller can print the writer's comments.
+  const markdown = readerMarkdown(written)
   const on = !!notes && hasNotesWidget(markdown)
   const embeds: EmbedCtx = { ...hosted, ...(simulator ? { simulator } : {}), ...(messages ? { messages } : {}) }
   const headings = headingsOf(markdown)

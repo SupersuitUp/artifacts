@@ -18,6 +18,7 @@ import { GRANT_COOKIE, mintGrant } from '../artifacts/reader.js'
 import { freedomDefault, type CoverProps } from '../brand/pack.js'
 import { PageMenu, type PageMenuProps } from '../reader/page-menu.js'
 import { VoiceEcard, type VoiceEcardProps } from '../reader/voice-ecard.js'
+import { ArtifactMarkdown, readerMarkdown } from '../artifacts/index.js'
 import type { ArtifactRecord } from '../artifacts/store.js'
 import type { ArtifactRoutesConfig } from './artifacts.js'
 
@@ -57,6 +58,29 @@ describe('no reader is shown a hidden comment', () => {
     const html = renderToStaticMarkup(await r.Page({ ...params, searchParams: Promise.resolve({ r: `${ana.rid}.${ridSig(S, ID, ana.rid)}` }) }))
     expect(html.includes('data-broadcast-card')).toBe(template === 'broadcast')
     expectOnlyTheWords(html)
+  })
+  it.each([
+    ['a bullet', '- point\n  <!-- say this\nPRIVATENOTE slowly -->', '<li'],
+    ['a table cell', '| a | b |\n|---|---|\n| x <!-- one | PRIVATENOTE --> | y |', '<table'],
+    ['an audio description', '![Clip <!-- PRIVATENOTE -->](/a.mp3)', 'aria-label="Clip'],
+    ['an image description', '![Still <!-- PRIVATENOTE -->](/a.png)', 'alt="Still'],
+    ['a video description', '![Film <!-- PRIVATENOTE -->](/a.mp4)', 'aria-label="Film'],
+    ['a reference-style image', '![Still <!-- PRIVATENOTE -->][s]\n\n[s]: /a.png', 'alt="Still'],
+    ['a checklist', '```checklist\n- Bring a pen {#pen} <!-- PRIVATENOTE -->\n```', 'data-checklist-item="pen"'],
+    ['link cards', '```links\nhttps://example.com | A card <!-- PRIVATENOTE -->\n```', 'data-artifact-links'],
+  ])('inside %s', async (_, block, drawn) => {
+    const html = renderToStaticMarkup(await routes({ markdown: `Hi.\n\n${block}\n\nBye.` }).Page(params))
+    expectOnlyTheWords(html)
+    expect(html).toContain(drawn)
+  })
+  it('on a stored page whose comment never ends: the rest of the body stays hidden', async () => {
+    const html = renderToStaticMarkup(await routes({ markdown: 'Hi.\n\n<!-- PRIVATENOTE\n\nBye.' }).Page(params))
+    expect(html).toContain('Hi.')
+    expect(html).not.toMatch(/PRIVATENOTE|Bye\.|&lt;!--/)
+  })
+  it('on a page a host draws itself, from the body as written', () => {
+    expectOnlyTheWords(renderToStaticMarkup(<ArtifactMarkdown markdown={MD} />))
+    expect(readerMarkdown(MD)).not.toContain('PRIVATENOTE')
   })
   it('on a past version', async () => {
     const store = Object.assign(memoryArtifactStore([{ id: ID, markdown: 'Now.', version: 2 }]), {

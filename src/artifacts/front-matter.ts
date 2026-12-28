@@ -11,6 +11,7 @@ import { parseGoal, checkGoalAgainstBody, type ArtifactGoal } from './goal.js'
 import { parseLang, parseTranslations } from './language.js'
 import { parseFileBody, type FileBody } from './file-page.js'
 import { parseAsks, askcardIds, mergeAsksState, type AskData } from './asks.js'
+import { readerMarkdown, unclosedCommentLine } from './hidden-comments.js'
 import { VOICE_ECARD_KEYS, parseVoiceEcard, type VoiceEcardSpec } from './voice-ecard.js'
 
 export type ArtifactMeta = {
@@ -267,8 +268,15 @@ export function parseArtifactSource(
     if (!g.ok) return { ok: false, error: g.error }
     meta.goal = g.goal
   }
+  // Errors name the line in the FILE: the body's lines are counted after the front matter's.
+  const offset = text.endsWith(content) ? (text.slice(0, text.length - content.length).match(/\n/g) ?? []).length : 0
+  const unclosed = unclosedCommentLine(content)
+  if (unclosed !== null) return { ok: false, error: `line ${unclosed + offset}: a hidden comment starts here and never ends. Close it with -->, or put it in backticks to show it.` }
+  // What a reader can press or answer is asked of the body the page draws. The media check below reads
+  // the body as written: a private file named in a comment still counts.
+  const drawn = readerMarkdown(content)
   {
-    const why = checkGoalAgainstBody(meta.goal, content)
+    const why = checkGoalAgainstBody(meta.goal, drawn)
     if (why) return { ok: false, error: why }
   }
   if (meta.goal === 'listen' && !meta.voiceEcard?.audio) return { ok: false, error: 'goal: listen needs a voice eCard with audio: (a play that reaches the last word is the listen)' }
@@ -316,7 +324,7 @@ export function parseArtifactSource(
     if (!r.ok) return { ok: false, error: r.error }
     if (r.asks.length) meta.asks = r.asks
   }
-  for (const id of askcardIds(content)) if (!meta.asks?.some((a) => a.id === id)) return { ok: false, error: `the askcard slot "${id}" names no ask in asks:` }
+  for (const id of askcardIds(drawn)) if (!meta.asks?.some((a) => a.id === id)) return { ok: false, error: `the askcard slot "${id}" names no ask in asks:` }
   if (meta.template === 'broadcast') {
     // Per-reader links are what a broadcast is, whatever the file says or leaves out.
     meta.links = 'per-reader'
@@ -342,9 +350,7 @@ export function parseArtifactSource(
   if (meta.asks && meta.links !== 'per-reader') return { ok: false, error: 'asks needs links: per-reader' }
   // Widgets declare their own slots, so a notes block (and a checklist with send) is merged into state: here, before the
   // page is stored, and the state API and the republish shape checks see it like any slot.
-  // Errors name the line in the FILE: the body's lines are counted after the front matter's.
-  const offset = text.endsWith(content) ? (text.slice(0, text.length - content.length).match(/\n/g) ?? []).length : 0
-  const w = scanWidgets(content, offset)
+  const w = scanWidgets(drawn, offset)
   if (!w.ok) return { ok: false, error: w.error }
   const noted = mergeWidgetState(meta.state, w.notes)
   if (!noted.ok) return { ok: false, error: noted.error }

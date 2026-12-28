@@ -95,9 +95,10 @@ export function dateLine(iso: string): string {
 
 /** `layout: verse`: the body as a poem, every line kept. Markdown's marks are dropped (a quote's
  *  `>`, a heading's `#`, emphasis, a hard break's trailing `\` or spaces) and blank lines between
- *  stanzas fold to one, so the words are the words the timings say, in the lines the body has. */
+ *  stanzas fold to one, so the words are the words the timings say, in the lines the body has. A verse
+ *  has no code, so every hidden comment goes, one on an indented line too. */
 export function verseText(markdown: string): string {
-  const lines = markdown.replace(/\r\n?/g, '\n').split('\n').map((l) => l
+  const lines = markdown.replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/\r\n?/g, '\n').split('\n').map((l) => l
     .replace(/^\s*(?:>\s?)+/, '').replace(/^\s*#{1,6}\s+/, '')
     .replace(/\\$/, '').replace(/[*_`~]+/g, '').trim())
   const out: string[] = []
