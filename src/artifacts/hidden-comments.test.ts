@@ -117,10 +117,11 @@ describe('code shown on purpose keeps its comments, and a widget is not code', (
     expect(hiddenCommentsOf(md)).toHaveLength(1)
     expect(commentProblem(md)).toBeNull()
   })
-  it('a page whose notes keep upsetting what is code is read twenty times, then hides every comment left', () => {
+  it('a page whose notes keep upsetting what is code is read four times, then hides every comment left', () => {
     const page = (notes: number) => '- a <!-- one\n\n  the ` key --> then `b`.\n\n'.repeat(notes) + '```html\n<!-- shown -->\n```\n'
-    expect(readerMarkdown(page(5))).toContain('<!-- shown -->')
-    expect(readerMarkdown(page(5))).not.toContain('key')
+    expect(readerMarkdown(page(3))).toContain('<!-- shown -->')
+    expect(readerMarkdown(page(3))).not.toContain('key')
+    expect(readerMarkdown(page(6))).not.toMatch(/<!--|key/)
     expect(readerMarkdown(page(40))).not.toMatch(/<!--|key/)
   })
   it.each([

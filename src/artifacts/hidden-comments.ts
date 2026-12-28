@@ -76,7 +76,7 @@ function scan(markdown: string, readCode = true): Found[] {
 
 /** How often the parser may be asked about one body. A page with a note that upsets the code after it on
  *  every slide would ask once a slide, for minutes. After this many, no comment counts as shown. */
-const MAX_READS = 20
+const MAX_READS = 4
 
 /** The body without its comments, and where each one is in the text as given. Taking one out can change
  *  what the parser calls code further down, so it is asked again until the body it reads has none left:
