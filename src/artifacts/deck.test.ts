@@ -150,7 +150,7 @@ describe('claimAt', () => {
   const t = (value: string) => ({ type: 'text' as const, value })
   const ref = { type: 'footnoteReference' as const, identifier: 'x' }
   it('says where the words begin', () => {
-    expect(claimAt([t('A [an '), { type: 'strong', children: [t('AI')] }, t(' on]'), ref], 3)).toEqual({ from: 0, at: 2, words: 'an AI on' })
+    expect(claimAt([t('A [an '), { type: 'strong', children: [t('AI')] }, t(' on]'), ref], 3, new WeakMap())).toEqual({ from: 0, at: 2, words: 'an AI on' })
   })
   it.each([
     ['no brackets', [t('A note.'), ref]],
@@ -159,7 +159,7 @@ describe('claimAt', () => {
     ['a bracket that never opened', [t('a]'), ref]],
     ['another mark inside', [t('[a'), ref, t(' b]'), ref]],
   ])('is no claim: %s', (_, nodes) => {
-    expect(claimAt(nodes, nodes.length - 1)).toBeNull()
+    expect(claimAt(nodes, nodes.length - 1, new WeakMap())).toBeNull()
   })
 })
 
@@ -216,6 +216,12 @@ describe('deckProblems', () => {
       const r = deckProblems(`Hi.\n\n[one[^b] two][^${id}]\n\n[^${id}]: x\n\n[^b]: y\n`, page, 1)
       expect(r).toEqual([`line 4: the words in brackets before [^${id}] hold another mark, so they would open nothing. Take the other mark out of the brackets.`])
     }
+  })
+  it.each(['{# why}', '{ #why}', '{ #why }', '{ # why }'])('refuses a name with a space in it, %s', (name) => {
+    expect(deckProblems(`## A ${name}`, page)).toEqual([expect.stringMatching(/^line 1: the name on the heading "A \{.*is not written right/)])
+  })
+  it('refuses brackets that hold another mark in bold words', () => {
+    expect(deckProblems('[one **two[^b]**][^a]\n\n[^a]: x\n\n[^b]: y\n', page)[0]).toMatch(/^line 1: the words in brackets before \[\^a\] hold another mark/)
   })
   it('refuses a smaller heading with a slide\'s name, and leaves one inside a claim\'s page alone', () => {
     expect(deckProblems('## Why\n\n### More {#why}', page)).toEqual(['line 3: the heading "More" is named {#why}, which is the address of slide 2, "Why". Give it another name.'])

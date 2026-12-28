@@ -66,8 +66,7 @@ export function slugify(text: string): string {
  *  guessed from its body) a heading in the page a claim opens is that page's own and is not listed. */
 export function headingsOf(markdown: string, page: { format?: 'deck' } = {}): Heading[] {
   const tree = parse(markdown)
-  if (page.format === 'deck') noteTyped(tree, markdown)
-  const claimed = page.format === 'deck' ? claimPagesIn(tree) : new Set<string>()
+  const claimed = page.format === 'deck' ? claimPagesIn(tree, noteTyped(tree, markdown)) : new Set<string>()
   const found: { depth: number; line: number; text: string; name: string | null }[] = []
   walk(tree.children, (n) => {
     if (n.type !== 'heading') return
