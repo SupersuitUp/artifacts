@@ -26,7 +26,7 @@ import { AskFence, type AskCtx } from '../widgets/ask-card.js'
 import { embedSrc, isEmbedKind, parseEmbedFence, type EmbedKind } from './simulator.js'
 import { readerMarkdown, WIDGET_FENCES } from './hidden-comments.js'
 import { placesOf, remarkNames, type Place } from './deck.js'
-import { CLAIM_CSS, CLAIM_PAGES, remarkClaimNumbers, remarkClaims } from './claims-remark.js'
+import { CLAIM_CSS, CLAIM_PAGES, remarkClaims } from './claims-remark.js'
 import { EmbedFrame } from './embed-frame.js'
 import { VideoAutoplay } from '../reader/video-autoplay.js'
 import { CodeCopy } from '../reader/code-copy.js'
@@ -386,8 +386,8 @@ function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: Check
     )
   },
   a: ({ node, ...props }) => {
-    // A claim (remarkClaims) opens its page here, never a tab.
-    if (propOf(node, 'dataClaim') !== undefined) return <a {...props} />
+    // A claim (remarkClaims) opens its page here, never a tab, and so does the way back.
+    if (propOf(node, 'dataClaim') !== undefined || propOf(node, 'dataClaimBack') !== undefined) return <a {...props} />
     const { href, children, title } = props
     // A link titled `cta:<id>` is a CTA (issue #12): the page records a press of it for a
     // per-reader link, and the title, which is markup for this, is never shown.
@@ -542,7 +542,7 @@ function remarkSections(depth: number) {
 
 function sectionComponent(Section: ComponentType<SectionProps>, outline: SectionOutline[], block: BlockAttr): Components['section'] {
   return function ArtifactSection({ node, children }) {
-    if (propOf(node, 'dataClaimPages') !== undefined) return <section data-claim-pages="" data-nospeak="">{children}</section>
+    if (propOf(node, 'dataClaimPages') !== undefined) return <section data-claim-pages="" data-nospeak="" aria-label={String(propOf(node, 'ariaLabel'))}>{children}</section>
     const i = Number((node?.properties as Record<string, unknown> | undefined)?.dataArtifactSection)
     const o = outline[i]
     // Not one of ours (a raw <section> never reaches here: raw HTML is escaped).
@@ -646,7 +646,7 @@ export function ArtifactMarkdown({
   const voiceNotes: VoiceNoteBlock[] = []
   // The blocks in a claim's page are indented, so there the tree is asked and not the text.
   const voiced = claims || /^ {0,3}(`{3,}|~{3,})\s*transcript\b/m.test(markdown)
-  const plugins: PluggableList = [remarkGfm, ...(claims ? [[remarkClaims, { places, format }] as Pluggable] : []), remarkNames, remarkLetterBreaks, ...(voiced ? [remarkVoiceNotes(voiceNotes)] : []), ...(defined ? [remarkDefinitions(defined)] : []), ...(claims ? [remarkClaimNumbers] : []), ...(outline.length ? [remarkSections(outline[0].depth)] : [])]
+  const plugins: PluggableList = [remarkGfm, ...(claims ? [[remarkClaims, { places, format, lang }] as Pluggable] : []), remarkNames, remarkLetterBreaks, ...(voiced ? [remarkVoiceNotes(voiceNotes)] : []), ...(defined ? [remarkDefinitions(defined)] : []), ...(outline.length ? [remarkSections(outline[0].depth)] : [])]
   const lists = claims || /^ {0,3}(`{3,}|~{3,})\s*checklist\b/m.test(markdown) ? checklistsOf(markdown) : null
   const checklists: ChecklistCtx | undefined = lists
     // `send` from the host means it keeps answers and the page declared the `checklist` slot; on a

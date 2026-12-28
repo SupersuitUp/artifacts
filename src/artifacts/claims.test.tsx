@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ArtifactMarkdown } from './render.js'
 import { narrationTextFromMarkdown, normalizeWord } from './narration.js'
-import { wrapWords } from '../reader/artifact-reader.js'
+import { seekableWord, wrapWords } from '../reader/artifact-reader.js'
 import { headingsOf } from './widgets.js'
 import { tocOf } from './toc.js'
 import { placesOf } from './deck.js'
@@ -27,7 +27,7 @@ describe('a claim on a page', () => {
   it('is a link to its address, named by its words and its number, which is never in the words', () => {
     const [a, b] = marks(dom(MD))
     expect(Object.fromEntries([...a.attributes].map((x) => [x.name, x.value]))).toEqual({
-      class: 'artifact-claim', href: '#cover/knows', 'data-claim': 'knows', 'data-slide-of': 'cover', 'data-n': '1', 'data-run': '1', 'aria-haspopup': 'dialog', 'aria-label': 'knows your own work, claim 1',
+      class: 'artifact-claim', href: '#cover/knows', 'data-claim': 'knows', 'data-slide-of': 'cover', 'data-n': '1', 'data-run': '1', 'aria-haspopup': 'dialog', 'aria-label': 'knows your own work, claim 1', id: 'mark:cover/knows',
     })
     expect(a.innerHTML).toBe('knows your <em>own</em> <span class="artifact-claim-end">work<span class="artifact-claim-n" data-n="1" data-run="1" aria-hidden="true"></span></span>')
     expect([a.textContent, b.textContent]).toEqual(['knows your own work', 'keeps it'])
@@ -128,25 +128,68 @@ describe('the words of a claim', () => {
     expect(d.querySelector('p')!.textContent).toContain('[x]')
     expect(d.querySelector('[data-defined-term]')!.textContent).toBe('Agentic Edge')
   })
-  it('hold a defined term, and never its definition as part of the claim', () => {
-    const d = dom(`It [grows your Agentic Edge][^a].${PAGE}`, { definitions: [{ term: 'Agentic Edge', text: 'What you build.' }] })
-    const [a] = marks(d)
-    expect(a.getAttribute('aria-label')).toBe('grows your Agentic Edge, claim 1')
-    expect(a.querySelector('[data-defined-term]')!.textContent).toBe('Agentic Edge')
-    expect(a.lastElementChild!.className).toBe('artifact-claim-end')
-    expect(d.querySelector('[data-claim-words]')!.textContent).toBe('grows your Agentic Edge')
+  it('leave a defined term to its next plain place, because one tap cannot do two things', () => {
+    const definitions = [{ term: 'Agentic Edge', text: 'What you build.' }]
+    const d = dom(`It [grows your Agentic Edge][^a]. The Agentic Edge is yours.${PAGE}`, { definitions })
+    expect(marks(d)[0].getAttribute('aria-label')).toBe('grows your Agentic Edge, claim 1')
+    expect(marks(d)[0].querySelector('[data-defined-term]')).toBeNull()
+    expect(d.querySelectorAll('[data-defined-term]')).toHaveLength(1)
+    expect(d.querySelector('p > [data-defined-term]')!.previousSibling!.textContent).toBe('. The ')
+  })
+  it('leave it to the page behind the claim too, never to the line that repeats the words', () => {
+    const d = dom('It [grows your Agentic Edge][^a].\n\n[^a]: Your Agentic Edge is what you build.\n', { definitions: [{ term: 'Agentic Edge', text: 'What you build.' }] })
+    const term = d.querySelector('[data-defined-term]')!
+    expect(term.closest('[data-claim-page]')).toBeTruthy()
+    expect(term.closest('[data-claim-words], a')).toBeNull()
+  })
+  it('name each mark, also when one slide claims a page twice', () => {
+    const d = dom(`[It learns][^a] daily. It [never forgets][^a] you.[^a]${PAGE}`)
+    expect(marks(d).map((a) => a.getAttribute('aria-label'))).toEqual(['It learns, claim 1', 'never forgets, claim 1', 'It learns, claim 1'])
+  })
+  it('keep the space typed inside the brackets out of the link', () => {
+    const d = dom(`It[ keeps it ][^a]here.${PAGE}`)
+    expect(marks(d)[0].textContent).toBe('keeps it')
+    expect(d.querySelector('p')!.textContent).toBe('It keeps it here.')
+  })
+  it('inside a link are the link\'s words, never a link in a link', () => {
+    const d = dom(`[See [the plan][^a] now[^a]](https://example.com) and [more][^b]${PAGE}\n[^b]: B\n`)
+    expect(d.querySelector('p a')!.textContent).toBe('See the plan now(example.com)')
+    expect(d.querySelector('a a, a sup')).toBeNull()
+    expect(marks(d).map((a) => a.textContent)).toEqual(['more'])
+    // Its page has no mark to go back to.
+    expect(d.querySelectorAll('[data-claim-page="a"] [data-claim-back]')).toHaveLength(0)
   })
   it('hold a link as words, because a link cannot stand inside a link', () => {
     const [a] = marks(dom(`[see [the **plan**](https://example.com)][^a]${PAGE}`))
     expect(a.innerHTML).toContain('see the <strong><span class="artifact-claim-end">plan')
     expect(a.querySelector('a')).toBeNull()
   })
-  it('that end in code, or in one very long word, keep their number and may break', () => {
-    for (const w of ['`npm test`', 'x'.repeat(60)]) {
-      const end = marks(dom(`[${w}][^a]${PAGE}`))[0].querySelector('.artifact-claim-end')!
-      expect(end.textContent).toBe('')
-      expect(end.querySelector('.artifact-claim-n')).toBeTruthy()
-    }
+  it.each([
+    ['a short word whole', '[keeps your work][^a]', 'work'],
+    ['a word of twelve letters whole', '[an organization][^a]', 'organization'],
+    ['the end of a long word', '[internationalization][^a]', 'ion'],
+    ['the end of a long word with hyphens, in a large heading', '# It is [state-of-the-art-and-self-explanatory][^a]', 'ory'],
+    ['the end of a sentence with no spaces', '[它会记住你做出的每一个决定][^a]', '个决定'],
+    ['a letter with its accents', `[${'x'.repeat(20)}e\u0301e\u0301e\u0301][^a]`, 'e\u0301e\u0301e\u0301'],
+    ['nothing of code', '[run `npm test`][^a]', ''],
+  ])('hold to the number %s', (_, md, held) => {
+    const [a] = marks(dom(md + PAGE))
+    const end = a.querySelector('.artifact-claim-end')!
+    expect(end.textContent).toBe(held)
+    expect(end.lastElementChild!.className).toBe('artifact-claim-n')
+    expect(`${a.textContent}, claim 1`).toBe(a.getAttribute('aria-label'))
+  })
+  it('light and are spoken as one word when their end is held, and a tap on them never moves the voice', () => {
+    const el = document.createElement('div')
+    el.innerHTML = draw(`It knows [internationalization][^a], and more.${PAGE}`)
+    const words = wrapWords(el)
+    expect(words.map((w) => w.dataset.said ?? w.textContent)).toEqual(['It', 'knows', 'internationalization', 'and', 'more.'])
+    expect(seekableWord(words[2])).toBeNull()
+    expect(seekableWord(words[1])).toBe(words[1])
+  })
+  it('are narrated without their brackets, and a page with no claim is narrated as before', () => {
+    expect(narrationTextFromMarkdown(`## It [ stays ][^a] {#x}\n\nIt [knows *you*][^a], [see [this][^a]](https://example.com).${PAGE}`)).toBe('It stays\nIt knows you, see this.')
+    expect(narrationTextFromMarkdown('A [b][^1] \\[c\\][^a] [d] [e][^gone].\n\n[^1]: N\n\n[^a]: A\n')).toBe('A [b] [c] [d] [e][^gone].')
   })
   it('may stand in a note, which keeps its label off the words', () => {
     const d = dom(`> [!note] It [keeps it][^a].\n\n> [!note]\n> Plain.${PAGE}`)
@@ -172,7 +215,7 @@ describe('marks to a claim\'s page from other places', () => {
   it('nothing opens from inside a claim\'s page', () => {
     const d = dom('[a][^a] [b][^b]\n\n[^a]: See [the other][^b].[^b]\n\n[^b]: B\n')
     expect(marks(d)).toHaveLength(2)
-    expect(d.querySelector('[data-claim-page="a"]')!.textContent).toBe('aSee the other.')
+    expect(d.querySelector('[data-claim-page="a"]')!.textContent).toBe('aSee the other. ↩')
   })
 })
 
@@ -185,7 +228,7 @@ describe('headings that hold a claim', () => {
   })
   it('are drawn with those ids and their claim, on an ordinary page and in a deck', () => {
     const d = dom(HEAD)
-    expect([...d.querySelectorAll('h2')].map((h) => [h.id, h.textContent])).toEqual([['it-stays-with-you', 'It stays with you'], ['b--c-', 'B  c'], ['deep', 'Deep']])
+    expect([...d.querySelectorAll('h2')].map((h) => [h.id, h.textContent])).toEqual([['it-stays-with-you', 'It stays with you'], ['b--c-', 'B  c '], ['deep', 'Deep']])
     const deck = dom(HEAD, { format: 'deck' })
     expect(deck.querySelector('[data-claim-page] h2')!.id).toBe('')
   })
@@ -197,10 +240,29 @@ describe('headings that hold a claim', () => {
 })
 
 describe('the rest of the page around the claims', () => {
+  const TWICE = '## One\n\nIt [keeps it][^kept], it [does][^kept].\n\n## Two\n\n[There][^kept].\n\n[^kept]:\n    - A list.\n'
+  it('names the pages, and each ends with a way back to every slide\'s mark', () => {
+    const d = dom(TWICE)
+    expect(d.querySelector('[data-claim-pages]')!.getAttribute('aria-label')).toBe('What is behind each claim')
+    const back = [...d.querySelectorAll('[data-claim-page="kept"] > p:last-child > a[data-claim-back]')]
+    expect(back.map((a) => [a.getAttribute('href'), a.getAttribute('aria-label'), a.getAttribute('target')])).toEqual([['#mark:one/kept', 'Back to claim 1', null], ['#mark:two/kept', 'Back to claim 2', null]])
+    for (const a of back) expect(d.getElementById(a.getAttribute('href')!.slice(1))!.className).toBe('artifact-claim')
+    expect(d.getElementById('mark:one/kept')!.textContent).toBe('keeps it')
+    expect(d.querySelectorAll('[id="mark:one/kept"]')).toHaveLength(1)
+    const inWords = dom(MD).querySelector('[data-claim-page="kept"]')!
+    expect(inWords.lastElementChild!.textContent).toBe('On your computer. ↩')
+  })
+  it('in a deck draws no way back, and says all of it in the page\'s language', () => {
+    expect(dom(TWICE, { format: 'deck' }).querySelector('[data-claim-back]')).toBeNull()
+    const es = dom(TWICE, { lang: 'es' })
+    expect(marks(es)[0].getAttribute('aria-label')).toBe('keeps it, afirmación 1')
+    expect(es.querySelector('[data-claim-back]')!.getAttribute('aria-label')).toBe('Volver a la afirmación 1')
+  })
   it('a pack\'s sections never take the claims\' pages in', () => {
     const Section = ({ heading, children }: SectionProps) => <section data-pack>{heading}{children}</section>
     const d = dom('## A\n\n[a][^a] [n](https://example.com)[^1]\n\n[^a]: P\n\n[^1]: N\n', { Section })
     expect(d.querySelectorAll('[data-pack]')).toHaveLength(1)
+    expect(d.querySelector('section[data-claim-pages]')!.getAttribute('aria-label')).toBe('What is behind each claim')
     expect(d.querySelector('section[data-claim-pages]')!.closest('[data-pack]')).toBeNull()
     expect(marks(d)).toHaveLength(1)
   })

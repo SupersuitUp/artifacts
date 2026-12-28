@@ -853,7 +853,8 @@ number links to it at `#<slide>/<name>` (`#cover/knows` before the first of the 
 headings). A mark with no brackets before it is an ordinary footnote, and so is
 one that is not a name (`[words][^1]`): a name is lowercase letters, digits and dashes, starting with a
 letter, at most 48 characters. Inside a claim's page a claim is
-only its words: nothing opens from there. `\[x\][^a]` keeps its brackets.
+only its words: nothing opens from there. The same goes for a claim inside a link's words, which a deck
+refuses. On an ordinary page each claim's page ends with a way back to its mark. `\[x\][^a]` keeps its brackets.
 
 ## Voice notes with their words (`transcript`)
 

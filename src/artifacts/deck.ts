@@ -183,21 +183,21 @@ export function withoutBrackets(nodes: readonly Nodes[], said: readonly string[]
 const sayAll = (nodes: readonly Nodes[], typed: Typed) => withoutBrackets(nodes, nodes.map((n) => say(n, typed)), typed)
 
 /** A footnote mark: its words when it is a claim, `missing` when nothing is behind it, `noName`
- *  when it would be a claim but for what it is called, and `holdsMark` when the brackets before it hold
- *  another mark. */
-type Mark = { id: string; label: string; line: number; words: string | null; missing: boolean; noName: boolean; holdsMark: boolean }
+ *  when it would be a claim but for what it is called, `inLink` when it stands in a link's words, and
+ *  `holdsMark` when the brackets before it hold another mark. */
+type Mark = { id: string; label: string; line: number; words: string | null; missing: boolean; noName: boolean; inLink: boolean; holdsMark: boolean }
 /** The parser leaves a mark with no page behind it as text. Here it is a mark like the others. */
 type MissingMark = FootnoteReference & { missing?: true }
 
 /** Every mark under these nodes, in order, leaving out the pages written among them. */
-function marksIn(nodes: readonly Nodes[], typed: Typed): Mark[] {
+function marksIn(nodes: readonly Nodes[], typed: Typed, inLink = false): Mark[] {
   return nodes.flatMap((n, i): Mark[] => {
     if (n.type === 'footnoteReference')
       return [{
         id: n.identifier, label: n.label ?? n.identifier, line: n.position?.start.line ?? 0, words: claimAt(nodes, i, typed)?.words ?? null,
-        missing: !!(n as MissingMark).missing, noName: !PLACE_NAME.test(n.identifier) && !!wordsBefore(nodes, i, typed), holdsMark: !!bracketsBefore(nodes, i, typed)?.holdsMark,
+        missing: !!(n as MissingMark).missing, inLink, noName: !PLACE_NAME.test(n.identifier) && !!wordsBefore(nodes, i, typed), holdsMark: !!bracketsBefore(nodes, i, typed)?.holdsMark,
       }]
-    return 'children' in n && n.type !== 'footnoteDefinition' ? marksIn(n.children, typed) : []
+    return 'children' in n && n.type !== 'footnoteDefinition' ? marksIn(n.children, typed, inLink || n.type === 'link' || n.type === 'linkReference') : []
   })
 }
 
@@ -383,6 +383,7 @@ export function deckProblems(markdown: string, page: { title: string }, offset =
     const check = (nodes: readonly Nodes[], onSlide: boolean) => {
       for (const m of marksIn(nodes, typed)) {
         if (m.holdsMark && !m.missing) out.push(`line ${m.line + offset}: the words in brackets before [^${m.label}] hold another mark, so they would open nothing. Take the other mark out of the brackets.`)
+        if (m.inLink && m.words && !m.missing) out.push(`line ${m.line + offset}: the claim [^${m.label}] is inside the words of a link, so it would open nothing. Take it out of the link.`)
         if (!said.has(m.id)) {
           if (m.missing) out.push(`${called(s)}: the claim [^${m.label}] has no page behind it. Write one that starts with [^${m.label}]: at the end of the file.`)
           else if (m.noName) out.push(`${called(s)}: the claim [^${m.label}] needs a name that can be part of an address: lowercase letters, digits and dashes, starting with a letter, at most ${MAX_NAME_CHARS} characters.`)

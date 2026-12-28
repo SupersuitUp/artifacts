@@ -221,6 +221,12 @@ describe('deckProblems', () => {
   it.each(['{# why}', '{ #why}', '{ #why }', '{ # why }'])('refuses a name with a space in it, %s', (name) => {
     expect(deckProblems(`## A ${name}`, page)).toEqual([expect.stringMatching(/^line 1: the name on the heading "A \{.*is not written right/)])
   })
+  it('refuses a claim inside a link\'s words, where it would open nothing', () => {
+    const says = 'line 4: the claim [^a] is inside the words of a link, so it would open nothing. Take it out of the link.'
+    expect(deckProblems('Hi.\n\n[see **[a][^a]** now](https://example.com)\n\n[^a]: x\n', page, 1)).toEqual([says])
+    expect(deckProblems('Hi.\n\n[see [a][^a] now][u]\n\n[u]: https://example.com\n\n[^a]: x\n', page, 1)).toEqual([says])
+    expect(deckProblems('[see [this](https://example.com)][^a]\n\n[^a]: x\n', page)).toEqual([])
+  })
   it('refuses brackets that hold another mark in bold words', () => {
     expect(deckProblems('[one **two[^b]**][^a]\n\n[^a]: x\n\n[^b]: y\n', page)[0]).toMatch(/^line 1: the words in brackets before \[\^a\] hold another mark/)
   })

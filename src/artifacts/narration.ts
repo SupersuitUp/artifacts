@@ -8,62 +8,59 @@
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
-import type { Root, RootContent, PhrasingContent } from 'mdast'
+import type { Nodes, Root, RootContent, PhrasingContent } from 'mdast'
 import { readerMarkdown } from './hidden-comments.js'
-import { headingName, nameOf } from './deck.js'
+import { headingName, nameOf, noteTyped, withoutBrackets, type Typed } from './deck.js'
 
 const CALLOUT = /^\[!(note|warning)\]\s*/i
 
-function inline(nodes: PhrasingContent[]): string {
-  let out = ''
-  for (const n of nodes) {
+/** With `typed`, the words without the brackets of a claim, which the page does not draw either. */
+function inline(nodes: PhrasingContent[], typed?: Typed): string {
+  const said = nodes.map((n) => {
     switch (n.type) {
       case 'text':
       case 'inlineCode':
-        out += n.value
-        break
+        return n.value
       case 'emphasis':
       case 'strong':
       case 'delete':
       case 'link':
       case 'linkReference':
-        out += inline(n.children as PhrasingContent[])
-        break
+        return inline(n.children as PhrasingContent[], typed)
       case 'break':
-        out += ' '
-        break
+        return ' '
       // footnoteReference, image, imageReference, html: not spoken
       default:
-        break
+        return ''
     }
-  }
-  return out
+  })
+  return typed ? withoutBrackets(nodes as Nodes[], said, typed) : said.join('')
 }
 
-function blocks(nodes: RootContent[], out: string[]): void {
+function blocks(nodes: RootContent[], out: string[], typed?: Typed): void {
   for (const n of nodes) {
     switch (n.type) {
       case 'heading': {
-        const said = inline(n.children)
+        const said = inline(n.children, typed)
         out.push(nameOf(n) ? headingName(said).text : said)
         break
       }
       case 'paragraph':
-        out.push(inline(n.children as PhrasingContent[]))
+        out.push(inline(n.children as PhrasingContent[], typed))
         break
       case 'blockquote': {
         const inner: string[] = []
-        blocks(n.children as RootContent[], inner)
+        blocks(n.children as RootContent[], inner, typed)
         if (inner.length) inner[0] = inner[0].replace(CALLOUT, '')
         out.push(...inner)
         break
       }
       case 'list':
-        for (const item of n.children) blocks(item.children as RootContent[], out)
+        for (const item of n.children) blocks(item.children as RootContent[], out, typed)
         break
       case 'table':
         for (const row of n.children) {
-          out.push(row.children.map((c) => inline(c.children as PhrasingContent[])).join(', '))
+          out.push(row.children.map((c) => inline(c.children as PhrasingContent[], typed)).join(', '))
         }
         break
       // code (including ```links), image, footnoteDefinition, thematicBreak, html: not spoken
@@ -82,9 +79,11 @@ function clean(lines: string[]): string {
 
 export function narrationTextFromMarkdown(markdown: string): string {
   // The body the page draws: words after a hidden comment on its line are on the page, so they are read.
-  const tree = unified().use(remarkParse).use(remarkGfm).parse(readerMarkdown(markdown)) as Root
+  const body = readerMarkdown(markdown)
+  const tree = unified().use(remarkParse).use(remarkGfm).parse(body) as Root
   const out: string[] = []
-  blocks(tree.children, out)
+  // `][^` is in every claim: a page without it is read as it always was.
+  blocks(tree.children, out, /\]\[\^/.test(body) ? noteTyped(tree, body) : undefined)
   return clean(out)
 }
 
