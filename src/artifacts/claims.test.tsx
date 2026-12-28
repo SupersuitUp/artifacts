@@ -5,6 +5,7 @@ import { narrationTextFromMarkdown, normalizeWord } from './narration.js'
 import { wrapWords } from '../reader/artifact-reader.js'
 import { headingsOf } from './widgets.js'
 import { tocOf } from './toc.js'
+import { placesOf } from './deck.js'
 import type { SectionProps } from '../brand/pack.js'
 
 type Props = Omit<Parameters<typeof ArtifactMarkdown>[0], 'markdown'>
@@ -83,6 +84,39 @@ describe('a claim on a page', () => {
   })
   it('a page with no claim draws none of this', () => {
     for (const md of ['Words.[^1]\n\n[^1]: Note.\n', '[a](https://example.com) and [b][^gone]\n']) expect(draw(md)).not.toMatch(/claim/)
+  })
+})
+
+// Drawn at bb38072, before claims existed.
+const NUMBERED = `<div class="break-words text-[17px] text-[color:var(--a-body)]"><p data-block="b-p-27ec215a" class="my-4 leading-relaxed">See [the <em>words</em>]<sup><a href="#user-content-fn-1" target="_blank" rel="noopener noreferrer" class="text-[color:var(--a-strong)] underline decoration-[color:var(--a-line-strong)] underline-offset-4 hover:decoration-[color:var(--a-strong)]">1</a></sup> here.</p>
+<section data-footnotes="true" class="footnotes"><h2 class="mt-10 mb-3 scroll-mt-24 font-serif text-2xl text-[color:var(--a-strong)]">Footnotes</h2>
+<ol class="my-4 list-decimal space-y-1 pl-6">
+<li id="user-content-fn-1">
+<p class="my-4 leading-relaxed">Just a note. <a href="#user-content-fnref-1" target="_blank" rel="noopener noreferrer" class="text-[color:var(--a-strong)] underline decoration-[color:var(--a-line-strong)] underline-offset-4 hover:decoration-[color:var(--a-strong)]">↩</a></p>
+</li>
+</ol>
+</section></div>`
+
+describe('a number behind words in brackets is a footnote, never a claim', () => {
+  const OLD = 'See [the *words*][^1] here.\n\n[^1]: Just a note.\n'
+  it('is drawn as it always was, bracket and all', () => {
+    expect(draw(OLD)).toBe(NUMBERED)
+  })
+  it('also beside a real claim, and its note stays in the footnotes', () => {
+    const both = draw(`${OLD}\nIt [keeps it][^kept].\n\n[^kept]: On your computer.\n`)
+    const inner = NUMBERED.slice(NUMBERED.indexOf('<p '), -'</div>'.length)
+    const [words, note] = [inner.slice(0, inner.indexOf('\n')), inner.slice(inner.indexOf('<section'))]
+    expect(both).toContain(words)
+    expect(both).toContain(note)
+    expect(both.match(/data-claim="[^"]*"/g)).toEqual(['data-claim="kept"'])
+    expect(both.match(/Just a note\./g)).toHaveLength(1)
+    expect(both).not.toContain('/1"')
+  })
+  it.each(['1', '2b', 'a_b', 'a.b', 'x'.repeat(49)])('never gives an address to [^%s]', (id) => {
+    const md = `## The [words][^${id}]\n\n[^${id}]: Note.\n`
+    expect(placesOf(md, { title: '' }).flatMap((p) => p.claims)).toEqual([])
+    expect(headingsOf(md)[0].text).toBe('The [words]')
+    expect(draw(md)).not.toMatch(/claim/)
   })
 })
 

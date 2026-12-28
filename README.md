@@ -850,7 +850,9 @@ It [knows your work][^knows].
 
 Every claim's page stands once at the end of the body, however many times it is claimed, and the
 number links to it at `#<slide>/<name>` (`#cover/knows` before the first of the page's largest
-headings). A mark with no brackets before it is an ordinary footnote. Inside a claim's page a claim is
+headings). A mark with no brackets before it is an ordinary footnote, and so is
+one that is not a name (`[words][^1]`): a name is lowercase letters, digits and dashes, starting with a
+letter, at most 48 characters. Inside a claim's page a claim is
 only its words: nothing opens from there. `\[x\][^a]` keeps its brackets.
 
 ## Voice notes with their words (`transcript`)

@@ -1,8 +1,9 @@
 // The one list of a page's places: its slides, and the claims on them. A slide is the cover or one of
 // the page's largest headings, with what follows it. A claim is words in brackets with a mark behind
-// them, `[words][^name]`, whose footnote is the page it opens; a mark with no brackets is a plain
-// footnote and no claim. The drawing, the player, the record of a visit and the owner's numbers all
-// read this list, so a place has the same name and number in each of them. Pure and server-safe.
+// them, `[words][^name]`, whose footnote is the page it opens; a mark with no brackets, or one that is
+// no name, like `[^1]`, is a plain footnote and no claim. The drawing, the player, the record of a
+// visit and the owner's numbers all read this list, so a place has the same name and number in each of
+// them. Pure and server-safe.
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
@@ -119,15 +120,23 @@ function bracketsBefore(siblings: readonly Nodes[], index: number, record: Typed
   return null
 }
 
-/** Is the footnote mark at `index` a claim? Then where its words begin: `from` is the sibling that
- *  holds `[`, `at` its place in that text. The words end at the `]` that ends the sibling before the
- *  mark. They may hold emphasis, links and brackets of their own, never another mark. `typed` is what
- *  `noteTyped` found in the tree: brackets typed with a backslash stay words. */
-export function claimAt(siblings: readonly Nodes[], index: number, typed: Typed): { from: number; at: number; words: string } | null {
+type Words = { from: number; at: number; words: string }
+/** The words in brackets before the mark at `index`, whatever the mark is called. */
+function wordsBefore(siblings: readonly Nodes[], index: number, typed: Typed): Words | null {
   const b = bracketsBefore(siblings, index, typed)
   if (!b || b.holdsMark) return null
   const words = tidy(siblings.slice(b.from, index).map((n) => say(n, typed)).join('').slice(b.at + 1, -1))
   return words ? { from: b.from, at: b.at, words } : null
+}
+
+/** Is the footnote mark at `index` a claim? Its mark must be a name an address can hold: `[words][^1]`
+ *  is a plain footnote after words in brackets. Then where its words begin: `from` is the sibling that
+ *  holds `[`, `at` its place in that text. The words end at the `]` that ends the sibling before the
+ *  mark. They may hold emphasis, links and brackets of their own, never another mark. `typed` is what
+ *  `noteTyped` found in the tree: brackets typed with a backslash stay words. */
+export function claimAt(siblings: readonly Nodes[], index: number, typed: Typed): Words | null {
+  const mark = siblings[index]
+  return mark?.type === 'footnoteReference' && PLACE_NAME.test(mark.identifier) ? wordsBefore(siblings, index, typed) : null
 }
 
 const BLOCKS = new Set(['root', 'blockquote', 'list', 'listItem', 'table', 'tableRow', 'footnoteDefinition'])
@@ -173,9 +182,10 @@ export function withoutBrackets(nodes: readonly Nodes[], said: readonly string[]
 }
 const sayAll = (nodes: readonly Nodes[], typed: Typed) => withoutBrackets(nodes, nodes.map((n) => say(n, typed)), typed)
 
-/** A footnote mark: its words when it is a claim, `missing` when nothing is behind it, and `holdsMark`
- *  when the brackets before it hold another mark. */
-type Mark = { id: string; label: string; line: number; words: string | null; missing: boolean; holdsMark: boolean }
+/** A footnote mark: its words when it is a claim, `missing` when nothing is behind it, `noName`
+ *  when it would be a claim but for what it is called, and `holdsMark` when the brackets before it hold
+ *  another mark. */
+type Mark = { id: string; label: string; line: number; words: string | null; missing: boolean; noName: boolean; holdsMark: boolean }
 /** The parser leaves a mark with no page behind it as text. Here it is a mark like the others. */
 type MissingMark = FootnoteReference & { missing?: true }
 
@@ -185,7 +195,7 @@ function marksIn(nodes: readonly Nodes[], typed: Typed): Mark[] {
     if (n.type === 'footnoteReference')
       return [{
         id: n.identifier, label: n.label ?? n.identifier, line: n.position?.start.line ?? 0, words: claimAt(nodes, i, typed)?.words ?? null,
-        missing: !!(n as MissingMark).missing, holdsMark: !!bracketsBefore(nodes, i, typed)?.holdsMark,
+        missing: !!(n as MissingMark).missing, noName: !PLACE_NAME.test(n.identifier) && !!wordsBefore(nodes, i, typed), holdsMark: !!bracketsBefore(nodes, i, typed)?.holdsMark,
       }]
     return 'children' in n && n.type !== 'footnoteDefinition' ? marksIn(n.children, typed) : []
   })
@@ -375,8 +385,8 @@ export function deckProblems(markdown: string, page: { title: string }, offset =
         if (m.holdsMark && !m.missing) out.push(`line ${m.line + offset}: the words in brackets before [^${m.label}] hold another mark, so they would open nothing. Take the other mark out of the brackets.`)
         if (!said.has(m.id)) {
           if (m.missing) out.push(`${called(s)}: the claim [^${m.label}] has no page behind it. Write one that starts with [^${m.label}]: at the end of the file.`)
-          else if (m.words && onSlide && !PLACE_NAME.test(m.id)) out.push(`${called(s)}: the claim [^${m.label}] needs a name that can be part of an address: lowercase letters, digits and dashes, starting with a letter, at most ${MAX_NAME_CHARS} characters.`)
-          if (m.missing || (m.words && onSlide)) said.add(m.id)
+          else if (m.noName) out.push(`${called(s)}: the claim [^${m.label}] needs a name that can be part of an address: lowercase letters, digits and dashes, starting with a letter, at most ${MAX_NAME_CHARS} characters.`)
+          if (m.missing || m.noName) said.add(m.id)
         }
         // A claim is opened from a slide. One written inside another claim's page opens nothing there.
         if (onSlide || !m.words) opened.add(m.id)

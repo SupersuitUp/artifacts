@@ -180,7 +180,8 @@ describe('deckProblems', () => {
   it('refuses two slides with one name, a slide called cover, and a claim name that cannot be an address', () => {
     expect(deckProblems('## A {#x}\n\n## B {#x}\n', page)[0]).toContain('two slides are named {#x}')
     expect(deckProblems('## A {#cover}\n', page)[0]).toContain('cover')
-    expect(deckProblems('## [A][^1]\n\n[^1]: x\n', page)[0]).toContain('[^1]')
+    expect(deckProblems('## [A][^1]\n\n[^1]: x\n', page)).toEqual([expect.stringMatching(/^slide 2, .*the claim \[\^1\] needs a name that can be part of an address/)])
+    expect(deckProblems('[w][^a]\n\n[^a]: See [this][^1].\n\n[^1]: x\n', page)).toEqual([expect.stringContaining('the claim [^1] needs a name')])
   })
   it('names the slide wherever the missing claim is, once for each', () => {
     const md = '[**bold**][^a] and [again][^a]\n\n| a |\n|---|\n| [cell][^b] |\n\n[in][^page]\n\n[^page]: See [this][^c].'
