@@ -151,13 +151,27 @@ describe('the words of a claim', () => {
     expect(marks(d)[0].textContent).toBe('keeps it')
     expect(d.querySelector('p')!.textContent).toBe('It keeps it here.')
   })
-  it('inside a link are the link\'s words, never a link in a link', () => {
+  it('inside a link are the link\'s words, never a link in a link, and their number stands right after it', () => {
     const d = dom(`[See [the plan][^a] now[^a]](https://example.com) and [more][^b]${PAGE}\n[^b]: B\n`)
-    expect(d.querySelector('p a')!.textContent).toBe('See the plan now(example.com)')
+    const link = d.querySelector('p a')!
+    expect(link.textContent).toBe('See the plan now(example.com)')
     expect(d.querySelector('a a, a sup')).toBeNull()
-    expect(marks(d).map((a) => a.textContent)).toEqual(['more'])
-    // Its page has no mark to go back to.
-    expect(d.querySelectorAll('[data-claim-page="a"] [data-claim-back]')).toHaveLength(0)
+    expect(marks(d).map((a) => [a.textContent, a.getAttribute('data-run'), a.getAttribute('aria-label')])).toEqual([['', '1', 'the plan, claim 1'], ['more', '2', 'more, claim 2']])
+    expect(link.nextElementSibling).toBe(marks(d)[0])
+    expect(d.querySelector('[data-claim-page="a"] [data-claim-back]')!.getAttribute('href')).toBe(`#${marks(d)[0].id}`)
+  })
+  it.each([
+    ['one more mark on its slide', `It [stays][^a]. [See [the plan][^a]](https://example.com)`, ['stays']],
+    ['a mark with no words on its slide', `[See [the plan][^a]](https://example.com) again.[^a]`, ['']],
+    ['two links on its slide, only after the first', `[See [the plan][^a]](https://example.com) or [read [it][^a]](https://example.com/b)`, ['']],
+    ['a link on each of two slides', `[[One][^a]](https://example.com)\n\n## B\n\n[[Two][^a]][x]\n\n[x]: https://example.com/b`, ['', '']],
+    ['a link in a heading, a list and bold words', `## [[One][^a]](https://example.com) {#x}\n\n- **[[Two][^b]](https://example.com)**\n\n[^b]: B`, ['', '']],
+  ])('inside a link, with %s, have as many marks as they need', (_, md, drawn) => {
+    const d = dom(md + PAGE)
+    expect(marks(d).map((a) => a.textContent)).toEqual(drawn)
+    expect(d.querySelector('a a')).toBeNull()
+    for (const back of d.querySelectorAll('[data-claim-back]')) expect(d.getElementById(back.getAttribute('href')!.slice(1))).toBeTruthy()
+    if (drawn[0] === '') expect(d.querySelector('a[href="https://example.com"]')!.parentElement!.querySelector('a.artifact-claim')).toBeTruthy()
   })
   it('hold a link as words, because a link cannot stand inside a link', () => {
     const [a] = marks(dom(`[see [the **plan**](https://example.com)][^a]${PAGE}`))
@@ -186,6 +200,13 @@ describe('the words of a claim', () => {
     expect(words.map((w) => w.dataset.said ?? w.textContent)).toEqual(['It', 'knows', 'internationalization', 'and', 'more.'])
     expect(seekableWord(words[2])).toBeNull()
     expect(seekableWord(words[1])).toBe(words[1])
+  })
+  it.each([['a quote mark', '"[keeps][^a]" it', '"', 'keeps'], ['a bracket', '([works][^a]) now', '(', 'works']])('light whole right after %s', (_, md, mark, word) => {
+    const el = document.createElement('div')
+    el.innerHTML = draw(md + PAGE)
+    const words = wrapWords(el)
+    expect(words.slice(0, 2).map((w) => [w.textContent, w.dataset.said])).toEqual([[mark, undefined], [word, undefined]])
+    expect(words[1].closest('a.artifact-claim')).toBeTruthy()
   })
   it('are narrated without their brackets, and a page with no claim is narrated as before', () => {
     expect(narrationTextFromMarkdown(`## It [ stays ][^a] {#x}\n\nIt [knows *you*][^a], [see [this][^a]](https://example.com).${PAGE}`)).toBe('It stays\nIt knows you, see this.')

@@ -30,8 +30,34 @@ const numbers = ({ claim }: At) => ({ dataN: String(claim.n), dataRun: String(cl
 /** Links as their words: a link cannot stand inside a link. */
 const unlinked = (nodes: Nodes[]): Nodes[] => nodes.flatMap((n) => {
   if (isParent(n)) n.children = unlinked(n.children)
-  return n.type === 'link' || n.type === 'linkReference' ? (n.children as Nodes[]) : [n]
+  return isLink(n) ? (n as Parent).children : [n]
 })
+
+const isLink = (n: Nodes): boolean => n.type === 'link' || n.type === 'linkReference'
+
+/** A claim written only inside a link's words can hold no mark there. This puts one with no words right
+ *  after the link, so that its page has a number that shows. `nodes` are the slide's. */
+function markAfterLinks(nodes: Nodes[], place: Place): void {
+  const marksOf = (n: Nodes, intoLinks: boolean): string[] => {
+    if (n.type === 'footnoteReference') return [n.identifier]
+    if (!isParent(n) || n.type === 'footnoteDefinition' || (!intoLinks && isLink(n))) return []
+    return n.children.flatMap((c) => marksOf(c, intoLinks))
+  }
+  const shown = new Set(nodes.flatMap((n) => marksOf(n, false)))
+  const visit = (n: Nodes) => {
+    if (!isParent(n) || n.type === 'footnoteDefinition') return
+    n.children = n.children.flatMap((c): Nodes[] => {
+      if (!isLink(c)) {
+        visit(c)
+        return [c]
+      }
+      const hidden = [...new Set(marksOf(c, true))].filter((id) => !shown.has(id) && place.claims.some((x) => x.id === id))
+      hidden.forEach((id) => shown.add(id))
+      return [c, ...hidden.map((identifier): Nodes => ({ type: 'footnoteReference', identifier }))]
+    })
+  }
+  nodes.forEach(visit)
+}
 
 /** The nodes between the brackets, and the text around them. A space typed inside the brackets is not
  *  part of the link. */
@@ -97,7 +123,7 @@ export function remarkClaims({ places, format, lang }: { places: Place[]; format
     }
 
     /** `place` is the slide these nodes are on, null where a claim is only its words: inside a footnote's
-     *  page, from which nothing opens, and inside a link, which cannot hold another. */
+     *  page, from which nothing opens, and inside a link, which cannot hold another (markAfterLinks). */
     const join = (parent: Parent, place: Place | null) => {
       const kids = parent.children
       for (let i = kids.length - 1; i >= 0; i--) {
@@ -114,7 +140,9 @@ export function remarkClaims({ places, format, lang }: { places: Place[]; format
     }
     slidesIn(tree).forEach(({ nodes }, i) => {
       // A block is never itself a mark, so joining inside each leaves the tree's own list as it was.
-      if (places[i]) join({ children: nodes }, places[i])
+      if (!places[i]) return
+      markAfterLinks(nodes, places[i])
+      join({ children: nodes }, places[i])
     })
 
     // The first mark with an address is the one its page leads back to.

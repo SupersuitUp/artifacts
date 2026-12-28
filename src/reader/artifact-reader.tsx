@@ -67,7 +67,9 @@ export function wrapWords(root: HTMLElement): HTMLSpanElement[] {
       const lead = first
       first = false
       // The end of a claim's last word, cut off to hold the claim's number, is the same word.
-      const held = !!spans.length && !!node.parentElement!.closest('.artifact-claim-end')
+      // A quote mark right before the claim is outside its link, so the claim is a word of its own.
+      const claim = node.parentElement!.closest('.artifact-claim-end')?.closest('a.artifact-claim')
+      const held = !!spans.length && !!claim?.contains(spans[spans.length - 1])
       if (lead && glued && (held || !normalize(part))) {
         if (held) {
           const word = spans[spans.length - 1]
