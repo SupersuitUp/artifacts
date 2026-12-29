@@ -43,3 +43,14 @@ export function announcePlace(detail: PlaceDetail): void {
 }
 /** A deck's "Ask a question" button, dispatched on `document`. Detail: { page: string; at: string }. */
 export const ASK_EVENT = 'artifact:ask'
+
+/** A part of the page asks the quiet view which visit this is, for a request made as the same reader. The
+ *  answer is written into the event's own detail while it is dispatched, so it is there on the next line. */
+export const VISIT_ASK = 'artifact:visit'
+/** Empty where nothing counts the visit, as on the owner's own page, or while it has not counted yet. */
+export type Visit = { session?: string; beat?: string }
+export function askVisit(): Visit {
+  const detail: Visit = {}
+  document.dispatchEvent(new CustomEvent<Visit>(VISIT_ASK, { detail }))
+  return detail
+}

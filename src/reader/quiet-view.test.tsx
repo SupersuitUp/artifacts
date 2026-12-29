@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QuietView } from './quiet-view.js'
-import { LISTENED } from './page-bridge.js'
+import { LISTENED, askVisit } from './page-bridge.js'
 
 let visibility: 'visible' | 'hidden' = 'visible'
 let prerendering = false
@@ -41,6 +41,16 @@ const hide = () => { visibility = 'hidden'; document.dispatchEvent(new Event('vi
 const show = () => { visibility = 'visible'; document.dispatchEvent(new Event('visibilitychange')) }
 
 describe('QuietView', () => {
+  it('says which visit this is to a part of the page that asks, once the view has counted, and sends nothing for it', async () => {
+    render(<QuietView {...props} />)
+    expect(askVisit()).toEqual({})
+    await vi.advanceTimersByTimeAsync(2000)
+    const sent = posts.length
+    expect(askVisit()).toEqual({ session: posts[0].body.session, beat: 'b'.repeat(16) })
+    expect(posts).toHaveLength(sent)
+    act(() => roots.splice(0).forEach((r) => r.unmount()))
+    expect(askVisit()).toEqual({})
+  })
   it('renders nothing on the page', () => {
     const { container } = render(<QuietView {...props} />)
     expect(container.innerHTML).toBe('')

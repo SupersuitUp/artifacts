@@ -36,7 +36,7 @@ const walk = (entries: string[]) => {
   }
   return { now, later }
 }
-const PLAYER = ['deck-player.tsx', 'deck-js.ts', 'deck-search.ts'].map((f) => join(root, 'src/reader', f))
+const PLAYER = ['deck-player.tsx', 'deck-js.ts', 'deck-search.ts', 'deck-films.ts'].map((f) => join(root, 'src/reader', f))
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { exports: Record<string, { default?: string }> }
 const entries = Object.values(pkg.exports).flatMap((e) => (e.default ? [e.default] : []))
   .map((f) => join(root, f.replace('./lib/', 'src/').replace(/\.js$/, '')))

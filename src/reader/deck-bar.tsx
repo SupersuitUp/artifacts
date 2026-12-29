@@ -5,6 +5,7 @@
 // read, a tap on a claim follows its link, which the player then opens, and a tap on the bar waits.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DeckOutline } from '../artifacts/deck.js'
+import type { SignedLink } from './deck-films.js'
 import type { Deck } from './deck-player.js'
 import { ASK_EVENT } from './page-bridge.js'
 
@@ -17,11 +18,13 @@ function showWhole() {
   document.getElementById(location.hash.slice(1))?.scrollIntoView?.()
 }
 
-/** A direct child of `[data-deck]`. With `ask`, the button for a question is there too. */
-export function DeckBar({ pageId, places, ask }: { pageId: string; places: DeckOutline[]; ask: boolean }) {
+/** A direct child of `[data-deck]`. With `ask`, the button for a question is there too. `link` is the
+ *  reader's own, on a page whose films are private: it gets them a fresh address when theirs is old. */
+export function DeckBar({ pageId, places, ask, link }: { pageId: string; places: DeckOutline[]; ask: boolean; link?: SignedLink }) {
   // A host's app may hand over the same places again, and that must not start the deck again.
   const said = JSON.stringify(places)
   const list = useMemo(() => places, [said])
+  const signed = useMemo(() => link, [link?.rid, link?.sig])
   const bar = useRef<HTMLElement>(null)
   const deck = useRef<Deck | null>(null)
   const early = useRef<HTMLElement[]>([])
@@ -43,7 +46,7 @@ export function DeckBar({ pageId, places, ask }: { pageId: string; places: DeckO
   }, [])
   useEffect(() => {
     if (!player) return
-    const started = player.startDeck(bar.current!.closest<HTMLElement>('[data-deck]')!, list)
+    const started = player.startDeck(bar.current!.closest<HTMLElement>('[data-deck]')!, list, pageId, signed)
     if (!started) return showWhole()
     deck.current = started
     for (const button of early.current.splice(0)) button.click()
@@ -51,7 +54,7 @@ export function DeckBar({ pageId, places, ask }: { pageId: string; places: DeckO
       deck.current = null
       started.stop()
     }
-  }, [player, list])
+  }, [player, list, pageId, signed])
 
   // deck.js writes the count and moves the bar's parts, so React draws them once and never again.
   return (

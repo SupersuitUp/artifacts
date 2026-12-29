@@ -252,6 +252,10 @@ Tap any image or video on a page and it fills the screen. `ArtifactMarkdown` mou
 - **Video:** a silent video loops and behaves like a picture. A `sound:` clip keeps its controls and gets an expand button on the page, because tapping it plays it. It moves to the viewer and comes back at the second it reached, with its own controls and nothing over them: its `sound:` words stay its accessible label, never a caption. It steps only among the page's other `sound:` clips, so a logo above the only clip leaves it with no counter and no arrows. Swipes do not work on it, because its controls take the touch; use the arrows. A video shows a preview image before play when its title says `poster:<url>`, as in `![sound: A film](film.mp4 "poster: film.poster.jpg")` (an http(s) url or a path; anything else draws no poster). Without one, a `sound:` clip shows its first frame.
 - **Left alone:** an image inside a link stays a link, and is not in the sequence. Drawing a comment box on an image does not open the viewer.
 
+### Captions
+
+A film's title can name its captions, a WebVTT file, beside the poster and in either order: `![sound: A film](film.mp4 "poster: film.poster.jpg captions: film.vtt")`. The host takes `.vtt` uploads. The server reads the text when it draws the page (http(s) or a path on this host, ending in `.vtt`, at most 200 KB, kept for an hour), so a private file works too, and the browser shows it on the film, full screen as well, in the page's language. A file that is missing, too long or no WebVTT leaves the film playing without captions. A host that draws `ArtifactMarkdown` itself passes the text as `captions`, by address.
+
 ## Version history
 
 Every page says when it was last updated under the summary, and to its admins that line also names
@@ -1293,6 +1297,8 @@ media: private
 ![a voice note, as it came](note.m4a)
 ```
 
+An address signed for private media works for an hour. A deck can be open for longer, so its player asks for a new one when a claim or a slide with an older film or recording comes on the screen, and when one stops because its address ran out: `POST /seen { event: "media", rid, sig, session, beat, media: "<stored name>" }` answers `{ url }`. It takes the reader's live link and the beat of that visit (the owner's link has no beat), and only a name that the page shows: 400 for any other, 403 for a wrong signature or beat, 410 once the link is revoked or expired. It is no visit and no play, and records nothing.
+
 ### Tracked links (0.70.0)
 
 `links: tracked` keeps the page open at its address and still gives each reader a link of their own.
@@ -1323,7 +1329,7 @@ Routes (spread into your route files by `createArtifactRoutes`): `RECIPIENTS`, `
 | `GET /api/artifacts/<id>/recipients` | publish key, or the owner signed in | Every reader, with the working link for each |
 | `POST /api/artifacts/<id>/recipients` | publish key, or the owner signed in (same origin, JSON) | Body `{ add?: [{ label, note?, group?, closes?, provenance? }], revoke?: [rid] or '*', expires?: ISO time or null, closes?: { rids: [rid] or '*', at: ISO time or null }, sent?: { rids: [rid] or '*', at?: ISO time } }`. `add` answers each new reader's link and its `provenance` (see Who minted a link); `expires: null` is Keep; `closes` sets, moves or clears a reader's feedback window; `sent` records when links reached their readers (see A render before the send) |
 | `GET /api/artifacts/<id>/views` | publish key, or the owner signed in | One line per reader: opened, came back, active seconds, plays, devices, comments, `sentAt`, `beforeSend` and `provenance`, plus each send's outcome (see Send outcomes). Each comment is `{ id, parent, at, text }` (see Comment ids in /views). A page with no readers yet answers 200 with an empty list; a missing page answers 404 |
-| `POST /api/artifacts/<id>/seen` | the page itself (public) | The reader's own signal, below: a view, beats, plays, and CTA clicks |
+| `POST /api/artifacts/<id>/seen` | the page itself (public) | The reader's own signal, below: a view, beats, plays, and CTA clicks; and a fresh address for a private film |
 
 Config, both on `createArtifactRoutes`: `recipients` (a store from `createRecipientsStore(db, '<collection path>')`, or `memoryRecipientsStore()` in tests) and `recipientSecret`, a function returning the signing secret, read on every request. A secret shorter than 32 characters is treated as unset: per-reader pages stay shut and the routes answer 404 or 501. Signing with an empty secret throws.
 

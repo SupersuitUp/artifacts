@@ -87,6 +87,7 @@ Readers are people outside Supersuit, so their command line is the hub's own API
 | Change or Make it (in Your answers) | reader | none: it scrolls to the card; the next tap sends the request above | `src/widgets/ask-card.test.tsx` |
 | Note at a moment in a recording | reader | `POST /api/artifacts/<id>/state {"slot":"comments","op":"append","value":{"anchor":{"kind":"time","block","at"},"body",...}}` | `src/reader/moment.test.tsx` |
 | Tap an emoji under a comment or reply (React, a quick pick, or + for any emoji) | reader | `POST /api/artifacts/<id>/state {"slot":"comments","op":"react","entry":"<entryId>","value":{"emoji":"❤️","on":true}}` (`on:false` on your own) | `src/reader/comment-layer.test.tsx`, `src/routes/comment-reactions.test.tsx` |
+| Play a private film in a deck that has been open for over 45 minutes | reader | `POST /api/artifacts/<id>/seen {"event":"media","rid","sig","session","beat","media":"<stored name>"}` | `src/reader/deck-films.test.tsx`, `src/routes/seen-media.test.tsx` |
 | "At 0:14" on a note | reader | none: it seeks the recording on the page | `src/reader/moment.test.tsx` |
 | Sign in with Google or with Microsoft | reader | Firebase popup, then `GET /api/artifact-pass?to=/<id>` (unchanged) | `src/artifacts/sign-in.test.ts`, `test/local-sign-in.test.ts` |
 | Send the verification email again | reader | Firebase `sendEmailVerification(user)` (once for each account on this browser) | `src/artifacts/sign-in.test.ts` |
@@ -110,8 +111,9 @@ leaves it and serves it (port 3000 by default) to check a change in a real brows
 
 `PLAYWRIGHT_CORE=<an installed playwright-core> npm run test:deck` looks at a deck
 (`scripts/fixtures/deck.md`) in Chromium and WebKit: words on a white cover, tables and widgets on a
-phone, nothing sideways, paper, and at eight sizes every claim opened and closed each way. Run it after
-a change to `deck-css.ts`, `slides-remark.ts`, `deck-bar.tsx` or `deck-player.tsx`; `npm test` does not. `-- --out <folder>`
+phone, nothing sideways, paper, a film in a claim with its captions, and at eight sizes every claim opened and
+closed each way. Run it after a change to `deck-css.ts`, `slides-remark.ts`, `deck-bar.tsx`,
+`deck-player.tsx`, `deck-films.ts` or `film-captions.tsx`; `npm test` does not. `-- --out <folder>`
 keeps a picture of every slide, and `-- --serve <port>` serves the deck for a phone or a simulator.
 
 - **Relative imports end in `.js`; `next/*` imports NEVER do.** `next/navigation.js` bypasses the

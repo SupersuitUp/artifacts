@@ -448,8 +448,8 @@ describe('a claim', () => {
     click(mark('what/knows'))
     key('Escape')
     click(mark('what/helps'))
-    await wait(60)
-    expect([opened(), location.hash]).toEqual([['helps'], '#what/helps'])
+    await address('#what/helps')
+    expect(opened()).toEqual(['helps'])
   })
   it('never steps back when a page inside it has moved on', async () => {
     await start('#what')

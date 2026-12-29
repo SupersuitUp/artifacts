@@ -10,11 +10,11 @@ import { themedPack } from '../../src/brand/theme.js'
 import { BrandGround } from '../../src/brand/wrapper.js'
 import { DeckBar } from '../../src/reader/deck-bar.js'
 
-type Given = { mode: 'light' | 'dark'; player: boolean; title: string; cover?: string; md: string }
+type Given = { mode: 'light' | 'dark'; player: boolean; title: string; cover?: string; md: string; captions?: Record<string, string> }
 
 const asks = [{ id: 'headline', type: 'pick-one' as const, question: 'Which headline?', hash: '0123456789ab', options: [{ label: 'Your own AI', because: 'It says what is different.', recommended: true }, { label: 'Less work', because: 'It names the pain.', recommended: false }] }]
 
-function App({ mode, player, title, cover, md }: Given) {
+function App({ mode, player, title, cover, md, captions }: Given) {
   const brand = themedPack(freedomDefault)
   const page = { id: 'abcd2345', title, summary: 'Tap any number to see what is behind the claim.', cover, lang: 'en' }
   const places = placesOf(md, page)
@@ -25,8 +25,8 @@ function App({ mode, player, title, cover, md }: Given) {
   const under = <><p data-for-reader="">For Ana: Read it twice.</p><p data-feedback-left="">Feedback is open: 3 days left.</p></>
   return (
     <BrandGround pack={freedomDefault} mode={mode}>
-      <DeckView page={page} places={places} brand={brand} player={player ? <DeckBar pageId={page.id} places={outlineOf(places)} ask /> : null}>
-        <ArtifactMarkdown markdown={md} format="deck" places={places} deck={{ ...page, over, under }} lang="en"
+      <DeckView page={page} places={places} brand={brand} player={player ? <DeckBar pageId={page.id} places={outlineOf(places)} ask link={{ rid: 'r0r0r0r0r0r0', sig: '0'.repeat(16) }} /> : null}>
+        <ArtifactMarkdown markdown={md} format="deck" places={places} deck={{ ...page, over, under }} lang="en" captions={captions}
           definitions={[{ term: 'Margin', text: 'What is left after costs.' }, { term: 'Ledger', text: 'The list of what was paid.' }]}
           checklist={{ artifactId: page.id, send: false, owner: 'Dana', accent: brand.accent }}
           asks={{ artifactId: page.id, asks, owner: 'Dana', reader: null, requireName: false, display: brand.type.display } as never} />

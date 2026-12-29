@@ -14,6 +14,7 @@ import { ARTIFACT_KINDS, parseArtifactSource, type ArtifactKind } from '../artif
 import { narrationText } from '../artifacts/narration.js'
 import { readerMarkdown } from '../artifacts/hidden-comments.js'
 import { ArtifactMarkdown, type EmbedCtx } from '../artifacts/render.js'
+import { readCaptions } from '../artifacts/captions.js'
 import { outlineOf, placesOf } from '../artifacts/deck.js'
 import { DeckView } from '../artifacts/deck-view.js'
 import { CHECKLIST_SLOT } from '../artifacts/checklist.js'
@@ -1020,7 +1021,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             </div>
           )}
         >
-          <ArtifactMarkdown lang={a.lang} format={a.format} markdown={drawn} embeds={embeds} definitions={a.definitions} checklist={{ artifactId: a.id, accent: brand.accent }} Section={pack.Section} figure={pack.figure} />
+          <ArtifactMarkdown lang={a.lang} format={a.format} markdown={drawn} captions={await readCaptions(drawn, siteUrl)} embeds={embeds} definitions={a.definitions} checklist={{ artifactId: a.id, accent: brand.accent }} Section={pack.Section} figure={pack.figure} />
         </Framed>
       </>
     )
@@ -1075,6 +1076,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             <div data-broadcast-body className="mt-4">
               <ArtifactMarkdown lang={a.lang} format={a.format}
                 markdown={drawn}
+                captions={await readCaptions(drawn, siteUrl)}
                 checklist={{ artifactId: a.id, owner, accent: brand.accent }}
                 embeds={embeds}
               />
@@ -1160,14 +1162,16 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     const { pack, brand } = lookOf(a)
     // The one list of the deck's places. It holds the presenter's notes, so it stays on the server.
     const places = placesOf(a.markdown, a)
+    const drawn = readerMarkdown(a.markdown)
     const page = { id: a.id, title: a.title, subtitle: a.subtitle, summary: a.summary, cover: a.cover, lang: a.lang }
     return (
       <>
         <Menu a={a} reader={reader} perReader={perReader} history={await historyOf(a.id)} viewing={a.version ?? (a.versions?.length ?? 0) + 1}
           settings={await settingsFor(a, reader)} source={isAdmin(reader) ? sourceOf(a.id, a, a.markdown) : null} />
-        <DeckView page={page} places={places} brand={brand} player={<DeckBar pageId={a.id} places={outlineOf(places)} ask={false} />} notice={notice}>
+        <DeckView page={page} places={places} brand={brand} player={<DeckBar pageId={a.id} places={outlineOf(places)} ask={false} link={perReader && a.privateMedia ? { rid: perReader.rid, sig: perReader.sig } : undefined} />} notice={notice}>
           <ArtifactMarkdown lang={a.lang} format={a.format}
-            markdown={readerMarkdown(a.markdown)}
+            markdown={drawn}
+            captions={await readCaptions(drawn, siteUrl)}
             places={places}
             deck={{ ...page, over: (
               <>
@@ -1211,6 +1215,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     }
     // What is drawn and handed to the browser; only an admin's own source keeps the writer's comments.
     const drawn = readerMarkdown(a.markdown)
+    const captions = await readCaptions(drawn, siteUrl)
     const toc = showToc(drawn, a.toc, a) ? tocOf(drawn, a) : []
     // Shared comments need the page to take them AND a host that keeps answers; personal notes need neither.
     const mode: CommentsMode = config.state && a.state && a.comments && a.comments !== 'off' && a.state.slots[COMMENTS_SLOT] ? a.comments : 'off'
@@ -1282,6 +1287,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
               >
                 <ArtifactMarkdown lang={a.lang} format={a.format}
                   markdown={drawn}
+                  captions={captions}
                   definitions={a.definitions}
                   notes={config.state && a.state ? { artifactId: a.id, accent: brand.accent } : undefined}
                   // Ticks are kept in the reader's browser on any host; Send needs one that keeps answers.
@@ -1737,7 +1743,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   function typeForUpload(request: NextRequest, page: Rec, name: string, priv: boolean): { type: string } | { refused: NextResponse } {
     if (request.nextUrl.searchParams.get('file') !== '1') {
       const type = contentTypeFor(name)
-      return type ? { type } : { refused: NextResponse.json({ error: 'asset type not allowed; use webp, png, jpg, gif, mp3, mp4 or json' }, { status: 415 }) }
+      return type ? { type } : { refused: NextResponse.json({ error: 'asset type not allowed; use webp, png, jpg, gif, mp3, mp4, vtt or json' }, { status: 415 }) }
     }
     if (kindOf(page) !== 'file') return { refused: NextResponse.json({ error: 'file=1 is only for the body of a file page' }, { status: 409 }) }
     if (!priv) return { refused: NextResponse.json({ error: 'the body of a file page is stored privately: add private=1' }, { status: 400 }) }

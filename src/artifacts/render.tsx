@@ -31,6 +31,8 @@ import { remarkSlides } from './slides-remark.js'
 import { deckComponents, type DeckPage } from './deck-view.js'
 import { CHAT_LANG, parseChatFence, type ChatLine } from './chat-block.js'
 import { EmbedFrame } from './embed-frame.js'
+import { FILM_SRC, filmTitleOf } from './captions.js'
+import { FilmCaptions } from '../reader/film-captions.js'
 import { VideoAutoplay } from '../reader/video-autoplay.js'
 import { CodeCopy } from '../reader/code-copy.js'
 import { MediaViewer } from '../reader/media-viewer.js'
@@ -120,7 +122,7 @@ export function artifactUrlTransform(url: string): string {
 /** `![alt](x.mp4)` plays as video: an animation that must stay smooth on a phone. Animated WebP
  *  is decoded frame by frame on the CPU and stuttered on an iPhone at 24fps (2026-09-27); video
  *  is decoded in hardware. */
-const VIDEO = /\.mp4(?:[?#].*)?$/i
+const VIDEO = FILM_SRC
 /** `![caption](x.mp3)` is a clip the reader plays: an annotated conversation, a voice note, a
  *  quote heard rather than read. Native controls, and `preload="none"` so a page of clips fetches
  *  nothing until one is pressed. The alt is its caption, shown above the player. */
@@ -153,22 +155,19 @@ const firstFrame = (src: string) => (src.includes('#') ? src : `${src}#t=0.001`)
 // title card. Only an http(s) url or a path is taken (react-markdown's own url check, the
 // one every image on the page passes); anything else draws no poster. The publisher uploads a
 // local poster and rewrites its path, as it does the video's.
-const POSTER = /^poster:\s*(\S+)\s*$/i
-function posterOf(title: string | null | undefined): string | null {
-  const m = POSTER.exec(title ?? '')
-  if (!m || /^[a-z][a-z0-9+.-]*:/i.test(m[1]) && !/^https?:/i.test(m[1])) return null
-  const safe = defaultUrlTransform(m[1])
-  return safe ? safe : null
-}
-
-function InlineVideo({ src, label, title }: { src: string; label: string; title?: string | null }) {
+//
+// The same title names the film's captions, `captions:<url>`, before or after the poster (captions.ts).
+// Their text comes in `ArtifactMarkdown`'s `captions` and rides on the film as `data-captions`, for
+// FilmCaptions to make a track of. Without the text the film is drawn as if the title named none.
+function InlineVideo({ src, label, title, captions }: { src: string; label: string; title?: string | null; captions?: Record<string, string> }) {
   const name = escapeAttr(mediaName(src))
-  const p = posterOf(title)
+  const { poster: p, captions: from } = filmTitleOf(title)
   const poster = p ? ` poster="${escapeAttr(p)}"` : ''
+  const said = from && captions && Object.hasOwn(captions, from) ? ` data-captions="${escapeAttr(captions[from])}"` : ''
   // `sound:` in the alt is a moment to watch: controls and sound, started by the reader.
   const html = SOUND.test(label)
-    ? `<video src="${escapeAttr(p ? src : firstFrame(src))}"${poster} aria-label="${escapeAttr(label.replace(SOUND, ''))}" data-artifact-media="${name}" controls playsinline preload="metadata" class="block w-full"></video>`
-    : `<video src="${escapeAttr(src)}"${poster} aria-label="${escapeAttr(label)}" data-artifact-video data-artifact-media="${name}" muted loop playsinline preload="metadata" disablepictureinpicture class="block w-full"></video>`
+    ? `<video src="${escapeAttr(p ? src : firstFrame(src))}"${poster}${said} aria-label="${escapeAttr(label.replace(SOUND, ''))}" data-artifact-media="${name}" controls playsinline preload="metadata" class="block w-full"></video>`
+    : `<video src="${escapeAttr(src)}"${poster}${said} aria-label="${escapeAttr(label)}" data-artifact-video data-artifact-media="${name}" muted loop playsinline preload="metadata" disablepictureinpicture class="block w-full"></video>`
   return <span className="my-6 block overflow-hidden rounded-lg border border-[color:var(--a-line)]" dangerouslySetInnerHTML={{ __html: html }} />
 }
 
@@ -353,7 +352,7 @@ function quoteComponent(block: BlockAttr, labels: { note: string; warning: strin
   }
 }
 
-function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: ChecklistCtx, embeds?: EmbedCtx, voiceNotes?: VoiceNoteBlock[], asks?: AskCtx): Components {
+function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: ChecklistCtx, embeds?: EmbedCtx, voiceNotes?: VoiceNoteBlock[], asks?: AskCtx, captions?: Record<string, string>): Components {
   return {
   // A voice note (remarkVoiceNotes): the audio line and its transcript, drawn as one keepsake.
   div: ({ node, ...props }) => {
@@ -400,7 +399,7 @@ function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: Check
       )
     }
     return typeof src === 'string' && VIDEO.test(src) ? (
-      <InlineVideo src={src} label={alt ?? ''} title={title} />
+      <InlineVideo src={src} label={alt ?? ''} title={title} captions={captions} />
     ) : typeof src === 'string' && AUDIO.test(src) ? (
       <InlineAudio src={src} label={alt ?? ''} />
     ) : (
@@ -489,7 +488,7 @@ const HEADING_CLASS: Record<number, string> = {
 
 /** Components for any page: every heading gets its slug as an id, the one headingsOf derived,
  *  so a contents link and a note both land on it. */
-function pageComponents(headings: Heading[], block: BlockAttr, figure?: FigureFor, checklists?: ChecklistCtx, embeds?: EmbedCtx, voiceNotes?: VoiceNoteBlock[], asks?: AskCtx): Components {
+function pageComponents(headings: Heading[], block: BlockAttr, figure?: FigureFor, checklists?: ChecklistCtx, embeds?: EmbedCtx, voiceNotes?: VoiceNoteBlock[], asks?: AskCtx, captions?: Record<string, string>): Components {
   const byLine = new Map(headings.map((h) => [h.line, h]))
   const heading = (depth: 1 | 2 | 3 | 4 | 5 | 6): Components['h1'] =>
     function Heading({ node, children }) {
@@ -497,14 +496,14 @@ function pageComponents(headings: Heading[], block: BlockAttr, figure?: FigureFo
       const h = byLine.get(node?.position?.start.line ?? -1)
       return <Tag id={h?.slug} {...block(node)} className={HEADING_CLASS[depth]}>{children}</Tag>
     }
-  return { ...baseComponents(block, figure, checklists, embeds, voiceNotes, asks), h1: heading(1), h2: heading(2), h3: heading(3), h4: heading(4), h5: heading(5), h6: heading(6) }
+  return { ...baseComponents(block, figure, checklists, embeds, voiceNotes, asks, captions), h1: heading(1), h2: heading(2), h3: heading(3), h4: heading(4), h5: heading(5), h6: heading(6) }
 }
 
 /** Components for a page with a notes block: every heading gets its slug as an id, a note
  *  control, and its notes after it. The heading is found by its source line, so the slug is the
  *  one headingsOf derived, the same one a note stores. */
-function notesComponents(headings: Heading[], block: BlockAttr, figure?: FigureFor, checklists?: ChecklistCtx, embeds?: EmbedCtx, voiceNotes?: VoiceNoteBlock[], asks?: AskCtx): Components {
-  const components = baseComponents(block, figure, checklists, embeds, voiceNotes, asks)
+function notesComponents(headings: Heading[], block: BlockAttr, figure?: FigureFor, checklists?: ChecklistCtx, embeds?: EmbedCtx, voiceNotes?: VoiceNoteBlock[], asks?: AskCtx, captions?: Record<string, string>): Components {
+  const components = baseComponents(block, figure, checklists, embeds, voiceNotes, asks, captions)
   const byLine = new Map(headings.map((h) => [h.line, h]))
   const heading = (depth: 1 | 2 | 3 | 4 | 5 | 6): Components['h1'] =>
     function NotedHeading({ node, children }) {
@@ -617,6 +616,7 @@ export function ArtifactMarkdown({
   messages,
   embeds: hosted,
   asks,
+  captions,
   lang,
   format,
   places: listed,
@@ -645,6 +645,8 @@ export function ArtifactMarkdown({
   embeds?: EmbedCtx
   /** The questions this page asks its reader, for ```askcard blocks. Without it a block draws nothing. */
   asks?: AskCtx
+  /** The text of the films' captions, by the address their title names (`readCaptions`). */
+  captions?: Record<string, string>
   /** The page's `lang:`: host-drawn words (a callout's label) follow it. */
   lang?: string
   /** The page's `format:`, on a host that shows decks. */
@@ -686,7 +688,7 @@ export function ArtifactMarkdown({
     // page whose checklists sync, that same slot is the shared set, so it turns sync on instead.
     ? { byLine: lists, artifactId: checklist?.artifactId, send: !!checklist?.send, sync: !!checklist?.send && checklistSyncs(lists.values()), owner: checklist?.owner, accent: checklist?.accent }
     : undefined
-  const components = on ? notesComponents(headings, block, figure, checklists, embeds, voiceNotes, asks) : pageComponents(headings, block, figure, checklists, embeds, voiceNotes, asks)
+  const components = on ? notesComponents(headings, block, figure, checklists, embeds, voiceNotes, asks, captions) : pageComponents(headings, block, figure, checklists, embeds, voiceNotes, asks, captions)
   components.blockquote = quoteComponent(block, frameWords(lang).callout)
   if (outline.length) components.section = sectionComponent(Section!, outline, block)
   const body = (
@@ -697,6 +699,7 @@ export function ArtifactMarkdown({
   const extras = (
     <>
       {VIDEO_IN_MD.test(markdown) ? <VideoAutoplay /> : null}
+      {captions && Object.keys(captions).length ? <FilmCaptions lang={lang} /> : null}
       {CODE_IN_MD.test(markdown) || (claims && /^[ \t]+(`{3}|~{3})/m.test(markdown)) ? <CodeCopy /> : null}
       <MediaViewer />
       {claims ? <style>{CLAIM_CSS}</style> : null}

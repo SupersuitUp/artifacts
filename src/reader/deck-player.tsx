@@ -8,6 +8,7 @@
 // entry's state, so that it is known after a reload or a step forward.
 import { useEffect, useRef, useState } from 'react'
 import type { DeckOutline } from '../artifacts/deck.js'
+import { deckFilms, type SignedLink } from './deck-films.js'
 import { DECK_JS } from './deck-js.js'
 import { MOST_TYPED, searchDeck } from './deck-search.js'
 import { announcePlace, type PlaceDetail } from './page-bridge.js'
@@ -112,8 +113,9 @@ export type Deck = {
   stop: () => void
 }
 
-/** Starts the deck that is on the page. Null when this page's host lets no such script run. */
-export function startDeck(root: HTMLElement, places: DeckOutline[]): Deck | null {
+/** Starts the deck that is on the page. Null when this page's host lets no such script run. `link` is the
+ *  reader's own, on a page whose films are private. */
+export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: string, link?: SignedLink): Deck | null {
   const room = root.querySelector<HTMLElement>('[data-deck-room]')!
   const stage = room.querySelector<HTMLElement>('#stage')!
   const pages = [...room.querySelectorAll<HTMLElement>('[data-claim-page]')]
@@ -181,10 +183,12 @@ export function startDeck(root: HTMLElement, places: DeckOutline[]): Deck | null
     }, 0)
   }
 
-  // ---- what plays ----
-  const hush = (el: Element) => {
-    for (const m of el.querySelectorAll<HTMLMediaElement>('video, audio')) if (!m.paused && !m.muted) m.pause()
+  // On a phone the open page covers the slide, so what plays there could not be stopped.
+  const shows = (el: Element) => {
+    const page = el.closest('[data-claim-page]')
+    return page ? open?.page === page : sectionNow().contains(el) && !(open && narrow?.matches)
   }
+  const films = deckFilms({ room, pageId, link, shows, signal })
 
   // ---- a claim ----
   const dress = ({ mark, page }: Open, on: boolean) => {
@@ -201,7 +205,7 @@ export function startDeck(root: HTMLElement, places: DeckOutline[]): Deck | null
     lastMark = was.mark
     was.release()
     dress(was, false)
-    hush(was.page)
+    films.settle()
     settling = { slide: sectionNow(), top: was.top ?? sectionNow().scrollTop, until: performance.now() + SETTLES_MS }
     byReader = false
     if (!kept && !leaving) {
@@ -225,7 +229,6 @@ export function startDeck(root: HTMLElement, places: DeckOutline[]): Deck | null
     if (before) {
       before.release()
       dress(before, false)
-      if (before.page !== page) hush(before.page)
     }
     let pushed = before?.pushed ?? false
     // A step back on its way writes this address when it lands. An address that opened this is there.
@@ -249,6 +252,8 @@ export function startDeck(root: HTMLElement, places: DeckOutline[]): Deck | null
     settling = null
     byReader = false
     dress(me, true)
+    films.settle()
+    if (before?.page !== page) films.arrive(page)
     for (const m of marks) if (m.dataset.claim === claim) m.setAttribute('data-seen', '')
     // A second mark of the claim that is open changes its number, and nothing else.
     const same = before?.at === at
@@ -273,15 +278,15 @@ export function startDeck(root: HTMLElement, places: DeckOutline[]): Deck | null
   const go = (to: number, how: How) => {
     const k = Math.max(0, Math.min(places.length - 1, to))
     if (began && k === shell.at()) return
-    const from = sectionNow()
     const focusIsLost = open?.page.contains(document.activeElement)
     finish()
     settling = null
     lastMark = null
     stage.toggleAttribute('data-back', k < shell.at())
-    if (began) hush(from)
     shell.paint(k)
     began = true
+    films.settle()
+    films.arrive(sectionNow())
     // A button that is switched off while it has the focus keeps the keys from the page.
     for (const [button, off] of [[prev, k === 0], [next, k === places.length - 1]] as const) {
       if (off && document.activeElement === button) button.blur()
@@ -435,7 +440,7 @@ export function startDeck(root: HTMLElement, places: DeckOutline[]): Deck | null
     // After a step back a browser gives the focus to the slide that the address names.
     setTimeout(() => { if (!open && document.activeElement === sectionNow()) lastMark?.focus({ preventScroll: true }) }, 0)
   }, { signal })
-  narrow?.addEventListener('change', () => { if (open) dress(open, true) }, { signal })
+  narrow?.addEventListener('change', () => { if (open) { dress(open, true); films.settle() } }, { signal })
 
   const stop = () => {
     ending.abort()

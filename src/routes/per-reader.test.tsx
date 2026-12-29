@@ -76,6 +76,22 @@ describe('withPrivateUrls', () => {
     const out = await withPrivateUrls(md, 'abcd2345', async (_id, s) => `https://signed.example.com/${s}?sig=1`)
     expect(out).toBe('![sound: Film](https://signed.example.com/film-1234abcd.mp4?sig=1 "poster: https://signed.example.com/film-1234abcd.poster.jpg?sig=1")')
   })
+  it('signs the captions in a film\'s title, before or after the poster', async () => {
+    const sign = async (_id: string, s: string) => `https://signed.example.com/${s}?sig=1`
+    for (const [a, b] of [['poster: private:f.jpg', 'captions: private:f.vtt'], ['captions: private:f.vtt', 'poster: private:f.jpg']]) {
+      const out = await withPrivateUrls(`![sound: Film](private:f.mp4 "${a} ${b}")`, 'abcd2345', sign)
+      expect(out).toContain('captions: https://signed.example.com/f.vtt?sig=1')
+      expect(out).toContain('poster: https://signed.example.com/f.jpg?sig=1')
+      expect(out).not.toContain('private:')
+    }
+    expect(await withPrivateUrls('![Film](private:f.mp4 "Captions: private:f.vtt")', 'abcd2345', sign)).not.toContain('private:')
+  })
+  it('signs the picture of a page block, and leaves the same words in a sentence', async () => {
+    const block = '```page\nurl: https://example.com/\ncaption: The site\npicture: private:x.webp\n```'
+    const out = await withPrivateUrls(`Write picture: private:x.webp yourself.\n\n[^a]:\n    ${block.replaceAll('\n', '\n    ')}\n\n${block}`, 'abcd2345', async (_id, s) => `https://signed.example.com/${s}?sig=1`)
+    expect(out.match(/picture: https:\/\/signed\.example\.com\/x\.webp\?sig=1$/gm)).toHaveLength(2)
+    expect(out).toContain('Write picture: private:x.webp yourself.')
+  })
   it('without a signer a private ref renders as nothing playable', async () => {
     expect(await withPrivateUrls('![x](private:a-1234abcd.mp4)', 'abcd2345', undefined)).not.toContain('private:')
   })

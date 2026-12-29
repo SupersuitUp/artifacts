@@ -172,7 +172,10 @@ A fifth paragraph ends it. When a claim on this slide is opened and closed again
 
 [^helps]: Because it helps.
 
-[^four]: The fourth.
+[^four]:
+    ### See it happen
+
+    ![sound: A film with captions](film.mp4 "captions: film.vtt")
 
 [^five]:
     ### A page longer than a screen

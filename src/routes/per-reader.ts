@@ -41,17 +41,17 @@ export async function perReaderGate(o: { id: string; param: string | undefined; 
 }
 
 // A private ref is the link target of an image (`](private:x)`), with or without a title after it, or
-// the `poster:` named in that title (`"poster: private:x.jpg"`), the shape the publisher writes for a
-// video with a preview image. Matching only `](ref)` left such a video unsigned (2026-12-15).
-const REF_IN_MD = /(?:\]\(|poster:\s*)(private:[A-Za-z0-9][A-Za-z0-9._-]{0,140})(?=[\s)"])/g
+// the `poster:` or `captions:` named in that title (`"poster: private:x.jpg captions: private:x.vtt"`),
+// the shape the publisher writes for a video with a preview image. Matching only `](ref)` left such a
+// video unsigned (2026-12-15). It is also the `picture:` line of a page block.
+const REF_IN_MD = /(\]\(|(?:poster|captions):\s*|^[ \t]*picture:[ \t]*)(private:[A-Za-z0-9][A-Za-z0-9._-]{0,140})(?=[\s)"])/gim
+
+/** The stored name of every private file that a page shows. */
+export const privateNamesIn = (markdown: string): string[] =>
+  [...new Set([...markdown.matchAll(REF_IN_MD)].flatMap((m) => PRIVATE_REF.exec(m[2])?.[1] ?? []))]
 
 export async function withPrivateUrls(markdown: string, id: string, privateUrl: ((id: string, stored: string) => Promise<string>) | undefined): Promise<string> {
-  const refs = [...new Set([...markdown.matchAll(REF_IN_MD)].map((m) => m[1]))]
-  let out = markdown
-  for (const ref of refs) {
-    const stored = PRIVATE_REF.exec(ref)?.[1]
-    const url = stored && privateUrl ? await privateUrl(id, stored) : '#'
-    out = out.replace(new RegExp(`(\\]\\(|poster:\\s*)${ref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[\\s)"])`, 'g'), (_m, lead) => `${lead}${url}`)
-  }
-  return out
+  const urls = new Map<string, string>()
+  if (privateUrl) for (const stored of privateNamesIn(markdown)) urls.set(`private:${stored}`, await privateUrl(id, stored))
+  return markdown.replace(REF_IN_MD, (_m, lead: string, ref: string) => `${lead}${urls.get(ref) ?? '#'}`)
 }

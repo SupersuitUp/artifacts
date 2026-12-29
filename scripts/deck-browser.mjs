@@ -38,11 +38,12 @@ if (PLAYER.length !== 1 || APP['app.js'].includes('DeckNavigator')) stop(`the pl
 const vite = await createServer({ ...settings, appType: 'custom', server: { middlewareMode: true, watch: null, hmr: false }, optimizeDeps: { noDiscovery: true } })
 const { draw } = await vite.ssrLoadModule('/scripts/fixtures/deck-app.tsx')
 const markdown = readFileSync(join(root, 'scripts/fixtures/deck.md'), 'utf8')
+const captions = { 'film.vtt': readFileSync(join(root, 'scripts/fixtures/film.vtt'), 'utf8') }
 const css = opts.css.length ? opts.css.map((f) => readFileSync(f, 'utf8')).join('\n') : HOST_CSS
 const LONG = 'A title that is so long that it climbs all the way up a phone, over the brightest part of the picture behind it, and still has to be read by everyone in the room'
 
 function deck({ mode, player, title = 'What is it, and how can you benefit?', cover, md = markdown }) {
-  const given = { mode, player, title, cover, md }
+  const given = { mode, player, title, cover, md, captions }
   const start = player ? `<script type="application/json" id="given">${JSON.stringify(given).replaceAll('<', '\\u003c')}</script><script type="module" src="app.js"></script>` : ''
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body><div id="app">${draw(given)}</div>${start}</body></html>`
 }
@@ -51,11 +52,21 @@ for (const mode of ['light', 'dark']) for (const player of [true, false]) PAGES[
 for (const player of [true, false]) PAGES[`white-${player ? 'on' : 'off'}`] = deck({ mode: 'light', player, title: LONG, cover: 'white.svg', md: 'Words of its own.\n\n## Next one\n' })
 const svg = (fill) => `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000"><rect width="1600" height="1000" fill="${fill}"/></svg>`
 await vite.close()
+// Safari plays only what it can ask for in parts, as a host's store gives it.
+const FILM = readFileSync(join(root, 'scripts/fixtures/film.mp4'))
+const filmPart = (range = '') => {
+  const m = /bytes=(\d+)-(\d*)/.exec(range)
+  if (!m) return { status: 200, headers: { 'content-type': 'video/mp4', 'accept-ranges': 'bytes' }, body: FILM }
+  const from = Number(m[1]), to = Math.min(m[2] ? Number(m[2]) : Infinity, FILM.length - 1)
+  return { status: 206, headers: { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-range': `bytes ${from}-${to}/${FILM.length}` }, body: FILM.subarray(from, to + 1) }
+}
+const FILMS = ['film.mp4', 'film-new.mp4']
 
 if (opts.serve) {
   const { createServer: listen } = await import('node:http')
   listen((req, res) => {
     const file = new URL(req.url, 'http://x').pathname.slice(1)
+    if (FILMS.includes(file)) { const f = filmPart(req.headers.range); return res.writeHead(f.status, f.headers).end(f.body) }
     const found = APP[file] ? ['text/javascript', APP[file]] : PAGES[file] ? ['text/html', PAGES[file]] : file.endsWith('.svg') ? ['image/svg+xml', svg('#8a7a66')] : null
     res.writeHead(found ? 200 : 404, { 'content-type': found?.[0] ?? 'text/plain' }).end(found?.[1])
   }).listen(Number(opts.serve), '127.0.0.1', () => console.log(`http://127.0.0.1:${opts.serve}/light-on`))
@@ -169,10 +180,12 @@ for (const name of opts.browser.split(',')) {
   const browser = await playwright[name].launch().catch((e) => stop(`${name} does not start: ${e.message.split('\n')[0]}`))
   const open = async (page, width, height, media = 'screen', reducedMotion = 'reduce', { before, player } = {}) => {
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion })
-    await ctx.route('**/*', async (r) => {
+    // Not the captions' `blob:` address: WebKit hands that over too, and it has no server.
+    await ctx.route('http://deck.test/**', async (r) => {
       const file = new URL(r.request().url()).pathname.slice(1)
       if (PLAYER.includes(file) && player && await player() === false) return r.abort()
       if (APP[file]) return r.fulfill({ contentType: 'text/javascript', body: APP[file] })
+      if (FILMS.includes(file)) return r.fulfill(filmPart(r.request().headers().range))
       if (PAGES[file]) return r.fulfill({ contentType: 'text/html', body: PAGES[file] })
       if (file === 'white.svg' || file === 'room.svg') return r.fulfill({ contentType: 'image/svg+xml', body: svg(file === 'white.svg' ? '#fff' : '#8a7a66') })
       return r.fulfill({ status: 404, body: '' })
@@ -248,6 +261,8 @@ for (const name of opts.browser.split(',')) {
     const meant = (open) => tab.waitForFunction((x) => (document.querySelector('[data-open] [data-defined-term]').getAttribute('aria-expanded') === 'true') === x && Boolean(document.querySelector('[data-definition-sheet]')) === x, open, { timeout: 3000 }).then(() => [], () => [`the definition is ${open ? 'not open after a tap' : 'still open after Escape'}`])
     await word.click()
     const faults = await meant(true)
+    // It listens for the key just after it is drawn, sooner than a person can press one.
+    await tab.waitForTimeout(300)
     await tab.keyboard.press('Escape')
     faults.push(...await meant(false))
     faults.push(...await is(tab, FIVE, 'after Escape on a definition'))
@@ -351,6 +366,67 @@ for (const name of opts.browser.split(',')) {
     await never.context().close()
   }
 
+  /** A film in a claim: its captions, how it stops and goes on, and a fresh address for an old one. */
+  const inAClaim = async (at, w, height) => {
+    const tab = await open('light-on#five', w, height)
+    const asked = []
+    await tab.route('**/api/artifacts/abcd2345/seen', (r) => { asked.push(r.request().postDataJSON()); return r.fulfill({ json: { url: 'film-new.mp4?sig=new' } }) })
+    const film = () => tab.evaluate(() => { const v = document.querySelector('[data-claim-page="four"] video'); return { src: v.getAttribute('src'), at: v.currentTime, paused: v.paused, tracks: v.querySelectorAll('track').length, mode: v.textTracks[0]?.mode, cue: v.textTracks[0]?.activeCues?.[0]?.getCueAsHTML().textContent } })
+    const until = (test, says, faults) => tab.waitForFunction(`(() => { const v = document.querySelector('[data-claim-page="four"] video'); return ${test} })()`, null, { timeout: 6000 }).catch(async () => { faults.push(`${says}: ${JSON.stringify(await film())}`) })
+    const tapMark = () => tab.locator('#five a[href$="/four"] .artifact-claim-n').click()
+    const close = () => tab.click('[data-open] [data-claim-close]')
+
+    const shown = []
+    await tapMark()
+    await tab.evaluate(() => { const v = document.querySelector('[data-open] video'); document.querySelector('[data-open] [data-claim-head]').addEventListener('click', () => v.play(), { once: true }) })
+    await tab.click('[data-open] [data-claim-words]')
+    await until('!v.paused && v.currentTime > 1', 'it does not play', shown)
+    const now = await film()
+    if (now.tracks !== 1 || now.mode !== 'showing' || now.cue !== 'These are the first words.') shown.push(`the captions are ${JSON.stringify(now)}`)
+    // The same frame with the captions and without: the words are really drawn.
+    await tab.evaluate(() => { const v = document.querySelector('[data-open] video'); v.pause(); v.controls = false; v.scrollIntoView({ block: 'center' }) })
+    await tab.waitForTimeout(200)
+    const box = tab.locator('[data-open] video')
+    const [withWords, same] = [await box.screenshot(), await box.screenshot()]
+    await picture(tab, `${w}x${height}-film`)
+    await tab.evaluate(() => { document.querySelector('[data-open] video').textTracks[0].mode = 'hidden' })
+    await tab.waitForTimeout(200)
+    if (!withWords.equals(same)) shown.push('two pictures of the same frame differ, so nothing can be said of the words')
+    if (withWords.equals(await box.screenshot())) shown.push('the words are not on the film')
+    check(at('the captions of a film'), shown)
+
+    const goes = []
+    await tab.evaluate(async () => { const v = document.querySelector('[data-open] video'); v.textTracks[0].mode = 'showing'; v.controls = true; await v.play() })
+    await until('!v.paused && v.currentTime > 2', 'it does not go on', goes)
+    await close()
+    const left = await film()
+    await tab.waitForTimeout(500)
+    const later = await film()
+    if (!later.paused || later.at !== left.at) goes.push(`after the claim closed it is ${JSON.stringify(later)}, and it was at ${left.at}`)
+    await tapMark()
+    await until(`!v.paused && v.currentTime > ${left.at} && v.currentTime < ${left.at} + 3`, `it does not go on from ${left.at}`, goes)
+    if (asked.length) goes.push('it asked for an address that still worked')
+    check(at('a film stops with its claim, and goes on'), goes)
+
+    const old = []
+    await close()
+    const kept = (await film()).at
+    await tab.evaluate(() => { const real = Date.now; Date.now = () => real() + 3_600_000 })
+    await tapMark()
+    await until(`!v.paused && v.src.includes('film-new.mp4?sig=new') && v.currentTime > ${kept} - 0.1 && v.currentTime < ${kept} + 4`, `with a fresh address it does not go on from ${kept}`, old)
+    await until(`v.textTracks[0].mode === 'showing' && v.textTracks[0].activeCues.length === 1`, 'the captions did not stay', old)
+    if (asked.length !== 1 || asked[0].media !== 'film.mp4' || asked[0].event !== 'media') old.push(`it asked ${JSON.stringify(asked)}`)
+    check(at('a film whose address is old'), old)
+
+    // The address ran out while the deck stood here: the reader presses play, and the store says no.
+    const lost = []
+    await tab.evaluate(() => { const real = Date.now; Date.now = () => real() + 3_600_000; const v = document.querySelector('[data-open] video'); v.src = 'gone.mp4'; v.play().catch(() => {}) })
+    await until(`!v.paused && v.currentTime > 0.3 && v.src.includes('film-new.mp4')`, 'it does not come back', lost)
+    if (asked.length !== 2) lost.push(`it asked ${asked.length} times`)
+    check(at('a film whose address no longer works'), lost)
+    await tab.context().close()
+  }
+
   for (const [w, height] of SIZES) {
     const at = (what) => `${name} ${w}x${height}, ${what}`
     const tab = await open('light-on', w, height)
@@ -409,6 +485,7 @@ for (const name of opts.browser.split(',')) {
     await byKeys(at, w, height)
     await besideAClaim(at, w, height)
     await beforeThePlayer(at, w, height)
+    if ([390, 1280].includes(w)) await inAClaim(at, w, height)
     check(at('nothing broke'), errors)
     await tab.context().close()
 

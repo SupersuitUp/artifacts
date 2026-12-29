@@ -3,7 +3,7 @@
 // reader (the publisher chose that). It waits until the page is actually on screen for two
 // seconds, which a link preview fetcher never does because it never runs the page.
 import { useEffect } from 'react'
-import { LISTENED } from './page-bridge.js'
+import { LISTENED, VISIT_ASK, type Visit } from './page-bridge.js'
 
 const VIEW_AFTER_MS = 2000
 const BEAT_MS = 15_000
@@ -99,6 +99,8 @@ export function QuietView({ id, rid, sig, token, endpoint }: { id: string; rid: 
       heard.push(media)
       sendClicks()
     }
+    const onVisit = (e: Event) => { if (beat) Object.assign((e as CustomEvent<Visit>).detail, { session, beat }) }
+    document.addEventListener(VISIT_ASK, onVisit)
     window.addEventListener(LISTENED, onListened)
     document.addEventListener('click', onClick, true)
     document.addEventListener('visibilitychange', onVisibility)
@@ -111,6 +113,7 @@ export function QuietView({ id, rid, sig, token, endpoint }: { id: string; rid: 
       document.removeEventListener('prerenderingchange', onVisibility)
       document.removeEventListener('play', onPlay, true)
       document.removeEventListener('click', onClick, true)
+      document.removeEventListener(VISIT_ASK, onVisit)
       window.removeEventListener(LISTENED, onListened)
       window.removeEventListener('pagehide', disarm)
       disarm()

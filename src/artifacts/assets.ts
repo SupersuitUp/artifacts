@@ -85,6 +85,8 @@ export const ASSET_TYPES: Record<string, string> = {
   mp3: 'audio/mpeg',
   m4a: 'audio/mp4',
   mp4: 'video/mp4',
+  // A film's captions. The page's server reads them; no browser runs a script in one.
+  vtt: 'text/vtt',
   json: 'application/json',
 }
 
