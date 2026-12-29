@@ -115,6 +115,23 @@ describe('the page', () => {
     expect(beaHtml).not.toContain('You were there.')
     expect(beaHtml).not.toContain(ada.rid)
   })
+  // supersuit-artifacts#30: the page was shut, and its recording, which says every word of it, was a public file.
+  it('the recording of a private page is signed for a reader who is let in, and for nobody else', async () => {
+    const { recipients, ada, link } = await seeded()
+    const get = vi.fn(async () => new Response(JSON.stringify({ words: [{ w: 'At', s: 0, e: 1 }] })))
+    vi.stubGlobal('fetch', get)
+    try {
+      const voiced = { ...page, markdown: 'At the river.', narration: 'private:narration-1.1234abcd.mp3', timings: 'private:narration-1.1234abcd.json' }
+      const over = { store: memoryArtifactStore([voiced]) }
+      const html = renderToStaticMarkup(await routes(recipients, over).Page(props(link(ada.rid))))
+      expect(html).toContain('https://signed.example.com/narration-1.1234abcd.mp3')
+      expect(html).not.toContain('private:narration')
+      expect(get.mock.calls.flat()[0]).toBe('https://signed.example.com/narration-1.1234abcd.json')
+      const shut = renderToStaticMarkup(await routes(recipients, over).Page(props()))
+      const fetcher = renderToStaticMarkup(await routes(recipients, { ...over, readHeader: async () => 'WhatsApp/2.0' }).Page(props(link(ada.rid))))
+      for (const out of [shut, fetcher]) expect(out).not.toContain('narration-1')
+    } finally { vi.unstubAllGlobals() }
+  })
   // A signed URL is minted on a real render that passed the gate, once per render, and never for
   // a reader the gate shut: a revoked or expired link costs the bucket nothing and leaks nothing.
   it('mints a fresh signed URL on every passing render, and none for a revoked or expired link', async () => {

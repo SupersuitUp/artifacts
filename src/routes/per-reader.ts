@@ -45,6 +45,18 @@ export async function perReaderGate(o: { id: string; param: string | undefined; 
 // video with a preview image. Matching only `](ref)` left such a video unsigned (2026-12-15).
 const REF_IN_MD = /(?:\]\(|poster:\s*)(private:[A-Za-z0-9][A-Za-z0-9._-]{0,140})(?=[\s)"])/g
 
+/** The read-aloud audio and its word timings for a reader who is let in: a private one becomes a signed address, and
+ *  one that cannot be signed is left out, so the page shows no player rather than a broken one. */
+export async function withPrivateNarration<T extends { narration?: string; timings?: string }>(a: T, id: string, privateUrl: ((id: string, stored: string) => Promise<string>) | undefined): Promise<T> {
+  const open = async (v: string | undefined) => {
+    const stored = v ? PRIVATE_REF.exec(v)?.[1] : undefined
+    return !stored ? v : privateUrl ? privateUrl(id, stored) : undefined
+  }
+  if (![a.narration, a.timings].some((v) => v && PRIVATE_REF.test(v))) return a
+  const [narration, timings] = await Promise.all([open(a.narration), open(a.timings)])
+  return { ...a, narration, timings }
+}
+
 export async function withPrivateUrls(markdown: string, id: string, privateUrl: ((id: string, stored: string) => Promise<string>) | undefined): Promise<string> {
   const refs = [...new Set([...markdown.matchAll(REF_IN_MD)].map((m) => m[1]))]
   let out = markdown

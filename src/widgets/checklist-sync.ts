@@ -24,13 +24,14 @@ const RETRY_MS = 5000
 type Shared = { value?: unknown; at?: unknown }
 
 /** The page's set from a state answer: the newest shared entry's `done`, or null when the answer
- *  carries no checklist slot. An empty slot is an empty set. */
+ *  carries no checklist slot. An empty slot is an empty set. A reader who came through their own link is never
+ *  shown the shared list, so for them the set is what they ticked: without it each poll cleared their boxes. */
 export function latestSharedDone(body: unknown): string[] | null {
-  const slot = (body as { slots?: Record<string, { shared?: Shared[] }> } | null)?.slots?.[CHECKLIST_SLOT]
+  const slot = (body as { slots?: Record<string, { shared?: Shared[]; mine?: unknown }> } | null)?.slots?.[CHECKLIST_SLOT]
   if (!slot) return null
   let best: Shared | null = null
   for (const e of slot.shared ?? []) if (typeof e?.at === 'string' && (!best || e.at > (best.at as string))) best = e
-  const done = (best?.value as { done?: unknown } | undefined)?.done
+  const done = ((Array.isArray(slot.shared) ? best?.value : slot.mine) as { done?: unknown } | null | undefined)?.done
   return Array.isArray(done) ? done.filter((d): d is string => typeof d === 'string') : []
 }
 
