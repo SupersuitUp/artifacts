@@ -77,8 +77,8 @@ describe('the options', () => {
   it('drop what follows the # and the attributes of what was clicked, but on a public page that is no deck', () => {
     for (const plan of [...HIDDEN, { host }]) expect(posthogInitOptions(plan)).toMatchObject({ disable_capture_url_hashes: true, mask_all_element_attributes: true, before_send: expect.any(Function), session_recording: { maskAttributeFn: expect.any(Function) } })
     const open = posthogInitOptions(page('public')) as Record<string, unknown>
-    for (const k of ['disable_capture_url_hashes', 'mask_all_element_attributes', 'before_send']) expect(open).not.toHaveProperty(k)
-    expect(open.session_recording).not.toHaveProperty('maskAttributeFn')
+    for (const k of ['disable_capture_url_hashes', 'mask_all_element_attributes']) expect(open).not.toHaveProperty(k)
+    expect((open.session_recording as { maskAttributeFn: (n: string, v: string) => string }).maskAttributeFn('id', 'why')).toBe('why')
   })
   it('a replay of a deck holds no name and no label in its attributes, and keeps what draws it', () => {
     const md = '## The merger {#the-merger}\n\nWe plan [layoffs in May][^layoffs].\n\n![Zebra](https://hub.example.com/p.png)\n\n[^layoffs]:\n    ### The layoffs\n\n    Words.\n'

@@ -22,6 +22,7 @@
 // after under that reader's id and label, and a per-reader page's init-time view went out under the
 // previous reader before identify switched it. The page now drops an identity it was not given
 // before it records anything, and captures its own page view once it has settled who the reader is.
+import { cleanAddress } from './clean-address.js'
 import { useEffect } from 'react'
 import type { AnalyticsPlan } from './analytics-plan.js'
 import { currentSection } from '../artifacts/toc-spy.js'
@@ -103,31 +104,47 @@ export function narrationEvent(type: string, audio: { currentTime: number; durat
 export const RECORDING_MASK = Object.freeze({ maskAllInputs: true, maskTextSelector: '*' } as const)
 
 const withoutHash = (s: string) => s.replace(/((?:https?:\/\/|\/)[^\s"'#]*)#[^\s"']*/gi, '$1')
-/** Every address in it, wherever it is, a key included, without what follows its #. */
-function cut<T>(v: T): T {
-  if (typeof v === 'string') return withoutHash(v) as T
-  if (Array.isArray(v)) return v.map(cut) as T
-  if (v && Object.getPrototypeOf(v) === Object.prototype) return Object.fromEntries(Object.entries(v).map(([k, x]) => [withoutHash(k), cut(x)])) as T
-  return v
+/** Every address in it, wherever it is, a key included, as `clean` leaves it. A replay is passed over: its parts are
+ *  packed by now, and what is in them was cleaned as it was recorded. */
+function cut<T>(v: T, clean: (s: string) => string): T {
+  if (typeof v === 'string') return clean(v) as T
+  if (Array.isArray(v)) return v.map((x) => cut(x, clean)) as T
+  if (!v || typeof v !== 'object' || (v as { event?: unknown }).event === '$snapshot') return v
+  // One of the browser's own, such as a page load's timing, goes out as its toJSON.
+  if (Object.getPrototypeOf(v) !== Object.prototype) return typeof (v as { toJSON?: unknown }).toJSON === 'function' && !(v instanceof Date) ? cut((v as unknown as { toJSON(): T }).toJSON(), clean) : v
+  const out: Record<string, unknown> = {}
+  for (const [k, x] of Object.entries(v)) {
+    const key = clean(k), value = cut(x, clean)
+    // Two addresses can be one without what opened them, as in a heatmap, which has a list for each.
+    out[key] = Array.isArray(out[key]) && Array.isArray(value) ? [...out[key], ...value] : value
+  }
+  return out as T
 }
-/** The last step before an event leaves. The library's own option covers the addresses it reads itself; this covers
- *  the rest, such as one that it kept from a page read before. A replay is left as it is: its addresses follow the
- *  option, and its content is masked as it is recorded. */
-const beforeSend = <E extends { event: string } | null>(e: E): E => (!e || e.event === '$snapshot' ? e : cut(e))
+/** The one door that every request of the library goes through. `before_send` sees events alone; the library also
+ *  sends the first address it saw when it asks for its flags, and the address with its logs. */
+function gate(posthog: unknown, clean: (s: string) => string): void {
+  const p = posthog as { _send_request?: (o: { data?: unknown }) => void }
+  const send = p._send_request
+  if (typeof send === 'function') p._send_request = (o) => send.call(p, { ...o, data: cut(o.data, clean) })
+}
 
 /** The attributes of a page that hold its words or names made from them. */
 const NAMING = /^(id|for|name|title|alt|placeholder|content|aria-.*|data-(deck|slide|claim|of-claim|block|label|heading|note|defined-term|comment)[a-z-]*)$/i
 /** The ids that a deck's own style goes by. */
 const STYLED = new Set(['stage', 'scrub', 'prev', 'next', 'no'])
-function maskAttributeFn(name: string, value: string): string {
-  if (/^(xlink:)?href$/i.test(name)) return value.replace(/#.*$/s, '')
-  return NAMING.test(name) && !(name === 'id' && STYLED.has(value)) ? '*'.repeat(value.length) : value
+function withoutNames(name: string, value: string): string {
+  if (/^(xlink:)?href$/i.test(name)) return cleanAddress(value.replace(/#.*$/s, ''))
+  return NAMING.test(name) && !(name === 'id' && STYLED.has(value)) ? '*'.repeat(value.length) : cleanAddress(value)
 }
 
 /** The options the page hands `posthog.init`. Pure, so a test can hold it to the mask. A page whose kind is not
- *  given is taken as one that is not public. */
-export function posthogInitOptions(plan: Pick<AnalyticsPlan, 'host'> & Partial<Pick<AnalyticsPlan, 'kind' | 'deck'>>) {
+ *  given is taken as one that is not public. `address` is the one the page was opened at.
+ *
+ *  WHAT OPENS A PAGE NEVER LEAVES IT, on every kind (clean-address.ts): each event goes through `before_send`, each
+ *  request through `gate`, and a replay's addresses and attributes through its own two functions. */
+export function posthogInitOptions(plan: Pick<AnalyticsPlan, 'host'> & Partial<Pick<AnalyticsPlan, 'kind' | 'deck'>> & { address?: string }) {
   const hides = plan.kind !== 'public' || plan.deck === true
+  const clean = hides ? (s: string) => cleanAddress(withoutHash(s)) : cleanAddress
   return {
     api_host: plan.host,
     person_profiles: 'identified_only' as const,
@@ -139,8 +156,20 @@ export function posthogInitOptions(plan: Pick<AnalyticsPlan, 'host'> & Partial<P
     mask_all_text: true,
     enable_heatmaps: true,
     disable_session_recording: false,
-    session_recording: { ...RECORDING_MASK, ...(hides ? { maskAttributeFn } : {}) },
-    ...(hides ? { disable_capture_url_hashes: true, mask_all_element_attributes: true, before_send: beforeSend } : {}),
+    session_recording: {
+      ...RECORDING_MASK,
+      maskAttributeFn: hides ? withoutNames : (_: string, value: string) => cleanAddress(value),
+      // The page's own address in a replay, and each address it asked for. The library stops cleaning what those
+      // requests carried once it is given this, so that is off: a body can hold a link as well.
+      maskCapturedNetworkRequestFn: <R extends { name?: string }>(r: R): R => ({ ...r, ...(r.name ? { name: clean(r.name) } : {}) }),
+      recordBody: false,
+      recordHeaders: false,
+    },
+    before_send: <E,>(e: E): E => cut(e, clean),
+    loaded: (posthog: unknown) => gate(posthog, clean),
+    // What a page writes to the console is in a replay as it is, so not where the address itself opens the page.
+    ...(plan.address && cleanAddress(plan.address) !== plan.address ? { enable_recording_console_log: false } : {}),
+    ...(hides ? { disable_capture_url_hashes: true, mask_all_element_attributes: true } : {}),
   }
 }
 
@@ -152,7 +181,7 @@ export function PageAnalytics({ plan, rootId = 'artifact-narration-root' }: { pl
     let cleanup = () => {}
     void import('posthog-js').then(({ default: posthog }) => {
       if (cancelled) return
-      posthog.init(key, posthogInitOptions({ host, kind, deck }))
+      posthog.init(key, posthogInitOptions({ host, kind, deck, address: window.location.href }))
       const who = identity ? JSON.parse(identity) as NonNullable<AnalyticsPlan['identity']> : null
       // A reader left on this browser by another page is dropped first: reset also clears the
       // registered properties, so it comes before register. An anonymous browser is left alone, so
