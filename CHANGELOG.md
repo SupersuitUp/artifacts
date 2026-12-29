@@ -3,6 +3,16 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.92.1 (2026-12-29)
+
+**The recording of a private page is private.** A page with `media: private` kept its pictures and videos behind the reader's link, but its read-aloud audio and the word timings were ordinary public files: anyone with their address could hear every word. The page now plays a recording from the private store, on an address signed for a reader who was let in. Once a page names its private recording, the host deletes the public one it had.
+
+**A ticked box stays ticked on a page with its own link for each reader.** On a `links: per-reader` page whose checklist says `sync:`, a reader's tick was saved and then cleared from the screen within four seconds (issue 28).
+
+- DETECTOR: `GET /api/artifacts/<id>` with the publish key answers `privateNarration: true` for a private page on a host that can do this. A private page whose stored `narration` starts with `https:` still has a public recording.
+- REMEDY: bump, then publish each private page again with a Supersuit that has this change. That moves its recording and deletes the public one.
+- TESTS: `src/routes/per-reader.test.tsx`, "the recording of a private page"; `src/routes/private-media.test.tsx`; `src/artifacts/assets.test.ts`, "deletes one public file"; `src/widgets/checklist-sync-own-link.test.ts`.
+
 ## 0.92.0 (2026-12-27)
 
 **A voice eCard's envelope opens like paper.** The flap was two flat pictures: the outside squashed itself flat, stretched up again still showing the outside, and then a timer put the lining on top. That swap was the flash. The flap is now one sheet with two sides, the paper's outside and the lining, turning on its fold in perspective. The lining is on the back of it the whole time, and it comes into sight as the flap passes edge-on. The seal lifts first and is pressed on last.

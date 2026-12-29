@@ -30,5 +30,5 @@ describe('the public repository', () => {
       for (const w of new Set(words)) if (BLOCKED.has(hash(w))) hits.push(`${f}: a blocked name (hash ${hash(w)})`)
     }
     expect(hits).toEqual([])
-  })
+  }, 60_000) // it reads every tracked file: 5.8 s on a busy Mac, over the 5 s default
 })

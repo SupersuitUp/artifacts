@@ -49,6 +49,9 @@ export interface ArtifactAssets {
   finishPrivateUpload?(id: string, name: string, digest: string): Promise<string | null>
   /** A V4 signed read URL for a stored private name, valid PRIVATE_READ_TTL_MS (one hour). */
   privateUrl?(id: string, stored: string, opts?: { download?: string }): Promise<string>
+  /** Delete ONE public file of this page by the URL `put` gave it, true when it was there. A URL that is not this
+   *  page's own public file is left alone and answers false. */
+  deletePublicFile?(id: string, url: string): Promise<boolean>
   /** Delete every object under `<prefix>/<id>/`, in the public bucket and the private one; returns how many. */
   deletePage?(id: string): Promise<number>
 }
@@ -222,6 +225,15 @@ export function createArtifactAssets(bucket: Bucket, prefix: string, options: Ar
         // uniform bucket access: already public
       }
       return `https://storage.googleapis.com/${bucket.name}/${key}`
+    },
+    async deletePublicFile(id, url) {
+      const own = `https://storage.googleapis.com/${bucket.name}/${clean}/${id}/`
+      const name = url.startsWith(own) ? url.slice(own.length) : ''
+      if (!ARTIFACT_ID_RE.test(id) || !ASSET_NAME.test(name)) return false
+      const file = bucket.file(`${clean}/${id}/${name}`)
+      const [there] = await file.exists()
+      if (there) await file.delete()
+      return there
     },
     async deletePage(id) {
       // An empty or path-shaped id would make the prefix wider than one page.

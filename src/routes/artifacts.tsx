@@ -26,7 +26,7 @@ import { cleanNote, kindOf, type ArtifactRecord, type ArtifactStore, type Versio
 import { effectiveWriters, shapeChanges } from '../artifacts/state.js'
 import { COMMENTS_SLOT, type CommentsMode } from '../artifacts/comments.js'
 import type { StateStore } from '../artifacts/state-store.js'
-import { ASSET_DIGEST, ASSET_NAME, contentTypeFor, fileTypeFor, type ArtifactAssets } from '../artifacts/assets.js'
+import { ASSET_DIGEST, ASSET_NAME, PRIVATE_REF, contentTypeFor, fileTypeFor, type ArtifactAssets } from '../artifacts/assets.js'
 import { BrandGround } from '../brand/wrapper.js'
 import { themedPack } from '../brand/theme.js'
 import { showToc, tocOf, TocInline, TocRail } from '../artifacts/toc.js'
@@ -40,7 +40,7 @@ import { ReaderWatch } from '../reader/reader-watch.js'
 import { UpdatedTime } from '../reader/updated-time.js'
 import { FeedbackLeft, FeedbackWindow } from '../reader/feedback-window.js'
 import { YourAnswers, type AskCtx } from '../widgets/ask-card.js'
-import { perReaderGate, signInToAct, withPrivateUrls, UNAVAILABLE, whoWrites } from './per-reader.js'
+import { perReaderGate, signInToAct, withPrivateNarration, withPrivateUrls, UNAVAILABLE, whoWrites } from './per-reader.js'
 import { PerReaderDoor, AskForAccess, ASK_NOTE_MAX } from './per-reader-door.js'
 import { ridCookieName, mintRenderToken, usableSecret, isUnfurlAgent, RID_COOKIE_MAX_AGE } from '../artifacts/recipients.js'
 import type { RecipientsStore } from '../artifacts/recipients-store.js'
@@ -787,6 +787,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
       const bot = ua !== undefined && isUnfurlAgent(ua)
       const signed = new Map<string, string>()
       const media = async (md: string) => (bot ? withoutMedia(md) : a.privateMedia ? await withPrivateUrls(md, id, privateUrl, signed) : md)
+      // The recording says every word of the page, so it opens for a reader exactly as the page does, and never for a fetcher.
+      const voiced = async (r: Rec): Promise<Rec> => (bot && r.privateMedia ? { ...r, narration: undefined, timings: undefined } : withPrivateNarration(r, id, privateUrl))
       // A signed-in owner or admin gets through as the owner, with no link and no tracking.
       const me = readerSecret() ? verifyGrant(readerSecret(), await readCookie(GRANT_COOKIE).catch(() => undefined)) : null
       if (tracked && isAdmin(me)) break byLink
@@ -794,7 +796,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         const markdown = await media(a.markdown)
         const viewer = wantsReaderView(sp) ? null : me
         const page = isFile ? await FilePage(a, { reader: viewer, bot, untracked: true })
-          : broadcast ? await BroadcastCard({ ...a, markdown, signed }, { reader: viewer, bot, untracked: true }) : await Body({ ...a, markdown, signed }, { top: true, reader: viewer, me, untracked: true, notice: viewer ? null : <ViewingDeckAsReader back={pagePath(id)} /> })
+          : broadcast ? await BroadcastCard({ ...a, markdown, signed }, { reader: viewer, bot, untracked: true }) : await Body(await voiced({ ...a, markdown, signed }), { top: true, reader: viewer, me, untracked: true, notice: viewer ? null : <ViewingDeckAsReader back={pagePath(id)} /> })
         return <BrandGround pack={pack} mode={a.theme}>{viewer || isDeck(a) ? null : <ViewingAsReader back={pagePath(id)} />}{page}</BrandGround>
       }
       const secret = usableSecret(config.recipientSecret?.())
@@ -824,7 +826,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
       const markdown = await media(a.markdown)
       const body = isFile ? await FilePage(a, { reader: null, perReader, bot })
         : broadcast ? await BroadcastCard({ ...a, markdown, signed }, { reader: null, perReader, bot })
-        : await Body({ ...a, markdown, signed }, { top: true, reader: null, me, perReader })
+        : await Body(await voiced({ ...a, markdown, signed }), { top: true, reader: null, me, perReader })
       return (
         <BrandGround pack={pack} mode={a.theme}>
           {remember ? <script dangerouslySetInnerHTML={{ __html: remember }} /> : null}
@@ -1751,8 +1753,12 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     // `?amend=1` is the publisher finishing the publish it started (image URLs, then narration).
     const note = cleanNote(request.nextUrl.searchParams.get('note')) ?? parsed.meta.change
     const amend = request.nextUrl.searchParams.get('amend') === '1'
+    // A private page whose recording was public until now: once the page names the private one, the public files go, or
+    // their address would keep reading the page aloud to anyone who has it (supersuit-artifacts#30).
+    const wasPublic = id && parsed.meta.privateMedia && PRIVATE_REF.test(parsed.meta.narration ?? '') && config.assets?.deletePublicFile ? await kept.get(id) : null
     const result = await kept.save({ id, meta: parsed.meta, markdown: parsed.body, note, amend })
     if ('notFound' in result) return NextResponse.json({ error: `no artifact with id ${id}` }, { status: 404 })
+    for (const url of [wasPublic?.narration, wasPublic?.timings]) if (url && !PRIVATE_REF.test(url)) await config.assets!.deletePublicFile!(result.id, url)
     // A broadcast with no date gets one: 90 days from now. A date already set (by the sender, or
     // by an earlier publish) stands, and Keep (expireAt null, keep true) is never undone.
     let expireAt: string | null | undefined
@@ -1789,6 +1795,9 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
       text: narrationText({ title: a.title, subtitle: a.subtitle, summary: a.summary, markdown: a.markdown }),
       title: a.title, ...(a.subtitle ? { subtitle: a.subtitle } : {}), summary: a.summary, ...(a.to ? { to: a.to } : {}),
       markdown: a.markdown, version: a.version ?? 1, updatedAt: a.updatedAt,
+      // The recording of this page belongs in the private store, and this host can play it from there (0.92.1). A
+      // publisher that sees no such line uploads it the old way, because an older host could not play a private one.
+      ...(a.privateMedia && keepsPrivateMedia() ? { privateNarration: true } : {}),
       // What a send of the page is for (issue #12): the goal each reader's outcome is measured by.
       goal: a.goal ?? 'read',
       // What a link to this page lets its reader do (0.57.0), so a sender can say so before the
