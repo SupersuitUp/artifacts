@@ -542,7 +542,7 @@ each at most once per reader per page (pass back what you already sent):
 | --- | --- |
 | `first-open` | their first visit, within the last day |
 | `refused` | a refusal at the door, with the account tried |
-| `finished` | scrolled to 90% AND read for a third of the page's reading time. On a deck, how far they scrolled is their furthest slide over how many there are |
+| `finished` | scrolled to 90% AND read for a third of the page's reading time. On a deck, how far they scrolled is their furthest slide over how many there are, held at 89 until the last one was on the screen |
 | `came-back` | a visit that began on a later local day (in `timeZone`) than the first |
 | `quiet` | listed 3 to 14 days ago and never opened |
 

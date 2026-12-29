@@ -18,7 +18,7 @@ export const COPY_LIMIT = 280
 
 type Flag = 'save' | 'print' | 'copy' | 'image' | 'devtools'
 
-/** `deck`: the page is shown as slides, and how far a reader got is their furthest slide. */
+/** `deck`: the page is shown as slides, and how far a reader got is their furthest slide, and 100 only for the last. */
 export function ReaderWatch({ artifactId, endpoint, accent, deck = false }: { artifactId: string; endpoint: string; accent: string; deck?: boolean }) {
   const [notice, setNotice] = useState<string | null>(null)
   const state = useRef({ session: '', lastActive: Date.now(), maxScroll: 0, pending: 0, lastBeat: Date.now() })
@@ -34,7 +34,8 @@ export function ReaderWatch({ artifactId, endpoint, accent, deck = false }: { ar
       }
       fetch(endpoint, { method: 'POST', body: payload, headers: { 'content-type': 'application/json' }, keepalive: true, credentials: 'same-origin' }).catch(() => {})
     }
-    const place = ({ slide, of }: PlaceDetail) => { s.maxScroll = Math.max(s.maxScroll, Math.round((slide / of) * 100)) }
+    // The finished alert asks for 90 (read-alerts.ts), so on a deck that takes the last slide on their screen.
+    const place = ({ slide, of }: PlaceDetail) => { s.maxScroll = Math.max(s.maxScroll, slide >= of ? 100 : Math.min(89, Math.round((slide / of) * 100))) }
     const scroll = () => {
       // A deck fits the screen, so its scroll says nothing. One whose player never came is shown whole, and scrolls.
       if (deck && document.documentElement.hasAttribute('data-deck-on')) return

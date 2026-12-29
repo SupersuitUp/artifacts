@@ -11,7 +11,7 @@ import { createArtifactRoutes, type ArtifactRoutesConfig } from './artifacts.js'
 import { freedomDefault } from '../brand/pack.js'
 import type { ArtifactStore, ArtifactRecord } from '../artifacts/store.js'
 import type { ReadersStore, SessionDoc } from '../artifacts/readers-store.js'
-import type { ReaderEvent } from '../artifacts/read-alerts.js'
+import { FINISHED_SCROLL, type ReaderEvent } from '../artifacts/read-alerts.js'
 import { mintGrant, GRANT_COOKIE, type Reader } from '../artifacts/reader.js'
 import { ReaderWatch } from '../reader/reader-watch.js'
 import { announcePlace, PLACE_ASK } from '../reader/page-bridge.js'
@@ -151,6 +151,17 @@ describe('how far a reader of a deck got', () => {
     at(2)
     expect(w.beat()).toBe(55)
     at(11)
+    expect(w.beat()).toBe(100)
+  })
+  it.each([11, 40, 200])('stays under what the finished alert asks for until the last of %i slides was on the screen', async (of) => {
+    html.setAttribute('data-deck-on', 'cover')
+    const w = await watch(true)
+    announcePlace({ at: 'why', slide: of - 1, of, how: 'move' })
+    expect(w.beat()).toBe(89)
+    expect(w.beat()).toBeLessThan(FINISHED_SCROLL)
+    announcePlace({ at: 'end', slide: of, of, how: 'move' })
+    expect(w.beat()).toBe(100)
+    announcePlace({ at: 'cover', slide: 1, of, how: 'move' })
     expect(w.beat()).toBe(100)
   })
   it('is known at once when the deck started first', async () => {
