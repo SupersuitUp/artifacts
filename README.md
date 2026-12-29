@@ -1994,6 +1994,7 @@ Who is recorded, and as whom (`analyticsPlan`, `src/reader/analytics-plan.ts`):
   no id, name or label (`posthogInitOptions`).
 - Every page, whatever its kind, records replays with all text and all inputs masked
   (`RECORDING_MASK`), and autocapture collects no element text. There is no opt-out.
+- A replay holds no network bodies or headers, whatever the PostHog project is set to.
 
 ## Brand packs
 

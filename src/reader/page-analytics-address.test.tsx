@@ -88,6 +88,8 @@ describe('the options', () => {
       <DeckView page={about as never} places={places} brand={themedPack(freedomDefault)} player={null}>
         <ArtifactMarkdown markdown={md} format="deck" places={places} deck={about as never} lang="en" />
       </DeckView>), 'text/html')
+    // A film's caption text, a line of the contents, the words the owner shares the page with.
+    doc.body.insertAdjacentHTML('beforeend', '<video data-captions="WEBVTT the merger"></video><a data-toc-slug="layoffs" download="layoffs.pdf"></a><i data-page-menu-forward="The merger, for you" data-checklist-item="layoffs" label="Zebra"></i>')
     doc.documentElement.setAttribute('data-deck-on', 'the-merger/layoffs')
     const mask = (posthogInitOptions(page('password', true)).session_recording as { maskAttributeFn: (n: string, v: string, e: Element) => string }).maskAttributeFn
     const before: string[] = [], after: string[] = []

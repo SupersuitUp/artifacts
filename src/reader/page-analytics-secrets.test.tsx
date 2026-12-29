@@ -30,7 +30,9 @@ const unpacked = (v: unknown): unknown => {
   return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unpacked(x)])) : v
 }
 const readable = (body: string) => { try { return JSON.stringify(unpacked(JSON.parse(body))) } catch { return body } }
-const left = (at = '') => sent.filter((s) => s.url.includes(at)).map((s) => `${s.url} ${readable(s.body)}`).join('\n')
+/** What the page's own library sent. One from a test before it can still hear a click. */
+const own = (at = '') => sent.filter((s) => s.url.includes(at) && [s.url, s.body].some((x) => x.includes(`phc_secret${n}"`) || x.includes(`phc_secret${n}&`)))
+const left = (at = '') => own(at).map((s) => `${s.url} ${readable(s.body)}`).join('\n')
 
 /** A browser's storage, empty. */
 function store() {
@@ -114,6 +116,26 @@ describe('what opens a page does not leave it', () => {
     expect(replay).toContain('c=1')
     expect(replay).not.toMatch(SECRET)
   }, 30_000)
+  it('in a link typed with a space or a quote in it, which a browser takes as part of the link', async () => {
+    const { session_recording: r } = posthogInitOptions({ host, kind: 'public' })
+    for (const name of ['href', 'src', 'content', 'action']) expect(r.maskAttributeFn(name, link('?key=ab zebra "x"&a=1'))).toBe(link('?a=1'))
+    await open('public', '', { advanced_disable_flags: true })
+    document.getElementById('go')!.setAttribute('href', link('?key=ab zebra "x"&a=1'))
+    click('go')
+    await vi.waitFor(() => expect(left('/e/')).toContain('"$autocapture"'))
+    expect(left('/e/')).toContain('?a=1')
+    expect(left()).not.toMatch(SECRET)
+  })
+  it('in the flags request where the one door is gone: then no flags are asked for', async () => {
+    const { loaded } = posthogInitOptions({ host, kind: 'password' })
+    // The library, as it would be without the method that the gate goes round.
+    const p = await open('password', '?key=zebra-1', { loaded: (real: PostHog) => loaded({ set_config: real.set_config.bind(real) }) })
+    p.capture('$pageview')
+    p.reloadFeatureFlags()
+    await vi.waitFor(() => expect(left('/e/')).toContain('"$pageview"'))
+    await new Promise((r) => setTimeout(r, 300))
+    expect(left('/flags')).toBe('')
+  })
   it('in what an earlier page left in this browser', async () => {
     const first = await open('public', '')
     first.register({ $referrer: link('?key=zebra-7'), kept: link('?r=zebra.8&a=1') })
@@ -145,13 +167,19 @@ describe('an ordinary public page', () => {
       p.capture('$pageview')
       click('go')
       await vi.waitFor(() => expect(left('/e/')).toContain('"$autocapture"'))
-      return sent.filter((s) => s.url.includes('/e/')).flatMap((s) => { const b = JSON.parse(s.body); return (b.batch ?? [b].flat()) as { event: string; properties: Record<string, unknown> }[] })
+      // A link to another site. A `key` is cut there as well, on purpose: from here nobody can tell whose key it is.
+      document.body.innerHTML = '<p><a id="far" href="https://other.example.com/x?utm_source=deck&key=zebra&utm_medium=page">b</a></p>'
+      click('far')
+      await vi.waitFor(() => expect(left('/e/')).toContain('utm_medium=page'))
+      return own('/e/').flatMap((s) => { const b = JSON.parse(s.body); return (b.batch ?? [b].flat()) as { event: string; properties: Record<string, unknown> }[] })
         .map((e) => ({ event: e.event, properties: Object.fromEntries(Object.entries(e.properties).filter(([k]) => !/id$|time|token|debug|duration/i.test(k))) }))
     }
     const ours = await events({})
     ph!.opt_out_capturing()
     const before = await events({ before_send: undefined, loaded: () => {}, session_recording: { maskAllInputs: true, maskTextSelector: '*' } })
-    expect(ours).toEqual(before)
+    // The key is the only thing that differs.
+    expect(JSON.stringify(before)).toContain('?utm_source=deck&key=zebra&utm_medium=page')
+    expect(ours).toEqual(JSON.parse(JSON.stringify(before).replaceAll('&key=zebra', '')))
     expect(JSON.stringify(ours)).toContain(`${HUB}/abcd2345${q}`)
   })
 })
