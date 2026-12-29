@@ -110,6 +110,8 @@ const OURS = 'deckClaim'
 const SETTLES_MS = 700
 /** How long a step back may take to arrive. A page in a frame can hold it for itself. */
 const BACK_MS = 400
+/** A busy browser takes longer. The deck has gone on by then, and for this long a step that comes is that one. */
+const LATE_MS = 5000
 
 /** The deck's own steps, without those of the pages in its frames, which `history` counts too. Not every
  *  browser has it. */
@@ -149,6 +151,8 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
   let open: Open | null = null
   /** A step back over the entry a claim added is on its way. The address waits for it. */
   let leaving: ReturnType<typeof setTimeout> | null = null
+  /** The step back that the deck did not wait for, with what `under` was then. */
+  let overdue: { until: number; under: Open | null } | null = null
   /** The claim that was open under what `cover` holds. The step back over that lands on the claim's own entry. */
   let under: Open | null = null
   /** What closes at the next step back. */
@@ -216,6 +220,9 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
     if (!leaving) return
     clearTimeout(leaving)
     leaving = null
+    settleAddress()
+  }
+  const settleAddress = () => {
     if (open) {
       if (open !== under) open.pushed = push(open.at)
       isNowAt(open)
@@ -225,7 +232,10 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
   const leave = (back: () => void) => {
     // Later, because a page in a frame can hold the event this runs in.
     leaving = setTimeout(() => {
-      leaving = setTimeout(landed, BACK_MS)
+      leaving = setTimeout(() => {
+        overdue = { until: performance.now() + LATE_MS, under }
+        landed()
+      }, BACK_MS)
       back()
     }, 0)
   }
@@ -542,9 +552,14 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
       if (open) isNowAt(open)
       close()
     }
-    const isOwnStep = !!leaving
+    const late = !leaving && !close && overdue && performance.now() < overdue.until ? overdue : null
+    const isOwnStep = !!leaving || !!late
     if (leaving) landed()
-    else follow(location.hash)
+    else if (late) {
+      overdue = null
+      under = late.under
+      settleAddress()
+    } else follow(location.hash)
     // After a step back a browser gives the focus to the slide that the address names. A slide that the reader
     // has left is not on the screen, and then nothing has the focus.
     setTimeout(() => {

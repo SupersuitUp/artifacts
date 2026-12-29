@@ -1,7 +1,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { freedomDefault } from '../brand/pack.js'
 import { outlineOf, placesOf, RESERVED_NAMES } from '../artifacts/deck.js'
 import { DeckView } from '../artifacts/deck-view.js'
@@ -322,6 +322,29 @@ describe('a claim', () => {
     await wait()
     window.removeEventListener('popstate', browser)
     expect(document.activeElement).toBe(mark('what/knows'))
+  })
+  it('a step back that a busy browser takes late neither turns the slide back nor closes the next claim', async () => {
+    await start('#what')
+    const real = history.back.bind(history)
+    const late = vi.spyOn(history, 'back').mockImplementation(() => { setTimeout(real, 700) })
+    onTestFinished(() => late.mockRestore())
+    click(mark('what/knows'))
+    click($('[data-open] [data-claim-close]'))
+    click($('#next'))
+    await wait(1000)
+    expect([$('section.s.on').id, location.hash]).toEqual(['sees', '#sees'])
+    click($('#prev'))
+    click(mark('what/knows'))
+    click($('[data-open] [data-claim-close]'))
+    await wait(500)
+    click(mark('what/knows'))
+    await wait(600)
+    expect([opened(), location.hash]).toEqual([['knows'], '#what/knows'])
+    // The step came, so the back button is the reader's again.
+    late.mockRestore()
+    act(() => real())
+    await address('#what')
+    expect(opened()).toEqual([])
   })
   it('keeps the focus on the button that turned the slide, when the step back takes it away', async () => {
     await start('#what')
