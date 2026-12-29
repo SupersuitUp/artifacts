@@ -330,6 +330,8 @@ export function createStateRoutes(ctx: StateRoutesContext) {
     if ((isComments || isAsks) && recipient && op !== 'remove' && windowClosed(recipient)) return json({ error: FEEDBACK_CLOSED, closed: true }, 403)
     const as = whoWrites(a, slot, { reader, admin: isOwner(reader), link: recipient })
     // A page that is still open in one tab, while somebody else came into this browser in another.
+    // Where a sign-in is what is missing, that is the answer: theirs may have ended, and it brings them back.
+    if (typeof b.who === 'string' && !as.may) return json({ error: 'sign in to answer', signIn }, 401)
     if (typeof b.who === 'string' && b.who !== as.name) return json({ error: 'this page was opened by somebody else; load it again' }, 403)
     let setCookie: string | null = null
     let writer: Writer

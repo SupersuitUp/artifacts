@@ -236,7 +236,7 @@ ${ASK},${ASK}>form{max-height:min(86vh,calc(var(--ask-room,100vh) - 24px))}
 ${ASK}[open]>form{display:flex;flex-direction:column}
 ${ASK} [data-ask-words]{flex:0 1 auto;min-height:0;overflow:hidden auto;overscroll-behavior:contain;padding:0 24px 8px;display:flex;flex-direction:column;gap:12px}
 ${ASK} [data-ask-words]>*{flex:none;margin:0}
-${ASK} [data-ask-who]{color:var(--soft)}
+${ASK} :is([data-ask-who],[data-ask-other]){color:var(--soft)}
 ${ASK} [data-ask-about] b{font-weight:600}
 ${ASK} [data-ask-move]{align-self:flex-start;min-height:44px;text-decoration:underline;text-underline-offset:3px}
 ${ASK} :is(textarea,input){display:block;width:100%;margin:0;padding:12px 16px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:inherit;font:inherit;line-height:1.45;resize:none}

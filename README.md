@@ -1013,16 +1013,20 @@ place.
 - **The doors are those of the page's comments** (`comments:`, `comments_visible:`, `comment_name:`, reader
   links, the feedback window, a password). The box says who gets the question, as those settings have it. With
   comments off nothing is ever sent, and the box says that. Where a sign-in is needed, the question is kept and
-  the box links to the sign-in; it is sent when the reader is back. The page and the state route ask one function
+  the box links to the sign-in; it is sent when the reader comes back from it, in the same tab. The page and the state route ask one function
   who may write (`whoWrites`), so the box never says that a question waits while it leaves. One that waited is not
   sent after feedback closed.
 - **It says "Sent" only after the page said yes.** With no network, it waits and is sent when the browser is back online, when the
   reader comes back to the tab, or when the deck is opened again.
 - **Sent once.** One tab sends at a time. When no answer came, or the browser is too full to write down that a
-  question left, the page is asked for the reader's own comments before anything is sent. Three cases are left in
-  which one can go twice: a reader with no sign-in and no link of their own, whose first ever comment on the host
-  arrived and whose answer was lost; two tabs that send in the same moment, in a browser without `navigator.locks`;
-  and a second try while the page still works on the first.
+  question left, the page is asked for the reader's own comments before anything is sent. These cases are left in
+  which one can go twice:
+  - two tabs send in the same moment, in a browser without `navigator.locks`;
+  - it arrived and its answer was lost, and then one of these: the reader has no sign-in and no link of their own,
+    and it was their first comment on the host or the browser keeps no cookie; the page still works on the first try
+    when it is asked; the reader signs in before the next try, on a page that takes comments from anybody; the
+    comment was edited or removed before the next try; or somebody else signs in or out of the same browser in the
+    moment between that asking and the send.
 - **The last slide lists them**, oldest first, with one Copy for all of them. A question whose slide is gone keeps
   the title it had. The presenter's notes list the same questions.
 - **What is typed stays** when the box closes, on another slide, and after a reload
@@ -1032,9 +1036,14 @@ place.
 - **They belong to who wrote them.** A kept question and the words not sent yet are shown and sent only where the
   deck is opened by that same link or account, so on a shared computer the next person neither sees nor sends them.
   The browser holds a short hash for whose they are, never the link or an email. The state route refuses a question
-  whose page was opened by somebody else (`who` in the request).
+  whose page was opened by somebody else (`who` in the request); where a sign-in is what is missing, it says that.
   - What is written before a sign-in goes to whoever signs in from that same visit: the same tab, within half an
-    hour of leaving it. After that nobody is shown it and it is never sent.
+    hour of leaving it. After that nobody is shown it and it is never sent. The box says this before a word is
+    written.
+  - Somebody who is not signed in is told in one line, in the box and on the last slide, that a question written
+    here was not sent because its writer is not signed in. The line is the same whether the writer never signed in
+    or their sign-in ended, and it says nothing of who or what. Somebody who is signed in, or opened the deck with
+    a link of their own, is not told.
   - On a page that takes comments from anybody, all who are not signed in count as one reader, as they do to the page.
   - The presenter's notes list all of them, whoever asked.
 - They are in that browser only. Each can be removed from the last slide, which does not take back the comment.

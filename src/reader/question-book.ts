@@ -7,20 +7,26 @@
 //  - the draft is taken away in the same step that keeps the question, so a second tap finds no words;
 //  - one tab sends at a time (`navigator.locks`), and reads what is kept again before each one;
 //  - a question is marked `tried` before it leaves. When no answer came, the page is asked for this reader's
-//    own comments first, and one that is there already is marked as sent and not sent again.
+//    own comments first, and one that is there already is marked as sent and not sent again. A refusal later
+//    speaks for that try only, so the mark of an earlier one stays.
 //  - where that mark cannot be written down, the page is asked before anything leaves, or each load of the
 //    deck would send it again.
-// What is left, and each can send one question twice:
+// What is left, and each can send one question twice. In all but the second, the answer to the first was lost:
 //  - a reader who is not signed in and has no link of their own is known by a cookie that comes with their
 //    first answer. If that answer is lost, or the browser keeps no cookie, the page cannot say what was theirs;
 //  - a browser with no `navigator.locks`, and two tabs that send in the same moment;
-//  - the page is asked while the first send is still being worked on.
+//  - the page is asked while the first send is still being worked on;
+//  - on a page that takes comments from anybody, the reader signs in before the next try, and the page knows
+//    them by another name than the one the first was taken under;
+//  - the comment was changed or taken off on the page before the next try, so it is not found;
+//  - somebody else signs in or out of this browser in another tab between that asking and the send after it.
 //
 // WHOSE: one browser can have several readers. What is kept, sent or not, and the words that are not sent yet
 // hold a name that says nothing (`askerOf` in routes/per-reader.ts), and are shown and sent only where the page
 // is opened by that same link or account. What somebody wrote before they signed in is theirs who signs in on
 // that visit, in that tab. On a page that takes comments from anybody, all who are not signed in are one reader,
 // as they are to the page itself. One with no name on it is nobody's here. The presenter's notes list all.
+// Somebody who is not signed in is told that one waits (`others`), and not whose it is or what it says.
 import { COMMENTS_SLOT, type CommentValue } from '../artifacts/comments.js'
 import { MAX_QUOTE_CHARS } from '../artifacts/anchor.js'
 import type { Whose } from '../routes/per-reader.js'
@@ -47,6 +53,8 @@ export type Question = About & {
   entry?: string
   /** Who wrote it, in a name that says nothing. Before a sign-in it ends with `~` and the visit. */
   whose?: string
+  /** Its writer is known by a sign-in, and not by a link. */
+  signs?: true
 }
 export type Draft = About & { text: string; whose?: string }
 /** What the book knows of its reader. `signsInFirst`: nothing is taken from them until they sign in.
@@ -72,12 +80,12 @@ export function questionsIn(raw: string | null): Question[] {
   const all = parse(raw)
   return (Array.isArray(all) ? all : []).flatMap((q: unknown): Question[] => {
     const about = aboutIn(q)
-    const { id, at, text, sent, version, by, here, tried, entry, whose } = Object(q) as Record<string, unknown>
+    const { id, at, text, sent, version, by, here, tried, entry, whose, signs } = Object(q) as Record<string, unknown>
     if (!about || typeof id !== 'string' || typeof text !== 'string' || !text.trim()) return []
     return [{
       id, at: typeof at === 'string' ? at : '', ...about, text, sent: sent === true, version: Number.isInteger(version) ? version as number : 1,
       ...(typeof by === 'string' ? { by } : {}), ...(here === true ? { here } : {}), ...(tried === true ? { tried } : {}), ...(typeof entry === 'string' ? { entry } : {}),
-      ...(typeof whose === 'string' ? { whose } : {}),
+      ...(typeof whose === 'string' ? { whose } : {}), ...(signs === true ? { signs } : {}),
     }]
   })
 }
@@ -131,27 +139,51 @@ export function questionBook(pageId: string, { who, signsInFirst = false, needsN
   const isMine = ({ whose }: { whose?: string }) => whose !== undefined && (who.is === 'unsigned' && !signsInFirst ? whose.startsWith(`${who.name}~`) : whose === me)
   /** A browser can refuse it all from the start, and a full one refuses what is too long. */
   const stores = (() => { try { localStorage.setItem('artifact_try', '1'); localStorage.removeItem('artifact_try'); return true } catch { return false } })()
-  /** What this browser would not store, held until the page closes. */
-  const held = new Map<string, string | null>()
+  /** What this browser would not store, held until the page closes or there is room: the questions this tab
+   *  added, changed or took off (null), and its draft. Other tabs write to the disk meanwhile, so what is held
+   *  is put over what is there now, one question at a time. */
+  const held = new Map<string, { q: Question | null; added: boolean }>()
+  let heldDraft: string | null | undefined
   const listeners = new Set<() => void>()
-  const get = (key: string): string | null => {
-    if (held.has(key)) return held.get(key)!
-    try { return localStorage.getItem(key) } catch { return null }
-  }
-  const put = (key: string, value: string | null) => {
+  const onDisk = (key: string): string | null => { try { return localStorage.getItem(key) } catch { return null } }
+  /** False when the disk refused it. */
+  const store = (key: string, value: string | null): boolean => {
     try {
       if (value === null) localStorage.removeItem(key)
       else localStorage.setItem(key, value)
-      held.delete(key)
-    } catch { held.set(key, value) }
+      return true
+    } catch { return false }
+  }
+  const read = (): Question[] => {
+    const all = questionsIn(onDisk(KEPT))
+    if (!held.size) return all
+    const there = new Set(all.map((q) => q.id))
+    return [
+      // One that another tab sent is sent, and one that it took off is gone.
+      ...all.flatMap((q) => { const mine = held.get(q.id); return !mine || q.sent ? [q] : mine.q ? [mine.q] : [] }),
+      ...[...held].flatMap(([id, { q, added }]) => (q && added && !there.has(id) ? [q] : [])),
+    ]
+  }
+  const write = (all: Question[]) => {
+    const before = new Map(read().map((q) => [q.id, JSON.stringify(q)]))
+    if (store(KEPT, all.length ? JSON.stringify(all) : null)) held.clear()
+    else {
+      for (const q of all) if (before.get(q.id) !== JSON.stringify(q)) held.set(q.id, { q, added: held.get(q.id)?.added ?? !before.has(q.id) })
+      const now = new Set(all.map((q) => q.id))
+      for (const id of before.keys()) if (!now.has(id)) held.set(id, { q: null, added: false })
+    }
     listeners.forEach((hear) => hear())
   }
-  const read = () => questionsIn(get(KEPT))
-  const write = (all: Question[]) => put(KEPT, all.length ? JSON.stringify(all) : null)
+  const keptNow = () => (held.size ? JSON.stringify(read()) : onDisk(KEPT))
+  const drafts = () => (heldDraft === undefined ? onDisk(DRAFT) : heldDraft)
+  const putDraft = (value: string | null) => {
+    heldDraft = store(DRAFT, value) ? undefined : value
+    listeners.forEach((hear) => hear())
+  }
   const draftOf = (raw: string | null): Draft | null => draftsIn(raw).find(isMine) ?? null
-  /** All drafts with this one in place of the reader's own. */
+  /** All drafts, the others' as they are on the disk, with this one in place of the reader's own. */
   const draftsWith = (draft: Draft | null) => {
-    const all = [...draftsIn(get(DRAFT)).filter((d) => !isMine(d)), ...(draft?.text ? [{ ...draft, whose: me }] : [])]
+    const all = [...draftsIn(onDisk(DRAFT)).filter((d) => !isMine(d)), ...(draft?.text ? [{ ...draft, whose: me }] : [])]
     return all.length ? JSON.stringify(all) : null
   }
   /** False when that question is gone, or was sent meanwhile. */
@@ -186,19 +218,19 @@ export function questionBook(pageId: string, { who, signsInFirst = false, needsN
       const landed = (a: Answer) => {
         mark(q.id, { sent: true, tried: undefined, entry: entryIn(a, q, new Set(all.map((x) => x.entry))) })
         // Its words were left on the disk because the question did not fit there.
-        if (held.has(DRAFT)) put(DRAFT, get(DRAFT))
+        if (heldDraft !== undefined) putDraft(draftsWith(draftOf(heldDraft)))
       }
       if (!mark(q.id, { tried: true })) continue
-      if (q.tried || held.has(KEPT)) {
+      if (q.tried || held.size) {
         const seen = await call()
         if (seen.status !== 200) return stopOf(seen)
         if (entryIn(seen, q, new Set(all.map((x) => x.entry)))) { landed(seen); continue }
       }
       const answer = await call(commentOf(q))
       if (answer.status >= 200 && answer.status < 300) { landed(answer); continue }
-      // With no answer, or a broken one, it may be there. A refusal says that it is not.
+      // With no answer, or a broken one, it may be there. A refusal says that this try is not, and no more.
       if (!answer.status || answer.status >= 500) return stopOf(answer)
-      mark(q.id, { tried: undefined })
+      mark(q.id, { tried: q.tried })
       why = stopOf(answer)
       if (answer.status !== 400) return why
       refused.add(q.id)
@@ -212,23 +244,26 @@ export function questionBook(pageId: string, { who, signsInFirst = false, needsN
   let again = false
 
   return {
-    kept: () => get(KEPT),
-    draft: () => get(DRAFT),
+    kept: keptNow,
+    draft: drafts,
     /** This reader's own, of what `kept` and `draft` gave. */
     mine: (raw: string | null): Question[] => questionsIn(raw).filter(isMine),
     draftOf,
+    /** True where a sign-in is what somebody else's question waits for, and this reader is not signed in. It can
+     *  be their own, from another visit. Whoever is signed in, or has a link of their own, is not told. */
+    others: (raw: string | null): boolean => who.is === 'unsigned' && questionsIn(raw).some((q) => waits(q) && !!q.signs && !isMine(q)),
     /** False when what is kept goes with the page, because this browser stores nothing. */
-    stays: () => stores && !held.has(KEPT),
+    stays: () => stores && !held.size,
     /** The reader has signed in: what was written before that on this visit is theirs. */
     signedIn: () => {
       if (who.is !== 'account') return
       const early = ({ whose }: { whose?: string }) => !!whose?.endsWith(before)
       const all = read()
       if (all.some(early)) write(all.map((q) => (early(q) ? { ...q, whose: me } : q)))
-      const words = draftsIn(get(DRAFT)).filter(early)
+      const words = draftsIn(drafts()).filter(early)
       if (!words.length) return
-      const old = draftOf(get(DRAFT))
-      put(DRAFT, JSON.stringify([...draftsIn(get(DRAFT)).filter((d) => !early(d) && !isMine(d)),
+      const old = draftOf(drafts())
+      putDraft(JSON.stringify([...draftsIn(drafts()).filter((d) => !early(d) && !isMine(d)),
         { ...words.at(-1)!, text: [...(old ? [old] : []), ...words].map((d) => d.text).join('\n\n'), whose: me }]))
     },
     listen: (hear: () => void) => {
@@ -238,10 +273,10 @@ export function questionBook(pageId: string, { who, signsInFirst = false, needsN
       window.addEventListener('pagehide', visit.goesOn)
       return () => { listeners.delete(hear); window.removeEventListener('storage', other); window.removeEventListener('pagehide', visit.goesOn) }
     },
-    write: (draft: Draft) => put(DRAFT, draftsWith(draft)),
+    write: (draft: Draft) => putDraft(draftsWith(draft)),
     /** Keeps the draft as a question, and gives its id. Null with no words in it, or too many, or no room. */
     keep: (version: number, { by, here }: { by?: string; here?: boolean } = {}): string | null => {
-      const draft = draftOf(get(DRAFT))
+      const draft = draftOf(drafts())
       const text = draft?.text.trim()
       if (!draft || !text || text.length > MOST_CHARS) return null
       const all = read()
@@ -250,10 +285,10 @@ export function questionBook(pageId: string, { who, signsInFirst = false, needsN
       if (full && oldest < 0) return null
       const id = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
       const rest = all.filter((_, i) => i !== oldest)
-      write([...rest, { id, at: new Date().toISOString(), ...draft, text, whose: me, sent: false, version, ...(by ? { by } : {}), ...(here ? { here } : {}) }])
+      write([...rest, { id, at: new Date().toISOString(), ...draft, text, whose: me, sent: false, version, ...(by ? { by } : {}), ...(here ? { here } : {}), ...(who.is !== 'link' ? { signs: true as const } : {}) }])
       visit.goesOn()
       // Where the question did not fit on the disk, its words stay there, and are gone from the box only.
-      if (held.has(KEPT) && !held.has(DRAFT)) { held.set(DRAFT, draftsWith(null)); listeners.forEach((hear) => hear()) } else put(DRAFT, draftsWith(null))
+      if (held.size && heldDraft === undefined) { heldDraft = draftsWith(null); listeners.forEach((hear) => hear()) } else putDraft(draftsWith(null))
       return id
     },
     remove: (id: string) => write(read().filter((q) => q.id !== id)),

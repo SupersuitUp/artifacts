@@ -55,7 +55,7 @@ const EVERYONE = ' Everyone who can open this deck can read it.'
 function whoGetsIt(ask: DeckAsk, stays: boolean): string {
   if (ask.comments === 'off') return `This deck sends no questions. Yours is ${keptWhere(stays)}, and you can copy it from the last slide.`
   if (isClosed(ask)) return `Feedback on this draft is closed. Your question is ${keptWhere(stays)}, and you can copy it from the last slide.`
-  const goes = !ask.canSend ? `It goes to ${ask.ownerName} once you are signed in. Until then it is ${keptWhere(stays)}.`
+  const goes = !ask.canSend ? `It goes to ${ask.ownerName} if you sign in now, from this tab. Until then it is ${keptWhere(stays)}.`
     : ask.own ? "It goes in this page's comments, with the slide it is about."
     : `It goes to ${ask.ownerName}, with the slide it is about.`
   return ask.everyoneSees ? goes + EVERYONE : goes
@@ -63,14 +63,17 @@ function whoGetsIt(ask: DeckAsk, stays: boolean): string {
 /** The same beside the button, for a phone whose keyboard leaves no room for it over the field. */
 function whoInShort(ask: DeckAsk, stays: boolean): string {
   if (ask.comments === 'off' || isClosed(ask)) return stays ? 'Kept on this device only.' : 'Kept until you close this page.'
-  const goes = ask.canSend ? (ask.own ? "Goes in this page's comments." : `Goes to ${ask.ownerName}.`) : `Goes to ${ask.ownerName} once you sign in.`
+  const goes = ask.canSend ? (ask.own ? "Goes in this page's comments." : `Goes to ${ask.ownerName}.`) : `Goes to ${ask.ownerName} if you sign in now, from this tab.`
   return ask.everyoneSees ? goes + EVERYONE : goes
 }
-/** Why a question is still here. */
-function whyKept(why: Stop, stays: boolean): string {
+/** For who is not signed in, of one that waits for somebody's sign-in: theirs from another visit, or not theirs.
+ *  It does not say which. */
+const OTHERS = 'A question written here was not sent, because its writer is not signed in. If it is yours, sign in or ask it again.'
+/** Why a question is still here. `unsigned`: it goes with a sign-in on this visit only (question-book.ts). */
+function whyKept(why: Stop, stays: boolean, unsigned: boolean): string {
   const kept = stays ? 'Kept on this device.' : 'Kept until you close this page.'
   if (why === 'away') return `${kept} It will be sent when you are back online.`
-  if (why === 'sign-in') return `${kept} Sign in to send it.`
+  if (why === 'sign-in') return `${kept} ${unsigned ? 'Sign in now, from this tab, to send it.' : 'Sign in to send it.'}`
   if (why === 'closed') return `${kept} Feedback on this draft is closed, so it was not sent.`
   if (why === 'name') return `${kept} It needs your first name to be sent. The last slide asks for it.`
   if (why === 'busy') return `${kept} Too many were sent from here just now. Try again in a minute.`
@@ -95,6 +98,7 @@ export function DeckQuestions({ pageId, places, ask, onDrawn, onOpen }: { pageId
   const book = useMemo(() => questionBook(pageId, { who: { name, is }, signsInFirst, needsName }), [pageId, name, is, signsInFirst, needsName])
   const kept = useSyncExternalStore(book.listen, book.kept)
   const questions = useMemo(() => book.mine(kept), [book, kept])
+  const others = useMemo(() => ask.comments !== 'off' && !isClosed(ask) && book.others(kept), [ask, book, kept])
   const [busy, setBusy] = useState(false)
   const [why, setWhy] = useState<Stop | null>(null)
 
@@ -118,11 +122,11 @@ export function DeckQuestions({ pageId, places, ask, onDrawn, onOpen }: { pageId
     return () => { window.removeEventListener('online', send); document.removeEventListener('visibilitychange', seen) }
   }, [book, send])
 
-  const shared = { ask, book, places, questions, busy, why, send }
+  const shared = { ask, book, places, questions, others, busy, why, send }
   return <><Box pageId={pageId} {...shared} onOpen={onOpen} /><Asked {...shared} onDrawn={onDrawn} /></>
 }
 type OnOpen = (onBack: () => void) => (() => void) | undefined
-type Shared = { ask: DeckAsk; book: ReturnType<typeof questionBook>; places: DeckOutline[]; questions: Question[]; busy: boolean; why: Stop | null; send: () => Promise<void> }
+type Shared = { ask: DeckAsk; book: ReturnType<typeof questionBook>; places: DeckOutline[]; questions: Question[]; others: boolean; busy: boolean; why: Stop | null; send: () => Promise<void> }
 
 /** The way to send what waits: a sign-in, or another try. */
 const Again = ({ ask, why, send }: Pick<Shared, 'ask' | 'why' | 'send'>) =>
@@ -138,7 +142,7 @@ function reveal(el: Element | null) {
   words.scrollTop += Math.min(field.top - all.top, Math.max(0, field.bottom + 8 - all.bottom))
 }
 
-function Box({ pageId, ask, book, places, questions, busy, why, send, onOpen }: Shared & { pageId: string; onOpen: OnOpen }) {
+function Box({ pageId, ask, book, places, questions, others, busy, why, send, onOpen }: Shared & { pageId: string; onOpen: OnOpen }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const pressed = useRef<EventTarget | null>(null)
@@ -152,6 +156,7 @@ function Box({ pageId, ask, book, places, questions, busy, why, send, onOpen }: 
   const [last, setLast] = useState<string | null>(null)
   const [wrong, setWrong] = useState<string | null>(null)
 
+  const { is } = ask.who
   const text = draft?.text ?? ''
   const about = draft ?? here
   const over = isClosed(ask)
@@ -225,7 +230,7 @@ function Box({ pageId, ask, book, places, questions, busy, why, send, onOpen }: 
 
   const says = wrong ?? (tooMany > 0 ? `This is ${tooMany} characters too long. The most is ${MOST_CHARS}.`
     : !mine ? '' : mine.sent ? (ask.own ? "It is in this page's comments." : `Sent to ${ask.ownerName}.`)
-    : busy && waits(mine) ? 'Sending' : why && waits(mine) ? whyKept(why, book.stays())
+    : busy && waits(mine) ? 'Sending' : why && waits(mine) ? whyKept(why, book.stays(), is === 'unsigned')
     : book.stays() ? 'Kept on this device. The last slide lists it.' : 'Kept until you close this page. The last slide lists it.')
   const place = (a: About) => slideOf(places, a)
   return (
@@ -245,6 +250,7 @@ function Box({ pageId, ask, book, places, questions, busy, why, send, onOpen }: 
             onChange={(e) => write(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit(e) }} />
           {askName ? <input value={name} style={{ ...NO_ZOOM_FONT, fontSize: 17 }} maxLength={MAX_COMMENT_NAME_CHARS} autoComplete="name" aria-label="Your name"
             placeholder={ask.requireName ? 'Your first name' : 'Your name, if you want to say it'} onChange={(e) => { setName(e.target.value); setWrong(null) }} /> : null}
+          {others ? <p data-ask-other="">{OTHERS}</p> : null}
         </div>
         <div data-ask-send="">
           <p data-ask-short="">{whoInShort(ask, book.stays())}</p>
@@ -268,7 +274,7 @@ function WhoAsks({ onName }: { onName: (by: string) => void }) {
 }
 
 /** The list on the last slide, oldest first. Nothing is there until something was asked. */
-function Asked({ ask, book, places, questions, busy, why, send, onDrawn }: Shared & { onDrawn: () => void }) {
+function Asked({ ask, book, places, questions, others, busy, why, send, onDrawn }: Shared & { onDrawn: () => void }) {
   const [on, setOn] = useState<HTMLElement | null>(null)
   const [told, setTold] = useState<'copied' | 'refused' | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
@@ -276,19 +282,20 @@ function Asked({ ask, book, places, questions, busy, why, send, onDrawn }: Share
   /** The row that was taken off, so that the focus goes on from there. */
   const gone = useRef<number | null>(null)
   const any = questions.length > 0
+  const says = any || others
   const lastSlide = places.at(-1)!.id
 
   // The server drew the slide, and a page with no script has no questions.
   useEffect(() => {
-    const slide = any ? document.getElementById(lastSlide)?.querySelector('.in') : null
+    const slide = says ? document.getElementById(lastSlide)?.querySelector('.in') : null
     if (!slide) return
     const box = document.createElement('div')
     box.setAttribute('data-deck-asked', '')
     slide.append(box)
     setOn(box)
     return () => { box.remove(); setOn(null) }
-  }, [any, lastSlide])
-  useEffect(onDrawn, [on, questions, told, busy, why])
+  }, [says, lastSlide])
+  useEffect(onDrawn, [on, questions, others, told, busy, why])
 
   useEffect(() => {
     const at = gone.current
@@ -313,7 +320,9 @@ function Asked({ ask, book, places, questions, busy, why, send, onDrawn }: Share
 
   const stays = book.stays()
   const takes = ask.comments !== 'off' && ask.canSend && !isClosed(ask)
-  if (!on || !any) return null
+  if (!on || !says) return null
+  const other = others ? <p>{OTHERS} <Again ask={ask} why="sign-in" send={send} /></p> : null
+  if (!any) return createPortal(other, on)
   return createPortal(
     <>
       <h3>Questions so far</h3>
@@ -330,7 +339,8 @@ function Asked({ ask, book, places, questions, busy, why, send, onDrawn }: Share
           </li>
         ))}
       </ol>
-      {questions.some(waits) && ask.comments !== 'off' && !busy && why ? <p>{whyKept(why, book.stays())} <Again ask={ask} why={why} send={send} /></p> : null}
+      {questions.some(waits) && ask.comments !== 'off' && !busy && why ? <p>{whyKept(why, book.stays(), ask.who.is === 'unsigned')} <Again ask={ask} why={why} send={send} /></p> : null}
+      {other}
       {questions.length >= MOST_KEPT && questions.some((q) => q.sent) ? <p>{`This device keeps ${MOST_KEPT} questions. A new one takes the place of the oldest that was sent.`}</p> : null}
       <button type="button" data-asked-copy="" onClick={() => void copied(all).then((ok) => setTold(ok ? 'copied' : 'refused'))}>Copy</button>
       <span role="status">{told === 'copied' ? 'Copied' : told === 'refused' ? 'Your browser did not let this page copy. Select the words here and copy them.' : ''}</span>

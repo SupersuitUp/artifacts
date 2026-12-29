@@ -457,6 +457,22 @@ for (const name of opts.hub ? [] : opts.browser.split(',')) {
       }
     }
 
+    // Somebody comes back who is not signed in, and a question here waits for a sign-in: one line says so.
+    await tab.evaluate(() => localStorage.setItem('artifact_questions:abcd2345', JSON.stringify([{ id: 'a', at: '', place: 'what', slide: 2, title: '', text: 'Nobody reads this', sent: false, version: 8, whose: 'somebody', signs: true }])))
+    await go('signs-on#words')
+    await tab.click('[data-deck-ask]')
+    if (w < 600) await tab.evaluate((l) => window.__keyboard(l), height === 568 ? 230 : 300)
+    const line = await tab.evaluate((sel) => { const p = document.querySelector(`${sel} [data-ask-other]`); p?.scrollIntoView({ block: 'end' }); const r = p?.getBoundingClientRect(), all = p?.closest('[data-ask-words]').getBoundingClientRect(); return r ? { toItsEnd: r.bottom <= all.bottom + 1 && all.height > 40, over: document.documentElement.scrollWidth - innerWidth } : null }, BOX)
+    check(at('a line for one that waits, in the box'), [...same('the line', line, { toItsEnd: true, over: 0 }), ...await tab.evaluate(STANDING, `${BOX} [data-ask-send] :is(button, a)`)])
+    await picture(tab, `${w}-other-box`)
+    await tab.keyboard.press('Escape')
+    if (w < 600) await tab.evaluate((h) => window.__keyboard(h), height)
+    await tab.keyboard.press('End')
+    await tab.locator('section.s.on [data-deck-asked] a').scrollIntoViewIfNeeded()
+    const slide = await tab.evaluate(() => ({ list: !!document.querySelector('[data-deck-asked] li'), words: document.body.textContent.includes('Nobody reads this'), over: document.documentElement.scrollWidth - innerWidth }))
+    check(at('and on the last slide'), [...same('it has', slide, { list: false, words: false, over: 0 }), ...await tab.evaluate(STANDING, 'section.s.on [data-deck-asked] a')])
+    await picture(tab, `${w}-other-slide`)
+
     // An ordinary slide in each look, for the pictures.
     if (opts.out) for (const mode of ['light', 'dark']) {
       const look = await open(`talk-${mode}-on#what`, w, height)

@@ -20,7 +20,7 @@ import { memoryArtifactStore } from '../routes/test-config.js'
 import { DeckBar } from './deck-bar.js'
 import { DeckNotes } from './deck-notes.js'
 import type { DeckAsk } from './deck-questions.js'
-import { MOST_CHARS, MOST_KEPT, questionBook, type Question } from './question-book.js'
+import { MOST_CHARS, MOST_KEPT, questionBook, questionsIn, type Question } from './question-book.js'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 // The first test also loads the player, which takes a while on a busy computer.
@@ -76,6 +76,7 @@ const server = async (url: string, init: RequestInit = {}) => {
   return r
 }
 const comments = async () => (await state.entries(page.id)).map((e) => e.value as CommentValue)
+const questionsOf = (raw: string | null) => questionsIn(raw).map((q) => [q.text, q.sent])
 const posts = () => left.filter((r) => r.method === 'POST').length
 
 // ---- the browser ----
@@ -201,7 +202,7 @@ describe('the box', () => {
   it.each<[string, Partial<DeckAsk>, string]>([
     ['every reader', { everyoneSees: true }, 'It goes to Dana, with the slide it is about. Everyone who can open this deck can read it.'],
     ['nobody', { comments: 'off', canSend: false }, 'This deck sends no questions. Yours is kept on this device, and you can copy it from the last slide.'],
-    ['readers who are signed in', { comments: 'signed-in', canSend: false, known: false }, 'It goes to Dana once you are signed in. Until then it is kept on this device.'],
+    ['readers who are signed in', { comments: 'signed-in', canSend: false, known: false }, 'It goes to Dana if you sign in now, from this tab. Until then it is kept on this device.'],
     ['nobody any more', { closesAt: '2020-01-01T00:00:00Z' }, 'Feedback on this draft is closed. Your question is kept on this device, and you can copy it from the last slide.'],
     ['the owner', { own: true }, "It goes in this page's comments, with the slide it is about."],
   ])('says only what the page\'s setting makes true: %s', async (_who, over, words) => {
@@ -273,6 +274,46 @@ describe('a question', () => {
     expect(await comments()).toHaveLength(1)
     expect(kept()[0]).toMatchObject({ sent: true })
   })
+  /** Ana's question arrived and its answer did not. Then the page refuses another try of it. */
+  const refusedLater = async (now: string, says: string) => {
+    fate = ['lost']
+    await open('#what', { comments: 'signed-in' })
+    await asks('Does it break?')
+    jar = now
+    act(() => { window.dispatchEvent(new Event('online')) })
+    await settle(20)
+    expect($('[data-deck-asked]').textContent).toContain(says)
+    expect(kept()[0]).toMatchObject({ sent: false, tried: true })
+    await leave()
+  }
+  const oneOfAnas = async () => {
+    jar = signedIn('Ana')
+    await open('#end', { comments: 'signed-in' })
+    await settle(20)
+    expect(listed()).toEqual(['Does it break?Slide 2, An AI that knows your work. Sent'])
+    expect(await comments()).toHaveLength(1)
+  }
+  it('that arrived, and was refused later because somebody else came into this browser, is not sent again', async () => {
+    await refusedLater(signedIn('Ben'), 'Load this page again to send it.')
+    await oneOfAnas()
+  })
+  it('that arrived, and was refused later because the sign-in ended, says so, and is not sent again', async () => {
+    serve('signed-in')
+    await refusedLater('', 'Kept on this device. Sign in to send it. Sign in')
+    await oneOfAnas()
+  })
+  it('that did not arrive, and was refused later, is sent once', async () => {
+    offline = true
+    await open('#what', { comments: 'signed-in' })
+    await asks('Does it break?')
+    offline = false
+    jar = signedIn('Ben')
+    act(() => { window.dispatchEvent(new Event('online')) })
+    await settle(20)
+    expect(await comments()).toHaveLength(0)
+    await leave()
+    await oneOfAnas()
+  })
   it('that says the same as an earlier one is still sent', async () => {
     await open()
     await asks('Why?')
@@ -313,7 +354,7 @@ describe('a question', () => {
     type('Does it break?')
     await sendIt()
     expect(kept()[0]).toMatchObject({ text: 'Does it break?', sent: false })
-    expect(says()).toBe('Kept on this device. Sign in to send it. Sign in')
+    expect(says()).toBe('Kept on this device. Sign in now, from this tab, to send it. Sign in')
     expect(new URL($<HTMLAnchorElement>('[data-ask-send] a').href).searchParams.get('to')).toBe(location.href)
     expect(await comments()).toHaveLength(0)
     await leave()
@@ -526,16 +567,64 @@ describe('whose a question is', () => {
     await nothingOfAnas()
     expect(await comments()).toEqual([])
     await leave()
-    jar = ''
-    await open('#end', NEEDS)
-    await nothingOfAnas()
-    await leave()
     disk.clear()
     await before()
     await signIn()
     expect(listed()).toEqual(['Does it break?Slide 2, An AI that knows your work. Sent'])
     await ask()
     expect(field().value).toBe('And if')
+  })
+  const WAITS = 'A question written here was not sent, because its writer is not signed in. If it is yours, sign in or ask it again.'
+  /** All that the box and the last slide say to who opens the deck now. */
+  const told = async () => {
+    await open('#end', NEEDS)
+    const slide = $('[data-deck-asked]')?.textContent ?? null
+    await ask()
+    const inBox = $('[data-ask-other]')?.textContent ?? null
+    expect(field().value).toBe('')
+    const all = document.body.innerHTML
+    await leave()
+    return { slide, inBox, all }
+  }
+  it('written before a sign-in that never came, or after one that ended, says one line to who is not signed in, and nothing of whose or what', async () => {
+    serve('signed-in')
+    const written: [string, Partial<DeckAsk>][] = [['', NEEDS], [signedIn('Ana'), { comments: 'signed-in' }]]
+    const said = []
+    for (const [who, over] of written) {
+      disk.clear()
+      jar = who
+      offline = true
+      await open('#what', over)
+      await asks('Does it break?')
+      await leave()
+      tab.clear()
+      offline = false
+      jar = ''
+      const { slide, inBox, all } = await told()
+      expect(all).not.toContain('Does it break?')
+      for (const name of ['Ana', kept()[0].whose!]) expect(all).not.toContain(name)
+      said.push([slide, inBox])
+    }
+    // The same for both, so that nobody learns which of them it was.
+    expect(said).toEqual([[`${WAITS} Sign in`, WAITS], [`${WAITS} Sign in`, WAITS]])
+    expect(await comments()).toEqual([])
+    // Nor does somebody who is signed in, or who has a link of their own.
+    for (const who of [account('Ben'), { name: askerOf(page.id, { rid: 'other' }), is: 'link' as const }]) {
+      await open('#end', { who, comments: 'signed-in' })
+      expect($('[data-deck-asked]')).toBeNull()
+      await ask()
+      expect($('[data-ask-other]')).toBeNull()
+      await leave()
+    }
+  })
+  it('that line is not there for one with a link of its writer\'s own, one that was sent, or where a sign-in would not send it', async () => {
+    const q = { at: '', ...PLACE, text: 'Why?', version: 3, id: 'a', whose: account('Ana').name }
+    for (const [one, over] of [[{ ...q, sent: false }, NEEDS], [{ ...q, sent: true, signs: true }, NEEDS], [{ ...q, sent: false, signs: true }, { ...NEEDS, comments: 'off' }], [{ ...q, sent: false, signs: true }, { ...NEEDS, closesAt: '2020-01-01T00:00:00Z' }]] as [object, Partial<DeckAsk>][]) {
+      localStorage.setItem(KEY, JSON.stringify([one]))
+      await open('#end', over)
+      expect($('[data-deck-asked]')).toBeNull()
+      await leave()
+    }
   })
   it('a tab that was left for half an hour is another visit', async () => {
     serve('signed-in')
@@ -641,6 +730,48 @@ describe('what the page would refuse, and a browser that stores little', () => {
     expect(await comments()).toHaveLength(1)
     expect(disk.has(DRAFT)).toBe(false)
   })
+  it('a tab that held its list while the disk was full takes nothing from the other tabs once there is room', () => {
+    const PLACE = { place: 'what', slide: 2, title: 'An AI that knows your work' }
+    const tabs = [questionBook(page.id, { who: account('Ana') }), questionBook(page.id, { who: account('Ben') })]
+    const asksIn = (b: (typeof tabs)[0], text: string) => { b.write({ ...PLACE, text }); return b.keep(3)! }
+    const [one, two] = tabs
+    const old = asksIn(two, 'An old one')
+    const gone = asksIn(one, 'One that goes')
+    const off = asksIn(one, 'Taken off in the full tab')
+    full((k) => k === KEY)
+    asksIn(one, 'Held')
+    one.sign(gone, 'Ana')
+    one.remove(off)
+    expect(one.stays()).toBe(false)
+    expect(one.mine(one.kept()).map((q) => q.text)).toEqual(['One that goes', 'Held'])
+    vi.stubGlobal('localStorage', storing(disk))
+    asksIn(two, 'From the other tab')
+    two.remove(gone)
+    two.write({ ...PLACE, text: 'Half a thought' })
+    // Another tab of it sent one meanwhile, and the full tab sees that too.
+    localStorage.setItem(KEY, JSON.stringify(kept().map((q) => (q.id === old ? { ...q, sent: true } : q))))
+    expect(questionsOf(one.kept())).toEqual([['An old one', true], ['From the other tab', false], ['Held', false]])
+    asksIn(one, 'With room again')
+    expect(one.stays()).toBe(true)
+    expect(questionsOf(JSON.stringify(kept()))).toEqual([['An old one', true], ['From the other tab', false], ['Held', false], ['With room again', false]])
+    expect(two.draftOf(two.draft())?.text).toBe('Half a thought')
+  })
+  it('a question that another tab sent is not sent again by one that held it as waiting', async () => {
+    offline = true
+    await open()
+    await asks('Does it break?')
+    full((k) => k === KEY)
+    const id = kept()[0].id
+    const held = questionBook(page.id, { who: ASK.who })
+    held.sign(id, 'Ana')
+    vi.stubGlobal('localStorage', storing(disk))
+    offline = false
+    await questionBook(page.id, { who: ASK.who }).send()
+    expect(await comments()).toHaveLength(1)
+    left = []
+    await held.send()
+    expect(left).toEqual([])
+  })
   it('the box does not say "on this device" where nothing is stored', async () => {
     full(() => true)
     for (const over of [{ comments: 'off', canSend: false }, { canSend: false, known: false, who: NOBODY }, { closesAt: '2020-01-01T00:00:00Z' }] as Partial<DeckAsk>[]) {
@@ -657,7 +788,7 @@ describe('what the page would refuse, and a browser that stores little', () => {
   it('says who reads it beside the button too, for a short phone', async () => {
     await open('#what', { everyoneSees: true, canSend: false, known: false, who: NOBODY })
     await ask()
-    expect($('[data-ask-send] [data-ask-short]').textContent).toBe('Goes to Dana once you sign in. Everyone who can open this deck can read it.')
+    expect($('[data-ask-send] [data-ask-short]').textContent).toBe('Goes to Dana if you sign in now, from this tab. Everyone who can open this deck can read it.')
   })
 })
 

@@ -243,11 +243,13 @@ describe('a deck on a host that shows decks', () => {
             const send = (asker: string) => state.STATE_POST(new NextRequest(`https://artifacts.example.com/api/artifacts/${ID}/state`, { method: 'POST', body: JSON.stringify({ slot: 'comments', op: 'append', value, who: asker }), headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) } }), { params: Promise.resolve({ id: ID }) })
             const which = JSON.stringify([comments, over, link?.label, who?.name])
             expect([which, (await send(says.who.name)).status]).toEqual([which, says.canSend ? 200 : 401])
-            expect([which, (await send('somebody else')).status]).toEqual([which, 403])
+            // Somebody else's page is refused, and where a sign-in is what is missing, that is what it says.
+            const other = await send('somebody else')
+            expect([which, other.status, 'signIn' in await other.json()]).toEqual([which, says.canSend ? 403 : 401, !says.canSend])
             seen++
           }
     expect(seen).toBe(102)
-  })
+  }, 30_000)
   it('a past version of it is an ordinary page', async () => {
     const store = { ...memoryArtifactStore([{ ...rec, version: 2 }]), version: async () => ({ version: 1, at: '2026-10-11T00:00:00.000Z', markdown }) }
     const routes = createArtifactRoutes(testConfig({ store, decks: true, history: 'everyone' }))
