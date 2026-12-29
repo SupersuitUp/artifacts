@@ -141,6 +141,8 @@ headline
 1.10 1.30 hope this finds you well.
 ```
 
+## See it on [their own page][^live], in [a picture of it][^shot] or [by its address][^bare] {#web}
+
 ## Responsibilities, misunderstandings and [internationalization][^own] make a long heading {#long}
 
 When it opens a file to do a job, that file goes to the AI company as part of the conversation. Your files stay on your computer until then. This is the part that most people ask about, so it is written out in full here.
@@ -203,3 +205,31 @@ A fifth paragraph ends it. When a claim on this slide is opened and closed again
     When it is closed, the slide is where it was, and the mark that opened it has the focus.
 
     This is the last line of a page that is long on purpose.
+
+[^live]:
+    ### What Dana counted this year
+
+    ```page
+    url: https://framed.test/numbers
+    caption: Dana's numbers, on Dana's own page
+    live: yes
+    picture: numbers.svg
+    taken: 2026-12-28
+    ```
+
+    The page is Dana's, and Dana keeps it up to date.
+
+[^shot]:
+    ```page
+    caption: What Ana's customers say
+    live: no
+    picture: numbers.svg
+    taken: 2026-12-28
+    ```
+
+[^bare]:
+    ```page
+    url: https://framed.test/numbers
+    caption: Ben's price list
+    live: no
+    ```

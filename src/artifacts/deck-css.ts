@@ -187,6 +187,8 @@ ${PAGE}{position:absolute;inset:0 auto 0 0;width:min(46vw,860px);padding:0;displ
 ${PAGE}[data-open]{display:flex;z-index:1}
 ${HEAD}{flex:none;padding:20px 20px 16px 30px;border-bottom:1px solid var(--line)}
 html[data-deck-on] [data-deck] [data-claim-body]{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;padding:8px 30px 40px}
+html[data-deck-on] [data-deck] [data-claim-body]:has([data-web-page]){container-type:size}
+html[data-deck-on] [data-claim-page]:not([data-open]) [data-web-page]>figure{display:none}
 html[data-deck-on] [data-deck] [data-claim-close]{flex:none;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:var(--bg);color:inherit;display:grid;place-items:center;font-size:20px;cursor:pointer}
 html[data-deck-on] [data-deck] [data-claim-done]{display:none}
 

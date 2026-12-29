@@ -21,6 +21,7 @@ import { MAX_NOTE_CHARS, NOTES_SLOT, type Heading } from './notes-place.js'
 import { claimPagesIn, headingName, nameOf, noteTyped, withoutBrackets, type Typed } from './deck.js'
 import { isEmbedKind, parseEmbedFence } from './simulator.js'
 import { CHAT_LANG, parseChatFence } from './chat-block.js'
+import { PAGE_LANG, parsePageFence } from './page-block.js'
 import { scanVoiceNotes, TRANSCRIPT_LANG } from './voice-note.js'
 import { CHECKLIST_SLOT, assignChecklistIds, parseChecklistFence, type ChecklistBlock, type ChecklistItem, type RawChecklistBlock } from './checklist.js'
 
@@ -135,8 +136,8 @@ export function scanWidgets(body: string, offset: number):
     if (!r.ok) return r
   }
   for (const f of fences) {
-    if (f.lang !== CHAT_LANG) continue
-    const r = parseChatFence(f.value, (f.position?.start.line ?? 1) + offset)
+    if (f.lang !== CHAT_LANG && f.lang !== PAGE_LANG) continue
+    const r = (f.lang === CHAT_LANG ? parseChatFence : parsePageFence)(f.value, (f.position?.start.line ?? 1) + offset)
     if (!r.ok) return r
   }
   const voiced = scanVoiceNotes(tree, offset)
@@ -301,8 +302,9 @@ export function blocksOf(markdown: string): Map<number, string> {
       // An embed block draws a player and a caption the reader cannot comment on (data-nospeak, no
       // data-block), so it takes no anchor either.
       if (n.lang === 'links' || n.lang === NOTES_SLOT || n.lang === 'checklist' || n.lang === TRANSCRIPT_LANG || isEmbedKind(n.lang)) continue
-      // Bubbles take none either. A block that is no chat is drawn as code (render.tsx).
+      // Bubbles and a web page take none either. A block that is neither is drawn as code (render.tsx).
       if (n.lang === CHAT_LANG && parseChatFence(n.value, 0).ok) continue
+      if (n.lang === PAGE_LANG && parsePageFence(n.value, 0).ok) continue
       kind = 'code'; content = n.value
     } else continue
     const k = `${kind}\n${content}`

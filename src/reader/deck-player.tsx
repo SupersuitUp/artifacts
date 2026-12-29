@@ -107,8 +107,13 @@ const SETTLES_MS = 700
 /** How long a step back may take to arrive. A page in a frame can hold it for itself. */
 const BACK_MS = 400
 
-/** `top` is where its slide was, and null once the reader has scrolled the slide beside it. */
-type Open = { mark: HTMLElement | null; page: HTMLElement; at: string; pushed: boolean; entries: number; top: number | null; release: () => void }
+/** The deck's own steps, without those of the pages in its frames, which `history` counts too. Not every
+ *  browser has it. */
+type Steps = { currentEntry: { key: string } | null; back: () => { committed: Promise<unknown>; finished: Promise<unknown> } }
+const steps = () => (window as { navigation?: Steps }).navigation
+
+/** `entries` and `entry` are how long the history was at its own entry, and that entry's name. `top` is where its slide was, and null once the reader has scrolled the slide beside it. */
+type Open = { mark: HTMLElement | null; page: HTMLElement; at: string; pushed: boolean; entries: number; entry: string | null; top: number | null; release: () => void }
 export type Deck = {
   slide: () => string
   /** The place on the screen: its slide, or its slide and the open claim. */
@@ -179,14 +184,21 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
     if (open) {
       open.pushed = push(open.at)
       open.entries = history.length
+      open.entry = steps()?.currentEntry?.key ?? null
     } else replace(slideNow())
   }
-  const leave = () => {
+  const leave = (back: () => void) => {
     // Later, because a page in a frame can hold the event this runs in.
     leaving = setTimeout(() => {
       leaving = setTimeout(landed, BACK_MS)
-      history.back()
+      back()
     }, 0)
+  }
+  /** Steps back past every page the reader went to inside a frame. `landed` sees whether it came. */
+  const backPastFrames = () => {
+    const { committed, finished } = steps()!.back()
+    committed.catch(() => {})
+    finished.catch(() => {})
   }
 
   /** On the slide that is on, or in the claim that is open. */
@@ -223,7 +235,8 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
     settling = { slide: sectionNow(), top: was.top ?? sectionNow().scrollTop, until: performance.now() + SETTLES_MS }
     byReader = false
     if (!kept && !leaving) {
-      if (was.pushed && !framesMoved && history.length === was.entries) leave()
+      if (was.pushed && !framesMoved && history.length === was.entries) leave(() => history.back())
+      else if (was.pushed && was.entry && steps()?.currentEntry?.key === was.entry) leave(backPastFrames)
       else replace(slideNow())
     }
     announce(slideNow(), 'close')
@@ -261,7 +274,7 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
     const body = page.querySelector<HTMLElement>('[data-claim-body]')
     const n = mark?.dataset.n ?? places.find((p) => p.id === slide)?.claims.find((c) => c.id === claim)?.n
     if (n) head.dataset.n = String(n)
-    const me: Open = { mark, page, at, pushed, entries: before?.entries ?? history.length, top: before ? before.top : sectionNow().scrollTop, release: () => {} }
+    const me: Open = { mark, page, at, pushed, entries: before?.entries ?? history.length, entry: before?.entry ?? steps()?.currentEntry?.key ?? null, top: before ? before.top : sectionNow().scrollTop, release: () => {} }
     open = me
     settling = null
     byReader = false

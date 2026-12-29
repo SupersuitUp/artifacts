@@ -11,6 +11,7 @@ import type { FootnoteDefinition, FootnoteReference, Heading, Nodes, Root, RootC
 import { splitComments, WIDGET_FENCES } from './hidden-comments.js'
 import { parseChecklistFence } from './checklist.js'
 import { CHAT_LANG, parseChatFence } from './chat-block.js'
+import { PAGE_LANG, parsePageFence } from './page-block.js'
 
 export const COVER = 'cover'
 export const PLACE_NAME = /^[a-z][a-z0-9-]{0,47}$/
@@ -168,6 +169,10 @@ function sayFence(lang: string, value: string): string {
   if (lang === CHAT_LANG) {
     const chat = parseChatFence(value, 1)
     if (chat.ok) return chat.lines.map((l) => l.text).join(' ')
+  }
+  if (lang === PAGE_LANG) {
+    const page = parsePageFence(value, 1)
+    return page.ok ? page.block.caption : value
   }
   return WIDGET_FENCES.includes(lang) ? '' : value
 }

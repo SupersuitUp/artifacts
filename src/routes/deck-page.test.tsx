@@ -74,6 +74,16 @@ describe('a deck on a host that shows decks', () => {
   it('an ordinary page has no way to slides', async () => {
     expect(await serve({ format: undefined }, { view: 'page' })).toBe(await serve({ format: undefined }))
   })
+  it('never offers a page of this host live, in a frame it could reach out of', async () => {
+    const own = new URL(testConfig().siteUrl)
+    const web = (url: string) => ['```page', `url: ${url}`, 'caption: Numbers', 'live: yes', '```', ''].join('\n')
+    for (const query of [{}, { view: 'page' }] as Query[]) for (const ours of [`https://${own.hostname}/abcd2345`, `https://${own.hostname.toUpperCase()}./x`]) {
+      expect(await serve({ markdown: web('https://example.com/numbers') }, query)).toContain('See the live page')
+      const html = await serve({ markdown: web(ours) }, query)
+      expect(html).toContain('Open the page')
+      expect(html).not.toMatch(/See the live page|<iframe/)
+    }
+  })
   it('has no audio player, though it was read aloud when it was a page', async () => {
     const read = { narration: 'https://example.com/a.mp3', timings: 'https://example.com/a.json' }
     const get = vi.fn(async () => new Response(JSON.stringify({ words: [{ w: 'Words', s: 0, e: 1 }] })))

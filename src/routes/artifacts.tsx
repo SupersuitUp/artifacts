@@ -327,6 +327,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   const signInOrigin = config.signInOrigin
   const owner = config.owner ?? brand.name
   // The embed page of each player this host serves, for every ArtifactMarkdown below.
+  // A page of this hub itself is never live in a ```page block.
+  const ownHost = new URL(siteUrl).hostname
   const embeds: EmbedCtx = {}
   for (const [kind, url] of [['simulator', config.simulatorEmbed], ['messages', config.messagesEmbed], ['figure', config.figureEmbed], ['helm', config.helmEmbed]] as const)
     if (url) embeds[kind] = { embed: url }
@@ -1022,7 +1024,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             </div>
           )}
         >
-          <ArtifactMarkdown lang={a.lang} format={a.format} markdown={drawn} captions={await captionsOf(a, drawn)} embeds={embeds} definitions={a.definitions} checklist={{ artifactId: a.id, accent: brand.accent }} Section={pack.Section} figure={pack.figure} />
+          <ArtifactMarkdown ownHost={ownHost} lang={a.lang} format={a.format} markdown={drawn} captions={await captionsOf(a, drawn)} embeds={embeds} definitions={a.definitions} checklist={{ artifactId: a.id, accent: brand.accent }} Section={pack.Section} figure={pack.figure} />
         </Framed>
       </>
     )
@@ -1078,7 +1080,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
               <img data-artifact-image src={cover} alt="" className="mt-5 w-full rounded-xl border border-[color:var(--a-line)]" />
             ) : null}
             <div data-broadcast-body className="mt-4">
-              <ArtifactMarkdown lang={a.lang} format={a.format}
+              <ArtifactMarkdown ownHost={ownHost} lang={a.lang} format={a.format}
                 markdown={drawn}
                 captions={await captionsOf(a, drawn)}
                 checklist={{ artifactId: a.id, owner, accent: brand.accent }}
@@ -1175,7 +1177,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         <Menu a={a} reader={reader} perReader={perReader} history={await historyOf(a.id)} viewing={a.version ?? (a.versions?.length ?? 0) + 1}
           settings={await settingsFor(a, reader)} source={isAdmin(reader) ? sourceOf(a.id, a, a.markdown) : null} />
         <DeckView page={page} places={places} brand={brand} player={<DeckBar pageId={a.id} places={outlineOf(places)} ask={false} privateFilms={privateFilms} />} notice={notice}>
-          <ArtifactMarkdown lang={a.lang} format={a.format}
+          <ArtifactMarkdown ownHost={ownHost} lang={a.lang} format={a.format}
             markdown={drawn}
             captions={await captionsOf(a, drawn)}
             places={places}
@@ -1291,7 +1293,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
                   </>
                 }
               >
-                <ArtifactMarkdown lang={a.lang} format={a.format}
+                <ArtifactMarkdown ownHost={ownHost} lang={a.lang} format={a.format}
                   markdown={drawn}
                   captions={captions}
                   definitions={a.definitions}

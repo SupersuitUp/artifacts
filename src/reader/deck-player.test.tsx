@@ -105,6 +105,32 @@ afterEach(async () => {
   await wait()
 })
 
+describe('a web page behind a claim', () => {
+  it('loads when its claim opens, goes when it closes, and stays under Contents', async () => {
+    const md = '## A [page][^page] {#what}\n\n[^page]:\n    ```page\n    url: https://example.com/numbers\n    caption: Numbers\n    live: yes\n    ```\n'
+    const all = placesOf(md, page)
+    history.replaceState(null, '', '/abcd2345#what')
+    host = document.body.appendChild(document.createElement('div'))
+    root = createRoot(host)
+    await act(async () => root.render(
+      <DeckView page={page} places={all} brand={freedomDefault} player={<DeckBar pageId={page.id} places={outlineOf(all)} ask={false} />}>
+        <ArtifactMarkdown markdown={md} format="deck" places={all} deck={page} lang="en" />
+      </DeckView>,
+    ))
+    await started()
+    const frames = () => document.querySelectorAll('iframe').length
+    expect(frames()).toBe(0)
+    click(mark('what/page'))
+    expect(frames()).toBe(1)
+    click($('[data-deck-contents]'))
+    expect(frames()).toBe(1)
+    click($('dialog [aria-label="Close"]'))
+    click($('[data-open] [data-claim-close]'))
+    expect(frames()).toBe(0)
+    await address('#what')
+  })
+})
+
 describe('the bar', () => {
   it('starts on the cover, and on the slide the address names', async () => {
     await start()
@@ -463,6 +489,30 @@ describe('a claim', () => {
     await wait()
     expect(back).not.toHaveBeenCalled()
     expect(location.hash).toBe('#what')
+    back.mockRestore()
+  })
+  it('steps back over what a page inside it added, where the browser can step back for the deck alone', async () => {
+    // As the browser counts: a link followed in a frame is a step of the window, and not of the deck.
+    const navigation = { currentEntry: { key: 'slide' }, back: vi.fn(() => { const to = history.state; history.replaceState(to, '', '#what'); window.dispatchEvent(new PopStateEvent('popstate')); return { committed: Promise.reject(new Error('late')), finished: Promise.reject(new Error('late')) } }) }
+    vi.stubGlobal('navigation', navigation)
+    await start('#what')
+    navigation.currentEntry = { key: 'claim' }
+    click(mark('what/knows'))
+    const back = vi.spyOn(history, 'back')
+    const frame = $('[data-open] [data-claim-body]').appendChild(document.createElement('iframe'))
+    for (let i = 0; i < 2; i++) act(() => { frame.dispatchEvent(new Event('load')) })
+    key('Escape')
+    await wait()
+    expect(navigation.back).toHaveBeenCalledTimes(1)
+    expect([back.mock.calls.length, location.hash, opened()]).toEqual([0, '#what', []])
+    // Another entry than the claim's own is never left this way.
+    click(mark('what/knows'))
+    const again = $('[data-open] [data-claim-body]').appendChild(document.createElement('iframe'))
+    for (let i = 0; i < 2; i++) act(() => { again.dispatchEvent(new Event('load')) })
+    navigation.currentEntry = { key: 'of the host' }
+    key('Escape')
+    await wait()
+    expect(navigation.back).toHaveBeenCalledTimes(1)
     back.mockRestore()
   })
   it('closes when the slide changes, and its address does not come back', async () => {

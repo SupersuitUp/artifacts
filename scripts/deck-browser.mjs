@@ -7,16 +7,22 @@
 // the browser (scripts/fixtures/deck-app.tsx), and opens it in the Chromium and WebKit that
 // playwright-core has downloaded. It walks every slide and opens and closes every claim. playwright-core is never a dependency of this
 // package, so say where one is. `--out` writes a picture of every slide; `--css` adds a host's
-// stylesheet and fonts to it. `--serve <port>` only serves the pages, for a phone or a simulator. Exits 1 naming each failure, 2 when it cannot run.
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+// stylesheet and fonts to it. `--web` looks only at the web page behind a claim. `--serve <port>` only serves the pages, for a phone or a simulator. Exits 1 naming each failure, 2 when it cannot run.
+//
+// The web page behind a claim comes from a second port of this computer, so it is another site to the browser. It has to be
+// https, so `openssl` makes a certificate for each run. With `--serve` its path is printed, for a simulator to be told of.
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer as secure } from 'node:https'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { build, createServer } from 'vite'
 
 const root = resolve(import.meta.dirname, '..')
 const stop = (msg) => { console.error(`deck-browser: ${msg}`); process.exit(2) }
-const { values: opts } = parseArgs({ options: { browser: { type: 'string', default: 'chromium,webkit' }, serve: { type: 'string' }, fits: { type: 'boolean' }, out: { type: 'string' }, css: { type: 'string', multiple: true, default: [] } } })
+const { values: opts } = parseArgs({ options: { browser: { type: 'string', default: 'chromium,webkit' }, serve: { type: 'string' }, fits: { type: 'boolean' }, web: { type: 'boolean' }, out: { type: 'string' }, css: { type: 'string', multiple: true, default: [] } } })
 const where = process.env.PLAYWRIGHT_CORE
 if (!where || !existsSync(join(where, 'package.json'))) stop('set PLAYWRIGHT_CORE to an installed playwright-core folder')
 const playwright = createRequire(import.meta.url)(resolve(where))
@@ -25,6 +31,35 @@ if (opts.out) mkdirSync(opts.out, { recursive: true })
 // What a host's Tailwind writes for the classes these checks are about, and its reset.
 const HOST_CSS = `*,::before,::after{box-sizing:border-box;border:0 solid}body,h1,h2,h3,h4,p,blockquote{margin:0}ul,ol{margin:0;padding:0;list-style:none}img,video{display:block;max-width:100%;height:auto}button,input,textarea{font:inherit}a{color:inherit}
 .m-0{margin:0}.p-0{padding:0}.px-4{padding-inline:1rem}.py-3{padding-block:.75rem}.my-6{margin-block:1.5rem}.list-none{list-style:none}.list-disc{list-style:disc}.pl-6{padding-left:1.5rem}.text-\\[11px\\]{font-size:11px;line-height:1.5}.text-sm{font-size:14px}.block{display:block}.grid{display:grid}.flex{display:flex}.flex-col{flex-direction:column}.items-start{align-items:flex-start}.w-full{width:100%}.min-w-0{min-width:0}.flex-1{flex:1}.shrink-0{flex-shrink:0}.h-11{height:2.75rem}.w-11{width:2.75rem}.border{border-width:1px}.rounded-lg{border-radius:8px}`
+
+// ---- somebody else's page ----
+// It tries all that a page in a frame could do to the deck, then says in its own title that it has.
+const THEIRS = (name) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${name}</title><style>body{margin:0;font:18px/1.5 Georgia,serif;color:#10231c;background:#f3faf6}header{padding:28px 22px;background:#0d5c46;color:#fff;font-size:30px}p,a{display:block;margin:0;padding:16px 22px;border-bottom:1px solid #0d5c4633}</style></head><body><header>${name}</header><a href="/second">The second page</a>${Array.from({ length: 30 }, (_, i) => `<p>Week ${i + 1}: ${40 + i * 3} calls answered</p>`).join('')}
+<script>
+  const tried = []
+  const attempt = (what, run) => { try { tried.push(what + ' ' + String(run())) } catch (e) { tried.push(what + ' refused') } }
+  attempt('address', () => { top.location = 'https://example.com/taken'; return 'set' })
+  if (location.pathname === '/numbers') attempt('window', () => window.open('/popup'))
+  attempt('reads', () => top.location.href)
+  for (const height of [20, 4000]) parent.postMessage({ type: 'embed:fit', height }, '*')
+  document.documentElement.dataset.tried = tried.join(', ')
+  document.documentElement.dataset.told = document.referrer
+</script></body></html>`
+const keys = mkdtempSync(join(tmpdir(), 'deck-browser-'))
+process.on('exit', () => rmSync(keys, { recursive: true, force: true }))
+for (const sign of ['SIGINT', 'SIGTERM']) process.on(sign, () => process.exit(1))
+try {
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=deck-browser test', '-addext', 'subjectAltName=DNS:localhost', '-addext', 'extendedKeyUsage=serverAuth', '-keyout', join(keys, 'key.pem'), '-out', join(keys, 'cert.pem')], { stdio: 'pipe' })
+} catch (e) { stop(`openssl could not make a certificate: ${String(e.message).split('\n')[0]}`) }
+const asked = []
+const theirs = secure({ key: readFileSync(join(keys, 'key.pem')), cert: readFileSync(join(keys, 'cert.pem')) }, (req, res) => {
+  asked.push(req.url)
+  const name = { '/numbers': "Dana's numbers", '/second': 'The second page', '/popup': 'A window nobody asked for' }[req.url]
+  if (req.url === '/popup') return res.writeHead(200, { 'content-type': 'text/html' }).end(name)
+  res.writeHead(name ? 200 : 404, { 'content-type': 'text/html' }).end(name ? THEIRS(name) : '')
+})
+await new Promise((yes) => theirs.listen(0, 'localhost', yes))
+const THEIR_SITE = `https://localhost:${theirs.address().port}`
 
 // ---- the pages ----
 const settings = { root, configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' } }
@@ -37,7 +72,7 @@ const PLAYER = Object.keys(APP).filter((f) => f.startsWith('deck-player'))
 if (PLAYER.length !== 1 || APP['app.js'].includes('DeckNavigator')) stop(`the player should be one file of its own, and the build has: ${Object.keys(APP).join(', ')}`)
 const vite = await createServer({ ...settings, appType: 'custom', server: { middlewareMode: true, watch: null, hmr: false }, optimizeDeps: { noDiscovery: true } })
 const { draw } = await vite.ssrLoadModule('/scripts/fixtures/deck-app.tsx')
-const markdown = readFileSync(join(root, 'scripts/fixtures/deck.md'), 'utf8')
+const markdown = readFileSync(join(root, 'scripts/fixtures/deck.md'), 'utf8').replaceAll('https://framed.test', THEIR_SITE)
 const captions = { 'film.vtt': readFileSync(join(root, 'scripts/fixtures/film.vtt'), 'utf8') }
 const css = opts.css.length ? opts.css.map((f) => readFileSync(f, 'utf8')).join('\n') : HOST_CSS
 const LONG = 'A title that is so long that it climbs all the way up a phone, over the brightest part of the picture behind it, and still has to be read by everyone in the room'
@@ -51,6 +86,9 @@ const PAGES = {}
 for (const mode of ['light', 'dark']) for (const player of [true, false]) PAGES[`${mode}-${player ? 'on' : 'off'}`] = deck({ mode, player, cover: 'room.svg' })
 for (const player of [true, false]) PAGES[`white-${player ? 'on' : 'off'}`] = deck({ mode: 'light', player, title: LONG, cover: 'white.svg', md: 'Words of its own.\n\n## Next one\n' })
 const svg = (fill) => `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000"><rect width="1600" height="1000" fill="${fill}"/></svg>`
+// The picture of that page, tall as such a picture is.
+const NUMBERS = `<svg xmlns="http://www.w3.org/2000/svg" width="780" height="3400" font-family="Georgia,serif" font-size="36"><rect width="780" height="3400" fill="#f3faf6"/><rect width="780" height="150" fill="#0d5c46"/><text x="44" y="94" font-size="56" fill="#fff">Dana's numbers</text>${Array.from({ length: 30 }, (_, i) => `<text x="44" y="${230 + i * 104}" fill="#10231c">Week ${i + 1}: ${40 + i * 3} calls answered</text>`).join('')}</svg>`
+const PICTURES = { 'white.svg': svg('#fff'), 'room.svg': svg('#8a7a66'), 'numbers.svg': NUMBERS }
 await vite.close()
 // Safari plays only what it can ask for in parts, as a host's store gives it.
 const FILM = readFileSync(join(root, 'scripts/fixtures/film.mp4'))
@@ -67,9 +105,9 @@ if (opts.serve) {
   listen((req, res) => {
     const file = new URL(req.url, 'http://x').pathname.slice(1)
     if (FILMS.includes(file)) { const f = filmPart(req.headers.range); return res.writeHead(f.status, f.headers).end(f.body) }
-    const found = APP[file] ? ['text/javascript', APP[file]] : PAGES[file] ? ['text/html', PAGES[file]] : file.endsWith('.svg') ? ['image/svg+xml', svg('#8a7a66')] : null
+    const found = APP[file] ? ['text/javascript', APP[file]] : PAGES[file] ? ['text/html', PAGES[file]] : PICTURES[file] ? ['image/svg+xml', PICTURES[file]] : null
     res.writeHead(found ? 200 : 404, { 'content-type': found?.[0] ?? 'text/plain' }).end(found?.[1])
-  }).listen(Number(opts.serve), '127.0.0.1', () => console.log(`http://127.0.0.1:${opts.serve}/light-on`))
+  }).listen(Number(opts.serve), '127.0.0.1', () => console.log(`http://127.0.0.1:${opts.serve}/light-on\nthe page in a claim: ${THEIR_SITE}, by ${join(keys, 'cert.pem')}`))
   await new Promise(() => {})
 }
 
@@ -171,15 +209,24 @@ const SWIPE_DOWN = () => {
 }
 const SIZES = [[320, 568], [375, 667], [390, 844], [430, 932], [844, 390], [768, 1024], [1280, 800], [1920, 1080]]
 
+/** Keeps what broke. What WebKit says as it stops the page in a frame is no fault of the deck. */
+const hears = (errors) => (e) => { if (!e.message.includes("'allow-top-navigation' flag is not set")) errors.push(e.message) }
+/** Windows are blocked as people have it, which the smaller headless shell cannot do. The deck stands for a page on the web, which Chromium lets
+ *  open nothing on this computer, and the page in its claim is on this computer. */
+const CHROMIUM = { channel: 'chromium', ignoreDefaultArgs: ['--disable-popup-blocking'], args: ['--disable-features=LocalNetworkAccessChecks'] }
+/** Where a web page behind a claim is looked at. */
+const FRAMED = [320, 390, 844, 1280]
+
 // ---- the checks ----
 const failed = []
 let done = 0
 const check = (name, faults) => { done++; if (faults.length) failed.push(`${name}: ${faults.join('; ')}`) }
 
 for (const name of opts.browser.split(',')) {
-  const browser = await playwright[name].launch().catch((e) => stop(`${name} does not start: ${e.message.split('\n')[0]}`))
+  const browser = await playwright[name].launch(name === 'chromium' ? CHROMIUM : {}).catch((e) => stop(`${name} does not start: ${e.message.split('\n')[0]}`))
+  // As people have it: a window opens after a tap, and not before.
   const open = async (page, width, height, media = 'screen', reducedMotion = 'reduce', { before, player } = {}) => {
-    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion })
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion, ignoreHTTPSErrors: true })
     // Not the captions' `blob:` address: WebKit hands that over too, and it has no server.
     await ctx.route('http://deck.test/**', async (r) => {
       const file = new URL(r.request().url()).pathname.slice(1)
@@ -187,7 +234,7 @@ for (const name of opts.browser.split(',')) {
       if (APP[file]) return r.fulfill({ contentType: 'text/javascript', body: APP[file] })
       if (FILMS.includes(file)) return r.fulfill(filmPart(r.request().headers().range))
       if (PAGES[file]) return r.fulfill({ contentType: 'text/html', body: PAGES[file] })
-      if (file === 'white.svg' || file === 'room.svg') return r.fulfill({ contentType: 'image/svg+xml', body: svg(file === 'white.svg' ? '#fff' : '#8a7a66') })
+      if (PICTURES[file]) return r.fulfill({ contentType: 'image/svg+xml', body: PICTURES[file] })
       return r.fulfill({ status: 404, body: '' })
     })
     const tab = await ctx.newPage()
@@ -200,7 +247,7 @@ for (const name of opts.browser.split(',')) {
   }
   const picture = async (tab, label, fullPage = false) => { if (opts.out) await tab.screenshot({ path: join(opts.out, `${name}-${label}.png`), fullPage }) }
 
-  for (const [w, height] of [[320, 568], [375, 667], [390, 660], [1280, 800]]) {
+  for (const [w, height] of opts.web ? [] : [[320, 568], [375, 667], [390, 660], [1280, 800]]) {
     const at = (what) => `${name} ${w}, ${what}`
     const tab = await open('light-on', w, height)
     for (const id of await tab.$$eval('section.s', (all) => all.map((s) => s.id))) {
@@ -314,7 +361,7 @@ for (const name of opts.browser.split(',')) {
       if (!(top > 0)) turned.push('the arrow did not scroll the slide')
       await tab.keyboard.press('ArrowUp'); await tab.keyboard.press('ArrowUp')
     } else await tab.keyboard.press('ArrowUp')
-    turned.push(...await is(tab, { slide: 'voice' }, 'ArrowUp at the top'))
+    turned.push(...await is(tab, { slide: 'web' }, 'ArrowUp at the top'))
     check(at('the arrows on the long slide'), turned)
     await tab.context().close()
   }
@@ -451,11 +498,121 @@ for (const name of opts.browser.split(',')) {
     await tab.context().close()
   }
 
+  /** A page of another site in a claim: when it loads and goes, what it cannot do, and the ways out. */
+  const inAFrame = async (at, w, height) => {
+    const tab = await open('light-on#web', w, height, 'screen', 'reduce', { before: 'light-off' })
+    const windows = []
+    tab.on('popup', (p) => { windows.push(p.url()); void p.close() })
+    const errors = []
+    tab.on('pageerror', hears(errors))
+    const LIVE = { page: 'light-on', hash: '#web/live', slide: 'web', open: 'live' }
+    const HOME = { page: 'light-on', hash: '#web', slide: 'web', open: '' }
+    const tapMark = (claim) => tab.locator(`#web a[href$="/${claim}"] .artifact-claim-n`).click()
+    const press = (words) => tab.locator('[data-open] [data-web-bar] button', { hasText: words }).click()
+    /** The page in the frame, once its own script has run. */
+    const theirPage = async (title, faults) => {
+      const has = async () => { for (const f of tab.frames()) if (f !== tab.mainFrame() && await f.evaluate((t) => document.title === t && Boolean(document.documentElement.dataset.tried), title).catch(() => false)) return f }
+      for (let i = 0; i < 80; i++) { const f = await has(); if (f) return f; await tab.waitForTimeout(100) }
+      faults.push(`"${title}" is not in the frame: ${tab.frames().map((f) => f.url()).join(' ')}`)
+    }
+    const gone = async (says) => {
+      await tab.waitForTimeout(150)
+      const n = await tab.evaluate(() => document.querySelectorAll('iframe').length)
+      return n || tab.frames().length > 1 ? [`${says}, the page is still there`] : []
+    }
+
+    const loads = []
+    asked.length = 0
+    await tab.waitForTimeout(200)
+    if (asked.length) loads.push(`before the claim opened it asked for ${asked}`)
+    await tapMark('live')
+    const first = await theirPage("Dana's numbers", loads)
+    if (asked.filter((u) => u === '/numbers').length !== 1) loads.push(`it asked for ${asked}`)
+    check(at('a live page loads when its claim opens'), loads)
+
+    const tries = await is(tab, LIVE, 'after its tries')
+    await tab.waitForTimeout(300)
+    const said = await first?.evaluate(() => ({ ...document.documentElement.dataset }))
+    if (!said?.tried.includes('reads refused') || said.told !== 'http://deck.test/') tries.push(`it says ${JSON.stringify(said)}`)
+    // Playwright's WebKit lets every page open windows; Safari itself does not.
+    if (name !== 'webkit' && (windows.length || asked.includes('/popup'))) tries.push(`it opened a window: ${windows}`)
+    const box = await tab.evaluate(() => { const r = document.querySelector('[data-open] iframe').getBoundingClientRect(); return [r.top, r.height, innerHeight] })
+    if (box[1] < 199 || box[1] > 681) tries.push(`its frame is ${box[1]} high`)
+    check(at('a page in a frame changes nothing'), tries)
+
+    const WAYS_OUT = '[data-open] :is([data-claim-close], [data-claim-done], [data-web-bar] button, [data-web-page] a)'
+    const out = await tab.evaluate(STANDING, WAYS_OUT)
+    if (w <= 820 && !await tab.locator('[data-open] [data-claim-done]').isVisible()) out.push('there is no "Back to the slide"')
+    // With the claim scrolled to its end and a finger in the page, they are still there.
+    await tab.evaluate(() => { const b = document.querySelector('[data-open] [data-claim-body]'); b.scrollTop = document.querySelector('[data-open] iframe').offsetTop })
+    // On its heading, which is no link.
+    await tab.locator('[data-open] iframe').click({ position: { x: 60, y: 40 } })
+    out.push(...(await tab.evaluate(STANDING, WAYS_OUT)).map((f) => `in the page, ${f}`))
+    check(at('the ways out of a live page'), out)
+    await picture(tab, `${w}x${height}-live`)
+
+    const copy = []
+    await press('See the saved copy')
+    copy.push(...await gone('with the saved copy'))
+    const shown = await tab.waitForFunction(() => { const i = document.querySelector('[data-open] figure img'); return i?.complete && i.naturalWidth > 0 && document.querySelector('[data-open] [data-web-words]').textContent }, null, { timeout: 4000 }).then((h) => h.jsonValue(), () => null)
+    if (!shown?.includes('saved 28 December 2026')) copy.push(`the picture says ${shown}`)
+    copy.push(...await tab.evaluate(STANDING, WAYS_OUT))
+    await picture(tab, `${w}x${height}-saved`)
+    await press('Go back to the live page')
+    const second = await theirPage("Dana's numbers", copy)
+    check(at('the saved copy, and back'), copy)
+
+    // One step in the page is one step back in it, and the next step back is the claim's.
+    const steps = []
+    const follow = async (frame) => { await frame.evaluate(() => scrollTo(0, 0)); await frame.click('a'); return theirPage('The second page', steps) }
+    if (second && await follow(second)) {
+      steps.push(...await is(tab, LIVE, 'after a link in the page'))
+      await tab.evaluate(() => history.back())
+      await theirPage("Dana's numbers", steps)
+      steps.push(...await is(tab, LIVE, 'back in the page'))
+      await tab.evaluate(() => history.back())
+      steps.push(...await is(tab, HOME, 'back from the claim'), ...await gone('after back'))
+    }
+    check(at('back after a link in the page'), steps)
+
+    // From the start, so that nothing above decides this.
+    await tab.goto('http://deck.test/light-off')
+    await tab.goto('http://deck.test/light-on#web')
+    await tab.waitForTimeout(500)
+    const x = []
+    await tapMark('live')
+    const third = await theirPage("Dana's numbers", x)
+    if (third && await follow(third)) {
+      await tab.click('[data-open] [data-claim-close]')
+      x.push(...await is(tab, HOME, 'the X'), ...await gone('after the X'))
+      await tab.waitForTimeout(500)
+      await tab.evaluate(() => history.back())
+      x.push(...await is(tab, { page: 'light-off' }, 'back after the X'))
+    }
+    check(at('the X after a link in the page, and back from there'), x)
+    check(at('a live page breaks nothing'), errors)
+    await tab.context().close()
+
+    if (!opts.out) return
+    for (const mode of ['light', 'dark']) for (const claim of ['live', 'saved', 'shot', 'bare']) {
+      const look = await open(`${mode}-on#web`, w, height)
+      await look.locator(`#web a[href$="/${claim === 'saved' ? 'live' : claim}"] .artifact-claim-n`).click()
+      if (claim === 'saved') await look.locator('[data-open] [data-web-bar] button').click()
+      await look.waitForTimeout(700)
+      await picture(look, `${w}x${height}-web-${mode}-${claim}`)
+      await look.context().close()
+    }
+  }
+
   for (const [w, height] of SIZES) {
     const at = (what) => `${name} ${w}x${height}, ${what}`
+    if (opts.web) {
+      if (FRAMED.includes(w)) await inAFrame(at, w, height)
+      continue
+    }
     const tab = await open('light-on', w, height)
     const errors = []
-    tab.on('pageerror', (e) => errors.push(e.message))
+    tab.on('pageerror', hears(errors))
     const until = (want) => tab.waitForFunction((x) => location.hash === x.hash && [...document.querySelectorAll('[data-claim-page][data-open]')].map((p) => p.dataset.claimPage).join() === x.open, want, { timeout: 3000 }).then(() => [], async () => [`${JSON.stringify(await tab.evaluate(STATE))}, not ${JSON.stringify(want)}`])
     const fits = await tab.evaluate(() => window.__deckFit())
     // A slide that is too long scrolls in itself. On a big screen, only the long one may.
@@ -510,6 +667,7 @@ for (const name of opts.browser.split(',')) {
     await besideAClaim(at, w, height)
     await beforeThePlayer(at, w, height)
     if ([390, 1280].includes(w)) await inAClaim(at, w, height)
+    if (FRAMED.includes(w)) await inAFrame(at, w, height)
     check(at('nothing broke'), errors)
     await tab.context().close()
 
@@ -528,7 +686,7 @@ for (const name of opts.browser.split(',')) {
     await slow.context().close()
   }
 
-  for (const mode of ['light-on', 'dark-on']) {
+  for (const mode of opts.web ? [] : ['light-on', 'dark-on']) {
     // As wide as the words on a sheet of paper.
     const tab = await open(mode, 720, 1000, 'print')
     check(`${name}, ${mode} on paper`, await tab.evaluate(`(() => {
