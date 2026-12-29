@@ -8,7 +8,7 @@ import { DeckView } from '../artifacts/deck-view.js'
 import { ArtifactMarkdown } from '../artifacts/render.js'
 import { DeckBar } from './deck-bar.js'
 import { pageViewUrl } from './deck-player.js'
-import { ASK_EVENT, PLACE_EVENT, type PlaceDetail } from './page-bridge.js'
+import { ASK_EVENT, askPlace, PLACE_EVENT, type PlaceDetail } from './page-bridge.js'
 import { holdSheet } from './sheet.js'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -585,6 +585,19 @@ describe('a claim', () => {
     expect(opened()).toEqual(['knows'])
     key('ArrowRight', body)
     expect(at()).toBe('sees')
+  })
+})
+
+describe('a part of the page that came later', () => {
+  it('is told the last place and how the reader came there, and nothing once the deck is gone', async () => {
+    expect(askPlace()).toBeNull()
+    await start('#what/knows')
+    expect(askPlace()).toEqual({ at: 'what/knows', slide: 2, of: 4, how: 'link' })
+    expect(askPlace()).toEqual(heard.at(-1))
+    key('Escape')
+    expect(askPlace()).toEqual({ at: 'what', slide: 2, of: 4, how: 'close' })
+    await act(async () => root.unmount())
+    expect(askPlace()).toBeNull()
   })
 })
 

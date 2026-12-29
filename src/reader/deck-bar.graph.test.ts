@@ -50,6 +50,15 @@ describe('the deck\'s player', () => {
     expect(PLAYER.filter((f) => now.has(f))).toEqual([])
     expect(later).toContain(PLAYER[0])
   }, 60_000)
+  it('is there without the clock of a visit, which only a reader\'s own link to a deck loads', () => {
+    const CLOCK = ['deck-visit.ts', 'place-clock.ts'].map((f) => join(root, 'src/reader', f))
+    const { now, later } = walk(entries)
+    expect(now).toContain(join(root, 'src/reader/quiet-view.tsx'))
+    expect(CLOCK.filter((f) => now.has(f))).toEqual([])
+    expect(later).toContain(CLOCK[0])
+    const player = walk(PLAYER)
+    expect(CLOCK.filter((f) => player.now.has(f) || player.later.has(f))).toEqual([])
+  }, 60_000)
   it("never brings the presenter's notes, to a page or to a deck", () => {
     const NOTES = join(root, 'src/reader/deck-notes.tsx')
     const { now, later } = walk(entries)

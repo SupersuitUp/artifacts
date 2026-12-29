@@ -1436,6 +1436,29 @@ carries each link's `addedAt`.
 
 A view is the page rendered in a real browser, visible, for at least 2 seconds. The page then sends one signal carrying a single-use render token minted for that render; the token is spent on first use and expires after a day. Known unfurl fetchers (and any request with no user agent) are ignored, and so is a signal for a revoked or expired reader. The owner's own opens record zero. After the first signal the page sends a beat every few seconds while it stays visible (and a final one on hide, by `sendBeacon`), and a play signal when a clip starts. A signed-in owner or admin opens the page with no link and no tracking, so test a reader's link in a signed-out browser, never in the browser you are signed in to.
 
+### What a deck adds to a visit
+
+On a deck opened by a reader's own link, each beat also says how long the reader was on each slide and claim:
+
+```json
+{ "event": "beat", "report": 4, "version": 8, "seconds": 15, "places": { "what": 6, "what/knows": 9 }, "live": {}, "opened": [{ "place": "what/knows", "how": "tap" }], "at": "what/knows" }
+```
+
+- `places` names every place since the last beat, a slide passed in under a second with 0. `live` is the time with a
+  live web page in that claim, and is not in `places`. `opened` is each claim opened, by `tap`, `key`, `search`
+  (Contents) or `link` (the address). `report` is a number of its own, so a beat that arrives twice counts once.
+- The clock stops while the page is hidden, and a minute after the reader last touched it, unless a film plays. A
+  framed web page says nothing of being touched, so time in one runs for a minute from what the reader last did
+  around it.
+- The host holds a beat to its shape and size, and never reads the page for it: at most 60 places, 20 openings and
+  20 seconds a place, else 400 and nothing changes. The record (`ViewDoc`) gains `version`, `places`, `live`,
+  `opened` (with the host's own time, the first 300), `last` and `reports`. One visit's record stays under 500 KB.
+- "Show as one page" and a reload are the same visit, unless the reader was away for half an hour.
+- A beat that is lost is not sent again, and the reader never sees that it was.
+
+`createRecipientsStore` writes each signal in a transaction, on every page, so two that arrive together both count.
+A `RecipientsStore` of a host's own gets the deck's part as `recordView({ ..., deck })`, and can ignore it.
+
 ### A render before the send (0.52.0)
 
 A view proves a browser rendered the link, not that the reader did. On 2026-10-25 a reader was

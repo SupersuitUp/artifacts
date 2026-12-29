@@ -3,9 +3,10 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { RID_RE, usableSecret, beatKey, isUnfurlAgent, ridLink, ridCookieName, verifyRenderToken, verifyRid } from '../artifacts/recipients.js'
 import { GRANT_COOKIE, signInUrl, verifyGrant } from '../artifacts/reader.js'
 import { perReaderGate, privateNamesIn } from './per-reader.js'
-import { LEGACY_KEY, summarizeViews, type ForwardedBy, type Provenance, type RecipientsStore } from '../artifacts/recipients-store.js'
+import { LEGACY_KEY, summarizeViews, type DeckBeat, type ForwardedBy, type Provenance, type RecipientsStore } from '../artifacts/recipients-store.js'
 import { COMMENTS_SLOT } from '../artifacts/comments.js'
 import { CTA_ID, ctasIn, outcomeThresholds, type OutcomeThresholds } from '../artifacts/goal.js'
+import { PLACE } from '../artifacts/deck.js'
 import { readerMarkdown } from '../artifacts/hidden-comments.js'
 import type { ArtifactStore } from '../artifacts/store.js'
 import type { StateStore } from '../artifacts/state-store.js'
@@ -57,6 +58,28 @@ const SESSION = /^[a-z0-9]{1,32}$/
 const MEDIA = /^[A-Za-z0-9][A-Za-z0-9._-]{0,140}$/
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/
+const DECK_KEYS = ['report', 'version', 'places', 'live', 'opened', 'at']
+/** The most that one beat of a deck says. The page never sends more (reader/place-clock.ts). */
+const MOST_PLACES = 60, MOST_OPENED = 20, MOST_SECONDS = 20
+const HOWS = ['tap', 'key', 'search', 'link']
+/** What a beat from a deck says of its slides and claims, held to its shape and its size alone. The page is
+ *  not read: the owner's numbers leave out a name that no version of it had. Undefined for a beat of any
+ *  other page, and null for one that is refused. */
+function readDeckBeat(b: Record<string, unknown>): DeckBeat | null | undefined {
+  if (!DECK_KEYS.some((k) => b[k] !== undefined)) return undefined
+  const isWhole = (v: unknown, from: number, to: number): v is number => Number.isInteger(v) && (v as number) >= from && (v as number) <= to
+  const isPlace = (v: unknown): v is string => typeof v === 'string' && PLACE.test(v)
+  const { report, version, seconds, places = {}, live = {}, opened = [], at } = b
+  if (!isWhole(report, 1, Number.MAX_SAFE_INTEGER) || !isWhole(version, 1, 1e6) || !isWhole(seconds, 0, MOST_SECONDS)) return null
+  for (const by of [places, live]) {
+    if (!by || typeof by !== 'object' || Array.isArray(by)) return null
+    const all = Object.entries(by)
+    if (all.length > MOST_PLACES || !all.every(([name, n]) => isPlace(name) && isWhole(n, 0, MOST_SECONDS))) return null
+  }
+  if (!Array.isArray(opened) || opened.length > MOST_OPENED || (at !== undefined && !isPlace(at))) return null
+  if (!opened.every((o) => isPlace(o?.place) && o.place.includes('/') && HOWS.includes(o.how))) return null
+  return { report, version, places: places as DeckBeat['places'], live: live as DeckBeat['live'], opened: opened.map(({ place, how }) => ({ place, how })), ...(at ? { at: at as string } : {}) }
+}
 /** A reader's provenance as sent, checked: who minted the link, on whose authority, when (default
  *  now), and the funnel step it serves. -> the clean record, or the reason it is refused. */
 export function readProvenance(v: unknown, now: Date = new Date()): { ok: true; value: Provenance } | { ok: false; why: string } {
@@ -116,9 +139,11 @@ export function createRecipientsRoutes(given: RecipientsRoutesCtx) {
     }
     if (event === 'beat' || event === 'play') {
       if (str(b?.beat) !== beatKey(secret, id, rid, session)) return json({ error: 'forbidden' }, 403)
+      const deck = event === 'beat' ? readDeckBeat(b!) : undefined
+      if (deck === null) return json({ error: 'bad signal' }, 400)
       const media = event === 'play' && typeof b?.media === 'string' && MEDIA.test(b.media) ? b.media : undefined
       const seconds = event === 'beat' ? Math.max(0, Math.min(20, Number(b?.seconds) || 0)) : 0
-      await ctx.recipients.recordView({ artifactId: id, rid, session, device, at, addSeconds: seconds, ...(media ? { play: media } : {}) })
+      await ctx.recipients.recordView({ artifactId: id, rid, session, device, at, addSeconds: seconds, ...(media ? { play: media } : {}), ...(deck ? { deck } : {}) })
       return json({})
     }
     // A play of a voice eCard's recording that reached its last word (0.74.0): the same beat as a

@@ -7,7 +7,7 @@
 // the browser (scripts/fixtures/deck-app.tsx), and opens it in the Chromium and WebKit that
 // playwright-core has downloaded. It walks every slide and opens and closes every claim. playwright-core is never a dependency of this
 // package, so say where one is. `--out` writes a picture of every slide; `--css` adds a host's
-// stylesheet and fonts to it. `--web` looks only at the web page behind a claim, and `--notes` only at the presenter's notes. `--serve <port>` only serves the pages, for a phone or a simulator. Exits 1 naming each failure, 2 when it cannot run.
+// stylesheet and fonts to it. `--web` looks only at the web page behind a claim, `--notes` only at the presenter's notes, and `--visit` only at what a reader's own link reports. `--serve <port>` only serves the pages, for a phone or a simulator. Exits 1 naming each failure, 2 when it cannot run.
 //
 // The web page behind a claim is of another site, `framed.test`, which this script answers for. With `--serve` nobody does, so
 // the claim holds https://example.com there.
@@ -19,7 +19,7 @@ import { build, createServer } from 'vite'
 
 const root = resolve(import.meta.dirname, '..')
 const stop = (msg) => { console.error(`deck-browser: ${msg}`); process.exit(2) }
-const { values: opts } = parseArgs({ options: { browser: { type: 'string', default: 'chromium,webkit' }, serve: { type: 'string' }, fits: { type: 'boolean' }, web: { type: 'boolean' }, notes: { type: 'boolean' }, out: { type: 'string' }, css: { type: 'string', multiple: true, default: [] } } })
+const { values: opts } = parseArgs({ options: { browser: { type: 'string', default: 'chromium,webkit' }, serve: { type: 'string' }, fits: { type: 'boolean' }, web: { type: 'boolean' }, notes: { type: 'boolean' }, visit: { type: 'boolean' }, out: { type: 'string' }, css: { type: 'string', multiple: true, default: [] } } })
 const where = process.env.PLAYWRIGHT_CORE
 if (!where || !existsSync(join(where, 'package.json'))) stop('set PLAYWRIGHT_CORE to an installed playwright-core folder')
 const playwright = createRequire(import.meta.url)(resolve(where))
@@ -61,7 +61,7 @@ const theirs = (path) => {
 }
 
 /** One part was asked for, so the rest is left out. */
-const ONE_PART = opts.web || opts.notes
+const ONE_PART = opts.web || opts.notes || opts.visit
 
 // ---- the pages ----
 const settings = { root, configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' } }
@@ -74,20 +74,23 @@ const PLAYER = Object.keys(APP).filter((f) => f.startsWith('deck-player'))
 if (PLAYER.length !== 1 || APP['app.js'].includes('DeckNavigator')) stop(`the player should be one file of its own, and the build has: ${Object.keys(APP).join(', ')}`)
 const holdsNotes = Object.keys(APP).filter((f) => APP[f].includes('data-notes-say'))
 if (holdsNotes.length !== 1 || !holdsNotes[0].startsWith('deck-notes')) stop(`the presenter's notes should be in one file of their own, and they are in: ${holdsNotes.join(', ')}`)
-const vite = await createServer({ ...settings, appType: 'custom', server: { middlewareMode: true, watch: null, hmr: false }, optimizeDeps: { noDiscovery: true } })
+const VISIT = Object.keys(APP).filter((f) => f.startsWith('deck-visit'))
+if (VISIT.length !== 1) stop(`the clock of a visit should be one file of its own, and the build has: ${Object.keys(APP).join(', ')}`)
+const vite = await createServer({ ...settings, appType: 'custom', server: { middlewareMode: true, watch: null, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } })
 const { draw } = await vite.ssrLoadModule('/scripts/fixtures/deck-app.tsx')
 const markdown = readFileSync(join(root, 'scripts/fixtures/deck.md'), 'utf8').replaceAll(`${THEIR_SITE}/numbers`, opts.serve ? 'https://example.com/' : `${THEIR_SITE}/numbers`)
 const captions = { 'film.vtt': readFileSync(join(root, 'scripts/fixtures/film.vtt'), 'utf8') }
 const css = opts.css.length ? opts.css.map((f) => readFileSync(f, 'utf8')).join('\n') : HOST_CSS
 const LONG = 'A title that is so long that it climbs all the way up a phone, over the brightest part of the picture behind it, and still has to be read by everyone in the room'
 
-function deck({ mode, player, title = 'What is it, and how can you benefit?', cover, md = markdown, notes }) {
-  const given = { mode, player, title, cover, md, captions, notes }
+function deck({ mode, player, title = 'What is it, and how can you benefit?', cover, md = markdown, notes, reader }) {
+  const given = { mode, player, title, cover, md, captions, notes, reader }
   const start = player ? `<script type="application/json" id="given">${JSON.stringify(given).replaceAll('<', '\\u003c')}</script><script type="module" src="app.js"></script>` : ''
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body><div id="app">${draw(given)}</div>${start}</body></html>`
 }
 const PAGES = {}
 for (const mode of ['light', 'dark']) for (const player of [true, false]) PAGES[`${mode}-${player ? 'on' : 'off'}`] = deck({ mode, player, cover: 'room.svg' })
+PAGES['reader-on'] = deck({ mode: 'light', player: true, reader: true })
 for (const player of [true, false]) PAGES[`white-${player ? 'on' : 'off'}`] = deck({ mode: 'light', player, title: LONG, cover: 'white.svg', md: 'Words of its own.\n\n## Next one\n' })
 // A deck with a presenter: what they say is in the comments.
 const TALK = `<!-- Hello. Let them read the title first.
@@ -700,7 +703,7 @@ for (const name of opts.browser.split(',')) {
   }
 
   /** The head of a web page, in a panel that is narrower than the screen: its caption can be read, and its link is whole. */
-  for (const [w, height] of opts.notes ? [] : [[280, 653], [320, 568], [834, 1194], [844, 390], [932, 430], [1024, 768]]) {
+  for (const [w, height] of opts.notes || opts.visit ? [] : [[280, 653], [320, 568], [834, 1194], [844, 390], [932, 430], [1024, 768]]) {
     const tab = await open('light-on#web', w, height)
     await tab.locator('#web a[href$="/live"] .artifact-claim-n').click()
     for (const shown of ['live', 'saved']) {
@@ -722,7 +725,7 @@ for (const name of opts.browser.split(',')) {
   }
 
   /** The presenter's notes in a second window: the two find each other, and each moves the other. */
-  for (const [w, height] of opts.web ? [] : [[320, 568], [390, 844], [1280, 800]]) {
+  for (const [w, height] of opts.web || opts.visit ? [] : [[320, 568], [390, 844], [1280, 800]]) {
     const at = (what) => `${name} ${w}x${height}, the presenter's notes, ${what}`
     const errors = []
     const talk = await open('talk-light-on#what', w, height)
@@ -816,9 +819,78 @@ for (const name of opts.browser.split(',')) {
     await ctx.close()
   }
 
+  /** What a deck opened by a reader's own link reports of a walk through it. The host is this script. */
+  for (const [w, height] of opts.web || opts.notes ? [] : [[390, 844], [1280, 800]]) {
+    const at = (what) => `${name} ${w}x${height}, a reader's visit, ${what}`
+    const visitOf = async (page) => {
+      const tab = await open('light-off', w, height)
+      const sent = [], loaded = [], errors = []
+      tab.on('pageerror', hears(errors))
+      tab.on('request', (r) => { loaded.push(new URL(r.url()).pathname.slice(1)) })
+      await tab.route('**/api/artifacts/abcd2345/seen', (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { beat: 'b'.repeat(16) } }) })
+      // What is sent as the reader leaves cannot be read from outside in every browser.
+      await tab.addInitScript(() => { window.__left = []; navigator.sendBeacon = (_, body) => { window.__left.push(body.text()); return true } })
+      await tab.goto(`http://deck.test/${page}`)
+      await tab.waitForFunction(() => window.__deckFit)
+      const begun = Date.now()
+      const leave = async () => {
+        for (const until = Date.now() + 40_000; !sent.some((b) => b.event === 'beat') && Date.now() < until;) await tab.waitForTimeout(250)
+        await tab.evaluate(() => { window.dispatchEvent(new Event('pagehide')) })
+        const beats = [...sent.filter((b) => b.event === 'beat'), ...(await tab.evaluate(() => Promise.all(window.__left))).map((b) => JSON.parse(b))]
+        const sum = (key) => beats.reduce((all, b) => { for (const [p, n] of Object.entries(b[key])) all[p] = (all[p] ?? 0) + n; return all }, {})
+        return { beats, places: sum('places'), live: sum('live'), opened: beats.flatMap((b) => b.opened.map((o) => `${o.place} ${o.how}`)), last: beats.at(-1)?.at, whole: (Date.now() - begun) / 1000 }
+      }
+      return { tab, loaded, errors, leave }
+    }
+    const same = (what, got, want) => (JSON.stringify(got) === JSON.stringify(want) ? [] : [`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`])
+    const walk = async () => {
+      const { tab, loaded, errors, leave } = await visitOf('reader-on')
+      const faults = []
+      await tab.waitForTimeout(1200)
+      await tab.click('#next')
+      await tab.waitForTimeout(1200)
+      await tab.locator('#words a[href$="/own"] .artifact-claim-n').click()
+      await tab.waitForTimeout(2200)
+      await tab.click('[data-open] [data-claim-close]')
+      await tab.click('#next')
+      await tab.waitForFunction(() => document.querySelector('section.s.on').id === 'five')
+      await tab.keyboard.press('3')
+      await tab.waitForFunction(() => document.querySelector('[data-claim-page][data-open]')?.dataset.claimPage === 'helps')
+      await tab.click('[data-open] [data-claim-close]')
+      await tab.click('[data-deck-contents]')
+      await tab.fill('dialog input', 'their own page')
+      await tab.locator('dialog [data-of-claim]').first().click()
+      await tab.waitForSelector('[data-claim-page="live"][data-open][data-live] iframe')
+      await tab.waitForTimeout(3200)
+      const got = await leave()
+      faults.push(...same('places', Object.keys(got.places).sort(), ['cover', 'five', 'five/helps', 'web', 'web/live', 'words', 'words/own']))
+      faults.push(...same('opened', got.opened, ['words/own tap', 'five/helps key', 'web/live search']), ...same('live', Object.keys(got.live), ['web/live']), ...same('last', got.last, 'web/live'))
+      if (!(got.places['words/own'] >= 2 && got.places.cover >= 1 && got.live['web/live'] >= 3)) faults.push(`too little: ${JSON.stringify([got.places, got.live])}`)
+      const total = [...Object.values(got.places), ...Object.values(got.live)].reduce((a, b) => a + b, 0)
+      if (total > got.whole + 1) faults.push(`${total} seconds in ${got.whole}`)
+      for (const b of got.beats) faults.push(...same('a beat', Object.keys(b).sort(), ['at', 'beat', 'device', 'event', 'live', 'opened', 'places', 'report', 'rid', 'seconds', 'session', 'sig', 'version']))
+      if (!loaded.includes(VISIT[0])) faults.push('the clock was not loaded')
+      if (opts.fits) console.log(at(JSON.stringify(got)))
+      check(at('names the right places'), [...faults, ...errors])
+      // The same deck with nobody's own link.
+      loaded.length = 0
+      await tab.goto('http://deck.test/light-on')
+      await tab.waitForFunction(() => window.__deckFit)
+      check(at('is not there for anybody else'), loaded.includes(VISIT[0]) ? ['the clock was loaded'] : [])
+      await tab.context().close()
+    }
+    const arrival = async () => {
+      const { tab, errors, leave } = await visitOf('reader-on#five/helps')
+      const got = await leave()
+      check(at('opened at a claim'), [...same('opened', got.opened, ['five/helps link']), ...same('last', got.last, 'five/helps'), ...(got.places['five/helps'] >= 10 ? [] : [JSON.stringify(got.places)]), ...errors])
+      await tab.context().close()
+    }
+    await Promise.all([walk(), arrival()])
+  }
+
   for (const [w, height] of SIZES) {
     const at = (what) => `${name} ${w}x${height}, ${what}`
-    if (opts.notes) continue
+    if (opts.notes || opts.visit) continue
     if (opts.web) {
       if (FRAMED.includes(w)) await inAFrame(at, w, height)
       continue

@@ -12,7 +12,7 @@ import { openDeckChannel, type DeckChannel } from './deck-channel.js'
 import { deckFilms, type SignedLink } from './deck-films.js'
 import { DECK_JS } from './deck-js.js'
 import { MOST_TYPED, searchDeck } from './deck-search.js'
-import { announcePlace, type PlaceDetail } from './page-bridge.js'
+import { announcePlace, PLACE_ASK, type PlaceDetail } from './page-bridge.js'
 import { NO_ZOOM_FONT } from './no-zoom.js'
 import { holdSheet } from './sheet.js'
 
@@ -167,8 +167,12 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
   const slideNow = () => places[shell.at()].id
   const here = () => open?.at ?? slideNow()
   const sectionNow = () => shell.sections[shell.at()]
+  /** What was announced last, for whoever comes later and asks. */
+  let place: PlaceDetail | null = null
+  document.addEventListener(PLACE_ASK, (e) => { Object.assign((e as CustomEvent).detail, place) }, { signal })
   const announce = (at: string, how: How) => {
-    announcePlace({ at, slide: shell.at() + 1, of: places.length, how })
+    place = { at, slide: shell.at() + 1, of: places.length, how }
+    announcePlace(place)
     tell(true)
   }
 

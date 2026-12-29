@@ -1237,7 +1237,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             asks={askCtxOf(a, perReader)}
           />
         </DeckView>
-        {perReader && !perReader.owner ? <QuietView id={a.id} rid={perReader.rid} sig={perReader.sig} token={perReader.token} /> : null}
+        {perReader && !perReader.owner ? <QuietView id={a.id} rid={perReader.rid} sig={perReader.sig} token={perReader.token} deck={{ version: a.version ?? (a.versions?.length ?? 0) + 1 }} /> : null}
         {await Analytics(a, { reader, perReader, untracked })}
       </>
     )
@@ -1363,7 +1363,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
           knownName={a.commentName === 'required' && perReader && !perReader.group && !perReader.owner ? perReader.label : null}
         />
         {/* A reader's own link reports that it was looked at; the owner's opens never do. */}
-        {perReader && !perReader.owner ? <QuietView id={a.id} rid={perReader.rid} sig={perReader.sig} token={perReader.token} /> : null}
+        {perReader && !perReader.owner ? <QuietView id={a.id} rid={perReader.rid} sig={perReader.sig} token={perReader.token} deck={a.slides ? { version: a.version ?? (a.versions?.length ?? 0) + 1, whole: true } : undefined} /> : null}
         {await Analytics(a, { reader, perReader, untracked })}
         {a.narration && words.length > 0 ? (
           <ArtifactReader

@@ -11,12 +11,13 @@ import { themedPack } from '../../src/brand/theme.js'
 import { BrandGround } from '../../src/brand/wrapper.js'
 import { DeckBar } from '../../src/reader/deck-bar.js'
 import { DeckNotesWindow } from '../../src/reader/deck-notes-window.js'
+import { QuietView } from '../../src/reader/quiet-view.js'
 
-type Given = { mode: 'light' | 'dark'; player: boolean; title: string; cover?: string; md: string; captions?: Record<string, string>; notes?: boolean }
+type Given = { mode: 'light' | 'dark'; player: boolean; title: string; cover?: string; md: string; captions?: Record<string, string>; notes?: boolean; reader?: boolean }
 
 const asks = [{ id: 'headline', type: 'pick-one' as const, question: 'Which headline?', hash: '0123456789ab', options: [{ label: 'Your own AI', because: 'It says what is different.', recommended: true }, { label: 'Less work', because: 'It names the pain.', recommended: false }] }]
 
-function App({ mode, player, title, cover, md, captions, notes }: Given) {
+function App({ mode, player, title, cover, md, captions, notes, reader }: Given) {
   const brand = themedPack(freedomDefault)
   const page = { id: 'abcd2345', title, summary: 'Tap any number to see what is behind the claim.', cover, lang: 'en' }
   const places = placesOf(md, page)
@@ -34,6 +35,7 @@ function App({ mode, player, title, cover, md, captions, notes }: Given) {
           checklist={{ artifactId: page.id, send: false, owner: 'Dana', accent: brand.accent }}
           asks={{ artifactId: page.id, asks, owner: 'Dana', reader: null, requireName: false, display: brand.type.display } as never} />
       </DeckView>
+      {reader ? <QuietView id={page.id} rid="r0r0r0r0r0r0" sig={'0'.repeat(16)} token="t" deck={{ version: 8 }} /> : null}
     </BrandGround>
   )
 }

@@ -41,6 +41,15 @@ export type PlaceDetail = { at: string; slide: number; of: number; how: 'move' |
 export function announcePlace(detail: PlaceDetail): void {
   document.dispatchEvent(new CustomEvent<PlaceDetail>(PLACE_EVENT, { detail }))
 }
+/** A part of the page that started after the deck asks it where it is. The deck writes its last word into the
+ *  event's own detail while it is dispatched. */
+export const PLACE_ASK = 'artifact:place-ask'
+/** Null while no deck has started. */
+export function askPlace(): PlaceDetail | null {
+  const detail: Partial<PlaceDetail> = {}
+  document.dispatchEvent(new CustomEvent(PLACE_ASK, { detail }))
+  return detail.at ? (detail as PlaceDetail) : null
+}
 /** A deck's "Ask a question" button, dispatched on `document`. Detail: { page: string; at: string }. */
 export const ASK_EVENT = 'artifact:ask'
 
