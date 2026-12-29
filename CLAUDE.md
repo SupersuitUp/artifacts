@@ -108,6 +108,11 @@ Unit tests were green through both defects below; only the fixture caught them. 
 the fixture's build; `npm run test:packed -- --keep` leaves it, and `npm run serve:packed [-- <port>]`
 leaves it and serves it (port 3000 by default) to check a change in a real browser.
 
+`PLAYWRIGHT_CORE=<an installed playwright-core> npm run test:deck` looks at a deck
+(`scripts/fixtures/deck.md`) in Chromium and WebKit: words on a white cover, tables and widgets on a
+phone, nothing sideways, paper. Run it after a change to `deck-css.ts` or `slides-remark.ts`; `npm test`
+does not. `-- --out <folder>` keeps a picture of every slide.
+
 - **Relative imports end in `.js`; `next/*` imports NEVER do.** `next/navigation.js` bypasses the
   alias Next applies per layer, and every route handler then fails at "collecting page data" on a
   missing `app-route/vendored/contexts/app-router-context.js`. The cost is that plain Node ESM

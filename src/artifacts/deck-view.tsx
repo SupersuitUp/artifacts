@@ -23,9 +23,9 @@ export type DeckPage = {
 
 const propOf = (node: unknown, name: string) => (node as { properties?: Record<string, unknown> } | undefined)?.properties?.[name]
 
-/** The parts of a page that a deck draws its own way; every other part is `base`'s. `under` is drawn
- *  after the summary on the first slide. */
-export function deckComponents(base: Components, page: Omit<DeckPage, 'id'>, under?: ReactNode): Components {
+/** The parts of a page that a deck draws its own way; every other part is `base`'s. `over` is drawn
+ *  before the title on the first slide, and `under` after the summary. */
+export function deckComponents(base: Components, page: Omit<DeckPage, 'id'>, { over, under }: { over?: ReactNode; under?: ReactNode } = {}): Components {
   const or = (tag: 'p' | 'div' | 'blockquote' | 'td' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6') => base[tag] as (props: Record<string, unknown>) => ReactNode
   const P = or('p'), Div = or('div'), Quote = or('blockquote'), Td = or('td'), H2 = or('h2')
   return {
@@ -42,6 +42,7 @@ export function deckComponents(base: Components, page: Omit<DeckPage, 'id'>, und
     },
     div: ({ node, ...props }) => propOf(node, 'dataDeckTitle') === undefined ? <Div node={node} {...props} /> : (
       <>
+        {over}
         <h1>{page.title}</h1>
         {page.subtitle ? <p className="sub">{page.subtitle}</p> : null}
         <p className="lead">{page.summary}</p>

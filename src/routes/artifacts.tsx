@@ -37,7 +37,7 @@ import { ArtifactReader, type WordTiming } from '../reader/artifact-reader.js'
 import { CommentLayer } from '../reader/comment-layer.js'
 import { ReaderWatch } from '../reader/reader-watch.js'
 import { UpdatedTime } from '../reader/updated-time.js'
-import { FeedbackWindow } from '../reader/feedback-window.js'
+import { FeedbackLeft, FeedbackWindow } from '../reader/feedback-window.js'
 import { YourAnswers, type AskCtx } from '../widgets/ask-card.js'
 import { perReaderGate, signInToAct, withPrivateUrls, UNAVAILABLE } from './per-reader.js'
 import { PerReaderDoor, AskForAccess, ASK_NOTE_MAX } from './per-reader-door.js'
@@ -534,28 +534,31 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     )
   }
 
+  /** The pack's mark, small, above the kicker (supersuit-dev#2151): a reader who opens a page from a
+   *  text sees whose page it is. Only a pack that HAS a mark draws one, so the default look is
+   *  unchanged; `mark: none` leaves it off one page. Never the cover or the unfurl. */
+  function PageMark({ brand, mark }: { brand: BrandPack; mark?: 'none' }) {
+    if (!brand.Mark || mark === 'none') return null
+    // A hub's own size (supersuit-dev#5056): the link holds the height and the mark fills it,
+    // so a pack Mark that takes only a className is sized too. The default is the old markup.
+    const h = pageMarkHeight(brand.markHeight)
+    return h === null ? (
+      <a data-nospeak data-page-mark href={`${siteUrl}/`} aria-label={brand.name} className="mb-4 inline-block max-w-full">
+        <brand.Mark className="h-8 w-auto max-w-full" />
+      </a>
+    ) : (
+      <a data-nospeak data-page-mark href={`${siteUrl}/`} aria-label={brand.name} className="mb-4 inline-block max-w-full" style={{ height: `${h}px` }}>
+        <brand.Mark className="h-full w-auto max-w-full" style={{ height: `${h}px` }} />
+      </a>
+    )
+  }
+
   /** The kicker over every title: the pack's line, then who the page is for. Never spoken: the
    *  whole paragraph is data-nospeak, and narrationText has no `to` to read. */
   function Kicker({ to, brand, mark, lang }: { to?: string; brand: BrandPack; mark?: 'none'; lang?: string }) {
     return (
       <>
-        {/* The pack's mark, small, above the kicker (supersuit-dev#2151): a reader who opens a page
-            from a text sees whose page it is. Only a pack that HAS a mark draws one, so the default
-            look is unchanged; `mark: none` leaves it off one page. Never the cover or the unfurl. */}
-        {brand.Mark && mark !== 'none' ? (() => {
-          // A hub's own size (supersuit-dev#5056): the link holds the height and the mark fills it,
-          // so a pack Mark that takes only a className is sized too. The default is the old markup.
-          const h = pageMarkHeight(brand.markHeight)
-          return h === null ? (
-            <a data-nospeak data-page-mark href={`${siteUrl}/`} aria-label={brand.name} className="mb-4 inline-block max-w-full">
-              <brand.Mark className="h-8 w-auto max-w-full" />
-            </a>
-          ) : (
-            <a data-nospeak data-page-mark href={`${siteUrl}/`} aria-label={brand.name} className="mb-4 inline-block max-w-full" style={{ height: `${h}px` }}>
-              <brand.Mark className="h-full w-auto max-w-full" style={{ height: `${h}px` }} />
-            </a>
-          )
-        })() : null}
+        <PageMark brand={brand} mark={mark} />
         <p data-nospeak className="mb-4 text-[11px] font-medium uppercase tracking-[0.3em]" style={{ color: brand.accent }}>
           {kickerIn(brand.kicker, lang)}
           {to ? <span data-nospeak data-to>{frameWords(lang).forReader(to)}</span> : null}
@@ -1152,7 +1155,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
 
   /** A page that says `format: deck`, on a host that shows decks: one slide at a time. It keeps the page
    *  menu, the quiet view and the analytics, and has no contents list, no comments and no audio player. */
-  async function DeckBody(a: Rec, { reader, perReader, untracked = false, notice }: { reader: Reader | null; untracked?: boolean; notice?: React.ReactNode; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; token: string } }) {
+  async function DeckBody(a: Rec, { reader, perReader, untracked = false, notice }: { reader: Reader | null; untracked?: boolean; notice?: React.ReactNode; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; closesAt: string | null; token: string } }) {
     const { pack, brand } = lookOf(a)
     // The one list of the deck's places. It holds the presenter's notes, so it stays on the server.
     const places = placesOf(a.markdown, a)
@@ -1165,9 +1168,15 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
           <ArtifactMarkdown lang={a.lang} format={a.format}
             markdown={readerMarkdown(a.markdown)}
             places={places}
-            deck={{ ...page, under: (
+            deck={{ ...page, over: (
+              <>
+                <PageMark brand={brand} mark={a.mark} />
+                {a.to ? <p data-nospeak data-to>{frameWords(a.lang).forReader(a.to).replace(/^ · /, '')}</p> : null}
+              </>
+            ), under: (
               <>
                 {perReader?.note ? <p data-for-reader>{`For ${perReader.label}: ${perReader.note}`}</p> : null}
+                {perReader?.closesAt && !perReader.owner ? <FeedbackLeft closesAt={perReader.closesAt} /> : null}
                 <LanguageSwitch a={a} brand={brand} />
               </>
             ) }}

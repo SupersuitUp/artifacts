@@ -9,6 +9,7 @@ vi.mock('next/navigation', () => ({
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createArtifactRoutes, type ArtifactRoutesConfig } from './artifacts.js'
 import { memoryArtifactStore, testConfig } from './test-config.js'
+import { freedomDefault } from '../brand/pack.js'
 import { placesOf } from '../artifacts/deck.js'
 import { memoryRecipientsStore } from '../artifacts/recipients-store.js'
 import { ridSig } from '../artifacts/recipients.js'
@@ -88,6 +89,26 @@ describe('a deck on a host that shows decks', () => {
     const secret = 's'.repeat(40)
     const html = await serve({ links: 'per-reader' }, { r: `${ana.rid}.${ridSig(secret, ID, ana.rid)}` }, { recipients, recipientSecret: () => secret, readHeader: async () => 'a browser' })
     expect(parse(html).querySelector('#cover [data-for-reader]')!.textContent).toBe('For Ana: Start with the second slide.')
+  })
+  it('has on its cover whom it is for, the pack\'s mark, and how long feedback is open', async () => {
+    const brand = { ...freedomDefault, Mark: ({ className }: { className?: string }) => <img data-test-mark src="/mark.svg" alt="" className={className} /> }
+    const cover = async (over: Partial<ArtifactRecord> = {}) => parse(await serve(over, {}, { brand })).querySelector('#cover > .in')!
+    const both = await cover({ to: 'Ana' })
+    expect(both.firstElementChild!.matches('a[data-page-mark]')).toBe(true)
+    expect(both.querySelector('[data-to]')!.textContent).toBe('For Ana')
+    expect(both.querySelector('[data-to]')!.nextElementSibling!.tagName).toBe('H1')
+    expect(parse(await serve({ to: 'Ana', lang: 'es' }, {}, { brand })).querySelector('[data-to]')!.textContent).toBe('Para Ana')
+    const none = await cover({ mark: 'none' })
+    expect(none.firstElementChild!.tagName).toBe('H1')
+    expect(none.querySelector('[data-page-mark],[data-to],[data-feedback-left]')).toBeNull()
+
+    const recipients = memoryRecipientsStore()
+    const [ana, dana] = await recipients.add(ID, [{ label: 'Ana', note: 'Read it twice.', closesAt: new Date(Date.now() + 3 * 86_400_000).toISOString() }, { label: 'Dana', owner: true }])
+    const secret = 's'.repeat(40)
+    const opened = async (rid: string) => parse(await serve({ links: 'per-reader' }, { r: `${rid}.${ridSig(secret, ID, rid)}` }, { recipients, recipientSecret: () => secret, readHeader: async () => 'a browser' })).querySelector('#cover')!
+    expect((await opened(ana.rid)).querySelector('[data-feedback-left]')!.textContent).toBe('Feedback is open: 3 days left.')
+    expect((await opened(ana.rid)).querySelector('[data-for-reader]')!.textContent).toBe('For Ana: Read it twice.')
+    expect((await opened(dana.rid)).querySelector('[data-feedback-left]')).toBeNull()
   })
   const as = (who: Reader): Partial<ArtifactRoutesConfig> => ({
     readerSecret: () => 'rs', ownerEmail: 'dana@example.com', owner: 'Dana', readCookie: async (n: string) => (n === GRANT_COOKIE ? mintGrant('rs', who) : undefined),

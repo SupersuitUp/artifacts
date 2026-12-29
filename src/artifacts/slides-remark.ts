@@ -2,7 +2,7 @@
 // claims after it. How a slide is drawn (its shape) comes from what is on it: the writer never chooses.
 // The slides and their addresses are the one list's (deck.ts). It runs last, so it groups the claims,
 // voice notes and definitions the other steps have made.
-import type { Blockquote, Emphasis, Heading, Nodes, Paragraph, PhrasingContent, Root, RootContent, Table, Text } from 'mdast'
+import type { Blockquote, Emphasis, Heading, List, Nodes, Paragraph, PhrasingContent, Root, RootContent, Table, Text } from 'mdast'
 import { CHAT_LANG, parseChatFence } from './chat-block.js'
 import { CLAIM_PAGES, drawn } from './claims-remark.js'
 import { slidesIn, type Place } from './deck.js'
@@ -63,9 +63,9 @@ function lastLine(p: Paragraph): { before: PhrasingContent[]; line: PhrasingCont
 }
 
 type Quoted = { at: number; quote: Blockquote; who: PhrasingContent[]; used: number }
-/** A quotation whose last line is a name after a dash, inside it or right under it. */
-function quotedIn(nodes: readonly RootContent[]): Quoted | null {
-  const at = nodes.findIndex(isQuotation)
+/** The first quotation from `from` on, when its last line is a name after a dash, inside it or right under it. */
+function quotedIn(nodes: readonly RootContent[], from = 0): Quoted | null {
+  const at = nodes.findIndex((n, i) => i >= from && isQuotation(n))
   const quote = nodes[at] as Blockquote | undefined
   const last = quote?.children.at(-1)
   if (!quote) return null
@@ -75,8 +75,8 @@ function quotedIn(nodes: readonly RootContent[]): Quoted | null {
     const kept = [...quote.children.slice(0, -1), ...(before.length ? [{ ...last, children: before }] : [])]
     if (who && kept.length) return { at, quote: { ...quote, children: kept }, who, used: 1 }
   }
-  const under = nodes[at + 1]
-  const who = under?.type === 'paragraph' && at + 2 === nodes.length ? afterDash(under.children) : null
+  const [under, next] = [nodes[at + 1], nodes[at + 2]]
+  const who = under?.type === 'paragraph' && (!next || isQuotation(next)) ? afterDash(under.children) : null
   return who ? { at, quote, who, used: 2 } : null
 }
 
@@ -104,15 +104,28 @@ function paper(quote: Blockquote): Blockquote {
   return as({ ...quote, children: top ? [as({ ...(first as Paragraph), children: top.children }, { dataPaperTop: '' }), ...rest] : quote.children }, { className: ['paper'] })
 }
 
-/** On a phone a row is drawn under itself, so each cell says which column it is. */
+const opens = (n: Nodes): boolean => ['artifactClaim', 'link', 'linkReference'].includes(n.type as string) || ('children' in n && (n.children as Nodes[]).some(opens))
+
+/** On a phone a row is drawn under itself, so each cell says which column it is. A heading that can be
+ *  opened must be seen to be tapped, so there the row of headings stays too. */
 function labelled(table: Table): Table {
   const [head, ...rows] = table.children
   const names = head.children.map((c) => plain(c).trim())
-  return { ...table, children: [head, ...rows.map((r) => ({ ...r, children: r.children.map((c, i) => as(c, { dataLabel: names[i] ?? '' })) }))] }
+  return as({ ...table, children: [head, ...rows.map((r) => ({ ...r, children: r.children.map((c, i) => as(c, { dataLabel: names[i] ?? '' })) }))] }, opens(head) ? { dataOwn: '', dataHeadings: '' } : { dataOwn: '' })
+}
+
+/** Marks what the writer wrote as plain words, at any depth, for the deck's own type. A widget or a
+ *  callout is left alone: it has a look of its own. */
+function own<T extends Nodes>(n: T): T {
+  if (n.type === 'blockquote' && !isQuotation(n)) return n
+  if (n.type === 'table') return labelled(n) as T
+  const kept = ['blockquote', 'list', 'listItem'].includes(n.type) ? { ...n, children: (n as unknown as List).children.map(own) } as unknown as T : n
+  if (n.type === 'list') return as(kept, n.children.some((li) => typeof li.checked === 'boolean') ? { dataOwn: '', dataTasks: '' } : { dataOwn: '' })
+  return n.type === 'paragraph' || n.type === 'heading' ? as(kept, { dataOwn: '' }) : kept
 }
 
 function inside(shape: SlideShape, nodes: RootContent[]): RootContent[] {
-  if (shape === 'cover') return [drawn('artifactDeckTitle', 'div', { dataDeckTitle: '' }, []), ...nodes]
+  if (shape === 'cover') return [drawn('artifactDeckTitle', 'div', { dataDeckTitle: '' }, []), ...nodes.map(own)]
   const [heading, ...after] = nodes as [Heading, ...RootContent[]]
   const italics = soleItalics(after[0])
   const kicker = italics ? [as({ ...(after[0] as Paragraph), children: italics.children }, { dataKicker: '' })] : []
@@ -121,13 +134,33 @@ function inside(shape: SlideShape, nodes: RootContent[]): RootContent[] {
 
   if (shape === 'quote') {
     const shown = rest.filter(isDrawn)
-    const q = quotedIn(shown)!
-    const who = as({ type: 'paragraph', children: q.who } as Paragraph, { className: ['who'] })
-    return [...kicker, as(heading, { dataKicker: '' }, 'h2'), ...shown.slice(0, q.at), as(q.quote, { dataQuote: '' }), who, ...shown.slice(q.at + q.used), ...rest.filter((n) => !isDrawn(n))]
+    const body: RootContent[] = []
+    for (let i = 0; i < shown.length; i++) {
+      const n = shown[i]
+      const q = isQuotation(n) ? quotedIn(shown, i) : null
+      if (!isQuotation(n)) body.push(own(n))
+      else body.push(as(own(q?.quote ?? n), { dataQuote: '' }))
+      if (q) body.push(as({ type: 'paragraph', children: q.who } as Paragraph, { className: ['who'] }))
+      if (q) i += q.used - 1
+    }
+    return [...kicker, as(heading, { dataKicker: '' }, 'h2'), ...body, ...rest.filter((n) => !isDrawn(n))]
   }
-  const body = rest.map((n) => (n.type === 'table' ? labelled(n) : shape === 'paper' && isQuotation(n) ? paper(n) : n))
+  const body = rest.map((n) => (shape === 'paper' && isQuotation(n) ? paper(own(n)) : own(n)))
   if (shape !== 'split') return [...kicker, title, ...body]
   return [box('words', [...kicker, title, ...body.filter((n) => !isMedia(n))]), box('media', body.filter(isMedia))]
+}
+
+/** The headings in a claim's page, under the h2 of its slide however large the writer began. */
+function lowered(body: Nodes[]): Nodes[] {
+  const depths: number[] = []
+  const read = (n: Nodes) => { if (n.type === 'heading') depths.push(n.depth); if ('children' in n) (n.children as Nodes[]).forEach(read) }
+  body.forEach(read)
+  const by = Math.max(0, 3 - Math.min(...depths))
+  const lower = (n: Nodes): Nodes => {
+    const kept = 'children' in n ? ({ ...n, children: (n.children as Nodes[]).map(lower) } as Nodes) : n
+    return kept.type === 'heading' ? { ...kept, depth: Math.min(6, kept.depth + by) as Heading['depth'] } : kept
+  }
+  return depths.length && by ? body.map(lower) : body
 }
 
 /** An open claim's words stay in sight while its page scrolls under them. */
@@ -138,7 +171,7 @@ function apart(page: Nodes): Nodes {
   return { ...page, children: [
     ...kids.slice(0, at),
     drawn('artifactClaimHead', 'div', { dataClaimHead: '', dataN, dataRun }, [kids[at]]),
-    drawn('artifactClaimBody', 'div', { dataClaimBody: '' }, kids.slice(at + 1)),
+    drawn('artifactClaimBody', 'div', { dataClaimBody: '' }, lowered(kids.slice(at + 1)).map(own)),
   ] } as Nodes
 }
 

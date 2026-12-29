@@ -6,6 +6,13 @@ import { DeckView } from './deck-view.js'
 import { DECK_CSS } from './deck-css.js'
 import { placesOf, RESERVED_NAMES } from './deck.js'
 
+const hexRgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+const mixed = (a: number[], b: number[], share: number) => a.map((x, i) => x * share + b[i] * (1 - share))
+const lightOf = (c: number[]) => { const [r, g, b] = c.map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+const contrastOf = (a: number[], b: number[]) => { const [x, y] = [lightOf(a), lightOf(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
+/** A pack's accent, written as a color or as a mix of two. */
+const accentRgb = (css: string) => { const m = /^color-mix\(in srgb,(#\w{6}) (\d+)%,(#\w{6})\)$/.exec(css); return m ? mixed(hexRgb(m[1]), hexRgb(m[3]), Number(m[2]) / 100) : hexRgb(css) }
+
 const page = { id: 'abcd2345', title: 'What it is', summary: 'Tap any number.', lang: 'en' }
 type Page = typeof page & { subtitle?: string; cover?: string }
 const html = (md: string, over: Partial<Page> = {}) => {
@@ -83,6 +90,14 @@ describe('a slide', () => {
       expect(who.outerHTML).toBe('<p class="who">Ben, who runs a company</p>')
     }
   })
+  it('sets every quotation on it like the first, each with its own name', () => {
+    const named = slide('## A\n\n> One.\n>\n> — Ben\n\n> Two.\n\n— Ana\n\n> Three.').querySelector('.in')!
+    expect([...named.children].slice(1).map((c) => c.tagName === 'BLOCKQUOTE' ? `${c.hasAttribute('data-quote')} ${c.textContent!.trim()}` : c.outerHTML)).toEqual([
+      'true One.', '<p class="who">Ben</p>', 'true Two.', '<p class="who">Ana</p>', 'true Three.',
+    ])
+    // What stands between two of them stays where it was.
+    expect(slide('## A\n\nFirst.\n\n> One.\n> — Ben\n\nThen.\n\n> [!note] Hm.\n\n> Two.\n> — Ana').textContent).toMatch(/A\s*First\.\s*One\.\s*Ben\s*Then\.\s*note\s*Hm\.\s*Two\.\s*Ana/)
+  })
   it('with a letter has its first line in italics as the top of the paper', () => {
     const paper = slide('## A\n\n> *To Ana · Your installation*\n>\n> Hi Ana,').querySelector('.paper')!
     expect(paper.firstElementChild!.outerHTML).toBe('<p data-paper-top="">To Ana · Your installation</p>')
@@ -90,6 +105,17 @@ describe('a slide', () => {
   it('with a table names each cell by its column, for a phone', () => {
     const cells = slide('## A\n\n| Who | *What* |\n|---|---|\n| Ana | Calls |').querySelectorAll('td')
     expect([...cells].map((c) => c.getAttribute('data-label'))).toEqual(['Who', 'What'])
+    expect(slide('## A\n\n- One\n\n  | Who |\n  |---|\n  | Ana |').querySelector('td')!.getAttribute('data-label')).toBe('Who')
+  })
+  it('keeps a table\'s headings in sight on a phone when one of them can be opened', () => {
+    const kept = (heading: string) => slide(`## A\n\n| ${heading} | What |\n|---|---|\n| Ana | Calls |\n\n[^so]: Yes.`).querySelector('table')!.parentElement!.hasAttribute('data-headings')
+    expect([kept('[Who][^so]'), kept('**[Who](https://example.com)**'), kept('https://example.com'), kept('Who')]).toEqual([true, true, true, false])
+  })
+  it('marks its own words, so that a widget on it keeps the look it has on a page', () => {
+    const s = slide('## A\n\nWords.\n\n### Deep\n\n- one\n  - two\n\n1. three\n\n- [ ] four\n\n> [!note] Hm.\n\n```links\nhttps://example.com | Plan\n```\n\n| a |\n|---|\n| b |')
+    expect([...s.querySelectorAll('[data-own]')].map((x) => x.tagName)).toEqual(['P', 'H3', 'UL', 'UL', 'OL', 'UL', 'DIV'])
+    expect([...s.querySelectorAll('ul')].map((x) => x.hasAttribute('data-tasks'))).toEqual([false, false, true, false])
+    expect(s.querySelector('[data-artifact-links]')!.outerHTML).not.toMatch(/data-own/)
   })
 })
 
@@ -125,6 +151,11 @@ describe('the deck around its slides', () => {
     expect(claim.id).toBe('one/how')
     expect(claim.querySelector('[data-claim-back]')).toBeNull()
   })
+  it('has every heading in a claim\'s page under the slide\'s own', () => {
+    const tags = (body: string) => [...dom(`[a][^x]\n\n[^x]:\n${body.replace(/^/gm, '    ')}`).querySelectorAll('[data-claim-body] :is(h1,h2,h3,h4,h5,h6)')].map((h) => h.tagName)
+    expect(tags('# One\n\n## Two\n\n> # Three')).toEqual(['H3', 'H4', 'H3'])
+    expect(tags('### One\n\n#### Two')).toEqual(['H3', 'H4'])
+  })
   it('says it is on by a script that is the first thing in it, so nothing hides where scripts do not run', () => {
     const d = dom(md)
     const first = d.querySelector('[data-deck]')!.firstElementChild!
@@ -153,10 +184,7 @@ describe('the deck around its slides', () => {
     expect(d.querySelector('[data-deck] > [data-deck-notice]')!.nextElementSibling!.hasAttribute('data-deck-room')).toBe(true)
   })
   it('has cards nearly white on a light page, for any brand, with words that read on them', () => {
-    const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
-    const mix = (a: number[], b: number[], share: number) => a.map((x, i) => x * share + b[i] * (1 - share))
-    const light = (c: number[]) => { const [r, g, b] = c.map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
-    const contrast = (a: number[], b: number[]) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
+    const rgb = hexRgb, mix = mixed, contrast = contrastOf
     const white = Number(/\[data-artifact-theme="light"\] \[data-deck\]\{--card:color-mix\(in srgb,#fff (\d+)%,var\(--a-ground\)\)\}/.exec(DECK_CSS)![1]) / 100
     const soft = Number(/--soft:color-mix\(in srgb,var\(--a-ink\) (\d+)%,var\(--a-ground\)\)/.exec(DECK_CSS)![1]) / 100
     expect(DECK_CSS).toMatch(/@media \(prefers-color-scheme:light\)\{\[data-artifact-theme="system"\] \[data-deck\]\{--card:color-mix/)
@@ -169,6 +197,10 @@ describe('the deck around its slides', () => {
     }
     for (const c of mix([255, 255, 255], rgb(freedomDefault.light!.ground), white)) expect(c).toBeGreaterThan(245)
   })
+  it('has a brand\'s accent as words, on the small line over a heading, at 4.5 to 1 in both modes', () => {
+    expect(DECK_CSS).toMatch(/\[data-kicker\]\{[^}]*color:var\(--accent\)/)
+    for (const p of [freedomDefault, freedomDefault.light!]) expect(contrastOf(accentRgb(p.accent), hexRgb(p.ground))).toBeGreaterThan(4.5)
+  })
   it('hides a slide, hides what is behind claims and fixes itself to the screen only when it is on, and never on paper', () => {
     const screen = /@media screen\{([\s\S]*)\}\/\* screen \*\//.exec(DECK_CSS)![1]
     const always = DECK_CSS.replace(screen, '')
@@ -176,6 +208,12 @@ describe('the deck around its slides', () => {
     const selectors = screen.replace(/@keyframes [\w-]+\{(?:[^{}]*\{[^{}]*\})+\}/g, '').replace(/@(?:media|starting-style)[^{]*\{/g, '').match(/[^{}]+(?=\{)/g)!
     for (const s of selectors) for (const one of s.trim().split(/,(?![^(]*\))/)) expect(one.trim()).toMatch(/^html\[data-deck-on/)
     expect(screen).toMatch(/html\[data-deck-on\],html\[data-deck-on\] body\{height:100%;overflow:hidden;overscroll-behavior:none\}/)
+  })
+  it('keeps the accent under a number\'s white, and has a lighter tone of it for lines and the bar', () => {
+    const of = (selector: string) => DECK_CSS.split('\n').find((l) => l.includes(selector))!
+    expect(DECK_CSS).toMatch(/--tone:oklch\(from var\(--a-accent\) max\(l,/)
+    expect(of('.artifact-claim-n{')).toContain('background:var(--accent)')
+    for (const s of ['a.artifact-claim{', '.artifact-claim-n[data-seen]){', '#scrub .fill{background']) expect(of(s)).toContain('var(--tone)')
   })
   it('tints an open claim no higher than its line, so the line over it keeps its rule', () => {
     const lines = Number(/\.in :is\(h1,h2\)\{[^}]*line-height:([\d.]+)/.exec(DECK_CSS)![1])

@@ -242,6 +242,7 @@ function ChatBubbles({ lines }: { lines: ChatLine[] }) {
 
 /** `data-block` for a top-level block: the id a region comment is pinned to (widgets.blocksOf). */
 type BlockAttr = (node: Positioned) => { 'data-block'?: string }
+const DECK_MARKS = [['dataOwn', 'data-own'], ['dataTasks', 'data-tasks'], ['dataHeadings', 'data-headings']] as const
 
 /** A pack's figure resolver (BrandPack.figure). */
 export type FigureFor = (src: string, alt: string) => ComponentType<FigureProps> | undefined
@@ -652,8 +653,8 @@ export function ArtifactMarkdown({
    *  page. Without them a page that can hold a claim is read here. */
   places?: Place[]
   /** Draws the body as a deck's slides, for `DeckView` to hold, with this page's title, summary and
-   *  picture on the first. `under` is drawn there too, after the summary. */
-  deck?: Omit<DeckPage, 'id'> & { under?: ReactNode }
+   *  picture on the first. `over` is drawn there too, before the title, and `under` after the summary. */
+  deck?: Omit<DeckPage, 'id'> & { over?: ReactNode; under?: ReactNode }
 }) {
   // The one door every body is drawn through, so no caller can print the writer's comments.
   const markdown = readerMarkdown(written)
@@ -665,9 +666,11 @@ export function ArtifactMarkdown({
   // A slide's address is its section's, so nothing else on a deck may have it.
   const headings = headingsOf(markdown, { format }).filter((h) => !deck || !(RESERVED_NAMES.includes(h.slug) || places.some((p) => p.id === h.slug)))
   // A deck takes no comments on its blocks.
-  const blocks = deck ? new Map<number, string>() : blocksOf(markdown)
+  const blocks = deck ? null : blocksOf(markdown)
   const block: BlockAttr = (node) => {
-    const id = blocks.get(node?.position?.start.offset ?? -1)
+    // What a deck knows of its own words (slides-remark.ts), for its type and its tables.
+    if (deck) return Object.fromEntries(DECK_MARKS.filter(([prop]) => propOf(node, prop) !== undefined).map(([, attr]) => [attr, '']))
+    const id = blocks?.get(node?.position?.start.offset ?? -1)
     return id ? { 'data-block': id } : {}
   }
   const defined = definitions?.length ? definitions : null
@@ -687,7 +690,7 @@ export function ArtifactMarkdown({
   components.blockquote = quoteComponent(block, frameWords(lang).callout)
   if (outline.length) components.section = sectionComponent(Section!, outline, block)
   const body = (
-    <ReactMarkdown remarkPlugins={plugins} components={deck ? deckComponents(components, deck, deck.under) : components} urlTransform={artifactUrlTransform}>
+    <ReactMarkdown remarkPlugins={plugins} components={deck ? deckComponents(components, deck, deck) : components} urlTransform={artifactUrlTransform}>
       {markdown}
     </ReactMarkdown>
   )
