@@ -315,7 +315,9 @@ for (const name of opts.hub ? [] : opts.browser.split(',')) {
       Object.defineProperty(window, 'visualViewport', { value: seen })
       window.__keyboard = (left, top = 0) => { Object.assign(seen, { height: left, offsetTop: top }); seen.dispatchEvent(new Event('resize')) }
     })
-    const go = async (page) => { await tab.goto('about:blank'); await tab.goto(`http://deck.test/${page}`); await tab.waitForFunction(() => window.__deckFit) }
+    // As the box closes, the player takes its step out of the browser's history, which stops a page that is asked for in
+    // the same moment.
+    const go = async (page) => { await tab.waitForTimeout(500); await tab.goto('about:blank'); await tab.goto(`http://deck.test/${page}`); await tab.waitForFunction(() => window.__deckFit) }
     const BOX = '[data-deck-question]'
     const words = () => tab.inputValue(`${BOX} textarea`)
     const said = () => tab.textContent(`${BOX} [role=status]`)
