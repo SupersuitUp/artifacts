@@ -45,7 +45,7 @@ function deck({ mode, player, title = 'What is it, and how can you benefit?', co
   const places = placesOf(md, page)
   const over = [h('a', { key: 1, 'data-page-mark': '', href: '/' }, h('svg', { width: 96, height: 32, 'aria-label': 'Example Co' }, h('circle', { cx: 16, cy: 16, r: 16, fill: '#a8834f' }))), h('p', { key: 2, 'data-to': '' }, 'For Ana')]
   const under = [h('p', { key: 1, 'data-for-reader': '' }, 'For Ana: Read it twice.'), h('p', { key: 2, 'data-feedback-left': '' }, 'Feedback is open: 3 days left.')]
-  const body = h(ArtifactMarkdown, { markdown: md, format: 'deck', places, deck: { ...page, over, under }, lang: 'en', checklist: { artifactId: page.id, send: false, owner: 'Dana', accent: brand.accent }, asks: { artifactId: page.id, asks, owner: 'Dana', reader: null, requireName: false, display: brand.type.display } })
+  const body = h(ArtifactMarkdown, { markdown: md, format: 'deck', places, deck: { ...page, over, under }, lang: 'en', definitions: [{ term: 'Margin', text: 'What is left after costs.' }], checklist: { artifactId: page.id, send: false, owner: 'Dana', accent: brand.accent }, asks: { artifactId: page.id, asks, owner: 'Dana', reader: null, requireName: false, display: brand.type.display } })
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body>${renderToStaticMarkup(h(BrandGround, { pack: freedomDefault, mode }, h(DeckView, { page, places, brand, player: player ? bar : null }, body)))}</body></html>`
 }
 const PAGES = {}
@@ -67,7 +67,7 @@ const FAULTS = (id) => {
     const r = el.getBoundingClientRect()
     if (r.width && r.right > innerWidth + 1 && !el.closest('div:has(>table)')) { out.push(`<${el.tagName.toLowerCase()}> ends at ${Math.round(r.right)}`); break }
   }
-  for (const el of s.querySelectorAll('a[href],button:not(:disabled),input,textarea,summary')) {
+  for (const el of s.querySelectorAll('a[href],button:not(:disabled),input,textarea,summary,audio[controls],video[controls],[tabindex]:not([tabindex="-1"])')) {
     el.scrollIntoView({ block: 'center', inline: 'center' })
     const said = `${el.tagName.toLowerCase()} "${(el.textContent || el.getAttribute('aria-label') || '').slice(0, 24)}"`
     const box = [...el.getClientRects()].find((r) => r.width > 3 && r.height > 3)
@@ -145,7 +145,7 @@ for (const name of opts.browser.split(',')) {
     if (w < 600) check(at('a table on a phone says what every column is'), await tab.evaluate(() => {
       const label = (td) => getComputedStyle(td, '::before').content
       const seen = (id) => { for (const s of document.querySelectorAll('section.s')) s.classList.toggle('on', s.id === id); return [...document.querySelectorAll(`#${id} td`)] }
-      return [['table', ['Plan', 'Price', 'What is in it', 'Plan', 'Price', 'What is in it']], ['one', ['Cities', 'Cities']]].flatMap(([id, names]) => seen(id).flatMap((td, i) => (label(td) === `"${names[i]}"` ? [] : [`#${id} cell ${i + 1} says ${label(td)}, not ${names[i]}`])))
+      return [['table', ['Plan', 'Price', 'What is in it', 'Plan', 'Price', 'What is in it']], ['one', ['Cities', 'Cities']], ['term', ['Plan', 'Margin']], ['boxed', ['Plan', 'Price']]].flatMap(([id, names]) => seen(id).flatMap((td, i) => (label(td) === `"${names[i]}"` ? [] : [`#${id} cell ${i + 1} says ${label(td)}, not ${names[i]}`])))
     }))
     check(at('widgets keep their own look, and the slide its own'), await tab.evaluate(() => {
       const out = []

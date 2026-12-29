@@ -105,10 +105,15 @@ describe('a deck on a host that shows decks', () => {
     const recipients = memoryRecipientsStore()
     const [ana, dana] = await recipients.add(ID, [{ label: 'Ana', note: 'Read it twice.', closesAt: new Date(Date.now() + 3 * 86_400_000).toISOString() }, { label: 'Dana', owner: true }])
     const secret = 's'.repeat(40)
-    const opened = async (rid: string) => parse(await serve({ links: 'per-reader' }, { r: `${rid}.${ridSig(secret, ID, rid)}` }, { recipients, recipientSecret: () => secret, readHeader: async () => 'a browser' })).querySelector('#cover')!
+    const opened = async (rid: string, over: Partial<ArtifactRecord> = {}) => parse(await serve({ links: 'per-reader', ...over }, { r: `${rid}.${ridSig(secret, ID, rid)}` }, { recipients, recipientSecret: () => secret, readHeader: async () => 'a browser' })).querySelector('#cover')!
     expect((await opened(ana.rid)).querySelector('[data-feedback-left]')!.textContent).toBe('Feedback is open: 3 days left.')
     expect((await opened(ana.rid)).querySelector('[data-for-reader]')!.textContent).toBe('For Ana: Read it twice.')
     expect((await opened(dana.rid)).querySelector('[data-feedback-left]')).toBeNull()
+    // The note says whom it is for, so the line over the title does not say the same name again.
+    expect((await opened(ana.rid, { to: 'Ana' })).querySelector('[data-to]')).toBeNull()
+    expect((await opened(ana.rid, { to: 'The team' })).querySelector('[data-to]')!.textContent).toBe('For The team')
+    const [ben] = await recipients.add(ID, [{ label: 'Ben' }])
+    expect((await opened(ben.rid, { to: 'Ben' })).querySelector('[data-to]')!.textContent).toBe('For Ben')
   })
   const as = (who: Reader): Partial<ArtifactRoutesConfig> => ({
     readerSecret: () => 'rs', ownerEmail: 'dana@example.com', owner: 'Dana', readCookie: async (n: string) => (n === GRANT_COOKIE ? mintGrant('rs', who) : undefined),

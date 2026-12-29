@@ -1171,7 +1171,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             deck={{ ...page, over: (
               <>
                 <PageMark brand={brand} mark={a.mark} />
-                {a.to ? <p data-nospeak data-to>{frameWords(a.lang).forReader(a.to).replace(/^ · /, '')}</p> : null}
+                {/* A personal note says the same name itself. */}
+                {a.to && !(perReader?.note && perReader.label === a.to) ? <p data-nospeak data-to>{frameWords(a.lang).forReader(a.to).replace(/^ · /, '')}</p> : null}
               </>
             ), under: (
               <>

@@ -15,12 +15,12 @@ const accentRgb = (css: string) => { const m = /^color-mix\(in srgb,(#\w{6}) (\d
 
 const page = { id: 'abcd2345', title: 'What it is', summary: 'Tap any number.', lang: 'en' }
 type Page = typeof page & { subtitle?: string; cover?: string }
-const html = (md: string, over: Partial<Page> = {}) => {
+const html = (md: string, over: Partial<Page> = {}, definitions?: { term: string; text: string }[]) => {
   const p: Page = { ...page, ...over }
   const places = placesOf(md, p)
   return renderToStaticMarkup(
     <DeckView page={p} places={places} brand={freedomDefault} player={<footer data-test-player />}>
-      <ArtifactMarkdown markdown={md} format="deck" places={places} deck={p} lang={p.lang} />
+      <ArtifactMarkdown markdown={md} format="deck" places={places} deck={p} lang={p.lang} definitions={definitions} />
     </DeckView>,
   )
 }
@@ -110,6 +110,29 @@ describe('a slide', () => {
   it('keeps a table\'s headings in sight on a phone when one of them can be opened', () => {
     const kept = (heading: string) => slide(`## A\n\n| ${heading} | What |\n|---|---|\n| Ana | Calls |\n\n[^so]: Yes.`).querySelector('table')!.parentElement!.hasAttribute('data-headings')
     expect([kept('[Who][^so]'), kept('**[Who](https://example.com)**'), kept('https://example.com'), kept('Who')]).toEqual([true, true, true, false])
+  })
+  it('keeps them for whatever takes the focus there, and never prints a hidden note as a column\'s name', () => {
+    const md = '## A\n\n| Plan | Margin | `Code` *and* **more** |\n|---|---|---|\n| Small | 10 | x |'
+    const of = (h: string) => new DOMParser().parseFromString(h, 'text/html').querySelector('table')!
+    const table = of(html(md, {}, [{ term: 'Margin', text: 'What is left after costs.' }]))
+    expect(table.querySelector('th [tabindex="0"]')!.textContent).toBe('Margin')
+    expect(table.parentElement!.hasAttribute('data-headings')).toBe(true)
+    expect([...table.querySelectorAll('td')].map((c) => c.getAttribute('data-label'))).toEqual(['Plan', 'Margin', 'Code and more'])
+    expect(of(html(md)).parentElement!.hasAttribute('data-headings')).toBe(false)
+    for (const media of ['![A film](https://example.com/a.mp4)', '![A voice](https://example.com/a.mp3)', '![A room](https://example.com/a.png)'])
+      expect(of(html(`## A\n\nWords.\n\n| ${media} | What |\n|---|---|\n| Ana | Calls |`)).parentElement!.hasAttribute('data-headings')).toBe(true)
+  })
+  it('does the same for a table in a callout, a list or a quotation, and clips no table it did not mark', () => {
+    const t = '| [Who][^so] | What |\n|---|---|\n| Ana | Calls |'
+    const within = (start: string, rest: string, before = '') => slide(`## A\n\n${before}${t.split('\n').map((l, i) => (i ? rest : start) + l).join('\n')}\n\n[^so]: Yes.`).querySelector('table')!
+    for (const table of [within('> ', '> ', '> [!note] Hm.\n>\n'), within('> > ', '> > ', '> [!note] Hm.\n>\n'), within('- ', '  '), within('> ', '> ', '> Hi Ana,\n>\n')]) {
+      expect([...table.parentElement!.attributes].map((a) => a.name)).toEqual(expect.arrayContaining(['data-own', 'data-headings']))
+      expect([...table.querySelectorAll('td')].map((c) => c.getAttribute('data-label'))).toEqual(['Who', 'What'])
+    }
+    const callout = slide('## A\n\n> [!note] Read [this][^so].\n>\n> - one\n\n[^so]: Yes.').querySelector('aside')!
+    expect(callout.querySelector('[data-own]')).toBeNull()
+    const phone = /@container \(max-width:599px\)\{\n([\s\S]*?)\n\}/.exec(DECK_CSS)![1].split('\n')
+    for (const rule of phone) expect(rule).toMatch(/^\[data-deck\] \.s (?:div\[data-own\]|\[data-headings\])/)
   })
   it('marks its own words, so that a widget on it keeps the look it has on a page', () => {
     const s = slide('## A\n\nWords.\n\n### Deep\n\n- one\n  - two\n\n1. three\n\n- [ ] four\n\n> [!note] Hm.\n\n```links\nhttps://example.com | Plan\n```\n\n| a |\n|---|\n| b |')

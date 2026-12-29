@@ -96,18 +96,18 @@ const EVERY_DECK = `
 [data-deck] th{color:var(--soft);font-weight:600}
 [data-deck] .s div:has(>table){margin:1.2em 0 0;overflow-x:auto;font-size:clamp(17px,1.9cqw,27px)}
 @container (max-width:599px){
-[data-deck] .s :is(table,tbody,tr,td){display:block}
-[data-deck] .s div:not([data-headings])>table>thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-[data-deck] .s [data-headings]>table>thead{display:block}
-[data-deck] .s [data-headings]>table>thead>tr{display:flex;flex-wrap:wrap;gap:.5em 1.4em;border:0}
+[data-deck] .s div[data-own]>table,[data-deck] .s div[data-own]>table :is(tbody,tr,td){display:block}
+[data-deck] .s div[data-own]:not([data-headings])>table>thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+[data-deck] .s div[data-own][data-headings]>table>thead{display:block}
+[data-deck] .s div[data-own][data-headings]>table>thead>tr{padding:.8em 0;display:flex;flex-wrap:wrap;gap:.5em 1.4em;border:0}
 [data-deck] .s [data-headings] th{padding:0;border:0}
 [data-deck] .s [data-headings] th:empty{display:contents}
-[data-deck] .s tr{padding:.8em 0;border-bottom:1px solid var(--line)}
-[data-deck] .s tbody tr:first-child{border-top:1px solid var(--line)}
-[data-deck] .s td{padding:0;border:0}
-[data-deck] .s td+td{margin-top:.45em}
-[data-deck] .s td:first-child{font-weight:600}
-[data-deck] .s td[data-label]:not([data-label=""])::before{content:attr(data-label);display:block;font-weight:400;font-size:.82em;color:var(--soft)}
+[data-deck] .s div[data-own]>table tr{padding:.8em 0;border-bottom:1px solid var(--line)}
+[data-deck] .s div[data-own]>table tbody tr:first-child{border-top:1px solid var(--line)}
+[data-deck] .s div[data-own]>table td{padding:0;border:0}
+[data-deck] .s div[data-own]>table td+td{margin-top:.45em}
+[data-deck] .s div[data-own]>table td:first-child{font-weight:600}
+[data-deck] .s div[data-own]>table td[data-label]:not([data-label=""])::before{content:attr(data-label);display:block;font-weight:400;font-size:.82em;color:var(--soft)}
 }
 
 [data-deck] a.artifact-claim{color:inherit;text-decoration:none;background:linear-gradient(var(--tone),var(--tone)) 0 94%/100% 1.5px no-repeat;-webkit-box-decoration-break:clone;box-decoration-break:clone;transition:background-size .3s,background-color .2s}

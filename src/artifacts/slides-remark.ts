@@ -104,24 +104,34 @@ function paper(quote: Blockquote): Blockquote {
   return as({ ...quote, children: top ? [as({ ...(first as Paragraph), children: top.children }, { dataPaperTop: '' }), ...rest] : quote.children }, { className: ['paper'] })
 }
 
-const opens = (n: Nodes): boolean => ['artifactClaim', 'link', 'linkReference'].includes(n.type as string) || ('children' in n && (n.children as Nodes[]).some(opens))
+/** Plain words, which never take the focus. Anything else in a heading cell may: a claim, a link, a
+ *  defined word, a film's controls, a picture that opens. So a kind added later counts until it is here. */
+const STILL = new Set(['tableRow', 'tableCell', 'text', 'emphasis', 'strong', 'delete', 'inlineCode', 'break', 'html'])
+const focusable = (n: Nodes): boolean => !STILL.has(n.type) || ('children' in n && (n.children as Nodes[]).some(focusable))
+/** What a heading cell shows: a defined word's note is hidden in it. */
+const shown = (n: Nodes): string => (n.type as string) === 'definedTermNote' ? '' : 'children' in n ? (n.children as Nodes[]).map(shown).join('') : plain(n)
 
-/** On a phone a row is drawn under itself, so each cell says which column it is. A heading that can be
- *  opened must be seen to be tapped, so there the row of headings stays too. */
+/** On a phone a row is drawn under itself, so each cell says which column it is. A heading that can
+ *  take the focus must be in sight, so there the row of headings stays too. */
 function labelled(table: Table): Table {
   const [head, ...rows] = table.children
-  const names = head.children.map((c) => plain(c).trim())
-  return as({ ...table, children: [head, ...rows.map((r) => ({ ...r, children: r.children.map((c, i) => as(c, { dataLabel: names[i] ?? '' })) }))] }, opens(head) ? { dataOwn: '', dataHeadings: '' } : { dataOwn: '' })
+  const names = head.children.map((c) => shown(c).trim())
+  return as({ ...table, children: [head, ...rows.map((r) => ({ ...r, children: r.children.map((c, i) => as(c, { dataLabel: names[i] ?? '' })) }))] }, focusable(head) ? { dataOwn: '', dataHeadings: '' } : { dataOwn: '' })
 }
 
 /** Marks what the writer wrote as plain words, at any depth, for the deck's own type. A widget or a
- *  callout is left alone: it has a look of its own. */
+ *  callout is left alone: it has a look of its own. Only a table is the deck's wherever it stands. */
 function own<T extends Nodes>(n: T): T {
-  if (n.type === 'blockquote' && !isQuotation(n)) return n
+  if (n.type === 'blockquote' && !isQuotation(n)) return tablesIn(n)
   if (n.type === 'table') return labelled(n) as T
   const kept = ['blockquote', 'list', 'listItem'].includes(n.type) ? { ...n, children: (n as unknown as List).children.map(own) } as unknown as T : n
   if (n.type === 'list') return as(kept, n.children.some((li) => typeof li.checked === 'boolean') ? { dataOwn: '', dataTasks: '' } : { dataOwn: '' })
   return n.type === 'paragraph' || n.type === 'heading' ? as(kept, { dataOwn: '' }) : kept
+}
+
+function tablesIn<T extends Nodes>(n: T): T {
+  if (n.type === 'table') return labelled(n) as T
+  return 'children' in n ? { ...n, children: (n.children as Nodes[]).map(tablesIn) } as T : n
 }
 
 function inside(shape: SlideShape, nodes: RootContent[]): RootContent[] {
@@ -133,11 +143,11 @@ function inside(shape: SlideShape, nodes: RootContent[]): RootContent[] {
   const title = as(heading, { dataSlideTitle: '' }, 'h2')
 
   if (shape === 'quote') {
-    const shown = rest.filter(isDrawn)
+    const blocks = rest.filter(isDrawn)
     const body: RootContent[] = []
-    for (let i = 0; i < shown.length; i++) {
-      const n = shown[i]
-      const q = isQuotation(n) ? quotedIn(shown, i) : null
+    for (let i = 0; i < blocks.length; i++) {
+      const n = blocks[i]
+      const q = isQuotation(n) ? quotedIn(blocks, i) : null
       if (!isQuotation(n)) body.push(own(n))
       else body.push(as(own(q?.quote ?? n), { dataQuote: '' }))
       if (q) body.push(as({ type: 'paragraph', children: q.who } as Paragraph, { className: ['who'] }))

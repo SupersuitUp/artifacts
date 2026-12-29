@@ -67,6 +67,21 @@ them: Drafted, with no date in it. Send it like this?
 |---|---|---|
 | Who keeps it | The company | You |
 
+## A table with a defined word in its heading {#term}
+
+| Plan | Margin |
+|---|---|
+| Small | 10 |
+
+## A table in a callout {#boxed}
+
+> [!note]
+> Read this first.
+>
+> | Plan | [Price][^own] |
+> |---|---|
+> | Small | 10 |
+
 ## A table with one column {#one}
 
 | Cities |
