@@ -19,7 +19,7 @@ type Props = Record<string, unknown>
 const propsOf = (n: Nodes) => (n.data as { hProperties: Props }).hProperties
 const isParent = (n: Nodes): n is Nodes & Parent => 'children' in n
 /** A node of our own, drawn as `tag`. */
-const drawn = (type: string, tag: string, hProperties: Record<string, unknown>, children: Nodes[]) =>
+export const drawn = (type: string, tag: string, hProperties: Record<string, unknown>, children: Nodes[]) =>
   ({ type, data: { hName: tag, hProperties }, children }) as unknown as RootContent
 
 const addressOf = ({ place, claim }: At) => `${place.id}/${claim.id}`

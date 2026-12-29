@@ -14,7 +14,7 @@ export type HiddenComment = { text: string; line: number; start: number; end: nu
 
 /** The fences the renderer draws as a widget. They are not code shown on purpose, so a comment inside
  *  one is hidden like any other. */
-export const WIDGET_FENCES = ['links', 'notes', 'checklist', 'askcard', 'transcript', ...EMBED_KINDS]
+export const WIDGET_FENCES = ['links', 'notes', 'checklist', 'askcard', 'transcript', 'chat', ...EMBED_KINDS]
 const WIDGET_FENCE = new RegExp(`^(?:${WIDGET_FENCES.join('|')})\\b`)
 
 /** Where one piece of code is, and the part of it whose comments are shown on purpose. */

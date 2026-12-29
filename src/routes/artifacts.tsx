@@ -14,6 +14,8 @@ import { ARTIFACT_KINDS, parseArtifactSource, type ArtifactKind } from '../artif
 import { narrationText } from '../artifacts/narration.js'
 import { readerMarkdown } from '../artifacts/hidden-comments.js'
 import { ArtifactMarkdown, type EmbedCtx } from '../artifacts/render.js'
+import { placesOf } from '../artifacts/deck.js'
+import { DeckView } from '../artifacts/deck-view.js'
 import { CHECKLIST_SLOT } from '../artifacts/checklist.js'
 import { ArtifactDoor } from '../artifacts/door.js'
 import { FileCard } from '../artifacts/file-card.js'
@@ -226,10 +228,11 @@ export type ArtifactRoutesConfig = {
 export const ARTIFACT_ID = ARTIFACT_ID_RE
 
 type Params = { params: Promise<{ id: string }> }
-type PageProps = Params & { searchParams?: Promise<{ key?: string | string[]; r?: string | string[]; as?: string | string[] }> }
+type PageProps = Params & { searchParams?: Promise<{ key?: string | string[]; r?: string | string[]; as?: string | string[]; view?: string | string[] }> }
 type VersionParams = { params: Promise<{ id: string; n: string }> }
 type VersionProps = VersionParams & { searchParams?: Promise<{ key?: string | string[]; r?: string | string[] }> }
-type Rec = NonNullable<Awaited<ReturnType<ArtifactStore['get']>>>
+/** `slides` is where a deck being read as one page is shown as slides. */
+type Rec = NonNullable<Awaited<ReturnType<ArtifactStore['get']>>> & { slides?: string }
 /** A version number as it appears in a URL: no zero, no leading zero, so each version has one address. */
 const VERSION_N = /^[1-9]\d{0,5}$/
 
@@ -693,11 +696,24 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     return serve(id, searchParams, Number(n))
   }
 
+  /** A deck as the visitor asked for it: `?view=page`, and every past version, is an ordinary page. */
+  async function asAsked(a: Rec, searchParams: PageProps['searchParams'], n: number | null): Promise<Rec> {
+    if (!a.format) return a
+    const sp: Record<string, string | string[] | undefined> = (await searchParams) ?? {}
+    const one = (k: string) => { const v = sp[k]; return Array.isArray(v) ? v[0] : v }
+    if (n !== null) return { ...a, format: undefined }
+    if (one('view') !== 'page') return a
+    // What opened the page opens its slides too.
+    const same = new URLSearchParams(['key', 'r', 'as'].flatMap((k) => { const v = one(k); return v === undefined ? [] : [[k, v]] })).toString()
+    return { ...a, format: undefined, slides: pagePath(a.id) + (same ? `?${same}` : '') }
+  }
+
   /** The current page (n null) or one past version, through the same gate. The version is looked
    *  up only AFTER the gate opens, so a shut page never says which versions exist. */
   async function serve(id: string, searchParams: PageProps['searchParams'], n: number | null) {
-    const a = ARTIFACT_ID.test(id) ? await store.get(id) : null
-    if (!a) notFound()
+    const stored = ARTIFACT_ID.test(id) ? await store.get(id) : null
+    if (!stored) notFound()
+    const a = await asAsked(stored, searchParams, n)
     const { pack, brand } = lookOf(a)
     const render = (top: boolean, reader: Reader | null, untracked = false) => (n === null ? Body(a, { top, reader, untracked }) : VersionBody(a, n, { top, reader }))
     if (a.access) return GatedPage(a, id, render, n)
@@ -1120,9 +1136,50 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     )
   }
 
+  /** The questions a page asks its reader, on a host that keeps the answers. */
+  function askCtxOf(a: Rec, perReader?: { label: string; owner: boolean; group: boolean }): AskCtx | undefined {
+    if (!a.asks?.length || !config.state || !a.state?.slots.asks) return undefined
+    return { artifactId: a.id, asks: a.asks, owner, reader: perReader && !perReader.group && !perReader.owner ? perReader.label : null, requireName: a.commentName === 'required' && perReader?.group === true, display: lookOf(a).brand.type.display }
+  }
+
+  /** A page that says `format: deck`, on a host that shows decks: one slide at a time. It keeps the page
+   *  menu, the quiet view and the analytics, and has no contents list, no comments and no audio player. */
+  async function DeckBody(a: Rec, { reader, perReader, untracked = false }: { reader: Reader | null; untracked?: boolean; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; token: string } }) {
+    const { pack, brand } = lookOf(a)
+    // The one list of the deck's places. It holds the presenter's notes, so it stays on the server.
+    const places = placesOf(a.markdown, a)
+    const page = { id: a.id, title: a.title, subtitle: a.subtitle, summary: a.summary, cover: a.cover, lang: a.lang }
+    return (
+      <>
+        <Menu a={a} reader={reader} perReader={perReader} history={await historyOf(a.id)} viewing={a.version ?? (a.versions?.length ?? 0) + 1}
+          settings={await settingsFor(a, reader)} source={isAdmin(reader) ? sourceOf(a.id, a, a.markdown) : null} />
+        <DeckView page={page} places={places} brand={brand} player={null}>
+          <ArtifactMarkdown lang={a.lang} format={a.format}
+            markdown={readerMarkdown(a.markdown)}
+            places={places}
+            deck={{ ...page, under: (
+              <>
+                {perReader?.note ? <p data-for-reader>{`For ${perReader.label}: ${perReader.note}`}</p> : null}
+                <LanguageSwitch a={a} brand={brand} />
+              </>
+            ) }}
+            definitions={a.definitions}
+            checklist={{ artifactId: a.id, send: !!config.state && !!a.state && Object.hasOwn(a.state.slots, CHECKLIST_SLOT), owner, accent: brand.accent }}
+            figure={pack.figure}
+            embeds={embeds}
+            asks={askCtxOf(a, perReader)}
+          />
+        </DeckView>
+        {perReader && !perReader.owner ? <QuietView id={a.id} rid={perReader.rid} sig={perReader.sig} token={perReader.token} /> : null}
+        {await Analytics(a, { reader, perReader, untracked })}
+      </>
+    )
+  }
+
   /** The page itself, shared by open and gated pages. */
   async function Body(a: Rec, { top, reader, perReader, untracked = false }: { top: boolean; reader: Reader | null; untracked?: boolean; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; forwarded?: boolean; closesAt: string | null; token: string } }) {
     if (kindOf(a) === 'voice-ecard' && a.voiceEcard) return VoiceEcardBody(a, { reader, perReader, untracked })
+    if (a.format === 'deck') return DeckBody(a, { reader, perReader, untracked })
     const { pack, brand } = lookOf(a)
     let words: WordTiming[] = []
     if (a.narration && a.timings) {
@@ -1138,9 +1195,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     const toc = showToc(drawn, a.toc, a) ? tocOf(drawn, a) : []
     // Shared comments need the page to take them AND a host that keeps answers; personal notes need neither.
     const mode: CommentsMode = config.state && a.state && a.comments && a.comments !== 'off' && a.state.slots[COMMENTS_SLOT] ? a.comments : 'off'
-    const askCtx: AskCtx | undefined = a.asks?.length && config.state && a.state?.slots.asks
-      ? { artifactId: a.id, asks: a.asks, owner, reader: perReader && !perReader.group && !perReader.owner ? perReader.label : null, requireName: a.commentName === 'required' && perReader?.group === true, display: brand.type.display }
-      : undefined
+    const askCtx = askCtxOf(a, perReader)
     const history = await historyOf(a.id)
     const current = a.version ?? (a.versions?.length ?? 0) + 1
     return (
@@ -1149,6 +1204,11 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
           source={isAdmin(reader) ? sourceOf(a.id, a, a.markdown) : null} />
         {toc.length ? <TocRail items={toc} label={frameWords(a.lang).contents} /> : null}
         <div id="artifact-narration-root" lang={a.lang}>
+          {a.slides ? (
+            <p data-as-slides data-nospeak className="mx-auto mb-0 mt-4 max-w-2xl px-6 text-sm">
+              <a href={a.slides} className="inline-flex min-h-[44px] items-center underline underline-offset-4" style={{ color: brand.accent }}>Show as slides</a>
+            </p>
+          ) : null}
           {await (async () => {
             const n = a.version ?? (a.versions?.length ?? 0) + 1
             const meta = (

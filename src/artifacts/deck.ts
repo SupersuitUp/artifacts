@@ -10,6 +10,7 @@ import remarkGfm from 'remark-gfm'
 import type { FootnoteDefinition, FootnoteReference, Heading, Nodes, Root, RootContent, Text } from 'mdast'
 import { splitComments, WIDGET_FENCES } from './hidden-comments.js'
 import { parseChecklistFence } from './checklist.js'
+import { CHAT_LANG, parseChatFence } from './chat-block.js'
 
 export const COVER = 'cover'
 export const PLACE_NAME = /^[a-z][a-z0-9-]{0,47}$/
@@ -151,6 +152,10 @@ function sayFence(lang: string, value: string): string {
       return say(tree, noteTyped(tree, markdown))
     }
     return list.ok ? list.block.items.map((i) => `${words(i.text)} ${words(i.description)}`).join(' ') : ''
+  }
+  if (lang === CHAT_LANG) {
+    const chat = parseChatFence(value, 1)
+    if (chat.ok) return chat.lines.map((l) => l.text).join(' ')
   }
   return WIDGET_FENCES.includes(lang) ? '' : value
 }

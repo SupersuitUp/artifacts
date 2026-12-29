@@ -1,0 +1,161 @@
+import { describe, expect, it } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { freedomDefault } from '../brand/pack.js'
+import { ArtifactMarkdown } from './render.js'
+import { DeckView } from './deck-view.js'
+import { DECK_CSS } from './deck-css.js'
+import { placesOf } from './deck.js'
+
+const page = { id: 'abcd2345', title: 'What it is', summary: 'Tap any number.', lang: 'en' }
+type Page = typeof page & { subtitle?: string; cover?: string }
+const html = (md: string, over: Partial<Page> = {}) => {
+  const p: Page = { ...page, ...over }
+  const places = placesOf(md, p)
+  return renderToStaticMarkup(
+    <DeckView page={p} places={places} brand={freedomDefault} player={<footer data-test-player />}>
+      <ArtifactMarkdown markdown={md} format="deck" places={places} deck={p} lang={p.lang} />
+    </DeckView>,
+  )
+}
+const dom = (md: string, over?: Partial<Page>) => new DOMParser().parseFromString(html(md, over), 'text/html')
+const slide = (md: string, over?: Partial<Page>) => dom(md, over).querySelectorAll('section.s')[1] as HTMLElement
+const shape = (rest: string) => slide(`## The heading {#it}\n\n${rest}`).dataset.shape
+
+describe('the shape of a slide comes from what is on it', () => {
+  it.each([
+    ['words', ''],
+    ['words', 'One sentence.'],
+    ['split', 'Words.\n\n![A room](https://example.com/room.png)'],
+    ['split', '![sound: A film](https://example.com/film.mp4)'],
+    ['split', '- one\n- two\n\n![A room](https://example.com/room.png)'],
+    ['quote', '> I am excited.\n>\n> — Ben, who runs a company'],
+    ['quote', '> I am excited.\n> — Ben, who runs a company'],
+    ['quote', '> I am excited.\n\n— Ben, who runs a company'],
+    ['quote', '> I am excited.\n>\n> -- Ben'],
+    ['paper', '> Hi Ana,\n>\n> The proposal is attached.\n>\n> Best,'],
+    ['words', '> [!note] Check this first.'],
+    ['table', 'Words.\n\n| A | B |\n|---|---|\n| 1 | 2 |'],
+    ['list', 'Words.\n\n- one\n- two'],
+    ['chat', '```chat\nme: Send it.\nthem: Done.\n```'],
+    ['words', '![One](https://example.com/1.png)\n\n![Two](https://example.com/2.png)'],
+    ['words', '![A voice](https://example.com/voice.mp3)'],
+  ])('%s: %s', (want, rest) => expect(shape(rest)).toBe(want))
+})
+
+describe('a slide', () => {
+  it('is a section with its own address, that can take the focus, and the only thing with that address', () => {
+    const d = dom('## Why us {#why}\n\nWords.')
+    const s = d.querySelectorAll('section.s')
+    expect([...s].map((x) => x.id)).toEqual(['cover', 'why'])
+    expect([...s].map((x) => x.getAttribute('data-slide'))).toEqual(['cover', 'why'])
+    expect(s[1].outerHTML).toMatch(/^<section class="s" id="why" data-slide="why" data-shape="words" tabindex="-1"><div class="in"><h2>Why us<\/h2><p/)
+    expect(d.querySelectorAll('[id="why"]')).toHaveLength(1)
+    expect(s[0].parentElement!.id).toBe('stage')
+    expect(s[0].parentElement!.parentElement!.hasAttribute('data-deck-room')).toBe(true)
+  })
+  it('keeps the addresses of the list, whatever its headings are called or how deep they are', () => {
+    const md = '### 3 rules\n\n#### 4 rules\n\n### 4 rules\n\n### 4 rules\n'
+    const d = dom(md)
+    expect([...d.querySelectorAll('section.s')].map((s) => s.id)).toEqual(placesOf(md, page).map((p) => p.id))
+    expect(d.querySelectorAll('section.s > .in > h2')).toHaveLength(3)
+    const ids = [...d.querySelectorAll('[id]')].map((x) => x.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+  it('has the line in italics after its heading above it', () => {
+    const [kicker, h] = slide('## Send this? {#a}\n*Before I explain anything*\n\nWords.').querySelector('.in')!.children
+    expect([kicker.outerHTML, h.tagName]).toEqual(['<p data-kicker="">Before I explain anything</p>', 'H2'])
+    expect(slide('## A\n\nWords.\n\n*Later italics*').querySelector('[data-kicker]')).toBeNull()
+    expect(slide('## A\n\n*Italics* and more.').querySelector('[data-kicker]')).toBeNull()
+  })
+  it('with a picture holds its words on one side and the picture on the other', () => {
+    const box = slide('## A\n*Small*\n\nBefore.\n\n![A room](https://example.com/room.png)\n\nAfter.').querySelector('.in')!
+    expect([...box.children].map((c) => c.className)).toEqual(['words', 'media'])
+    expect(box.querySelector('.words')!.textContent).toMatch(/^Small\s*A\s*Before\.\s*After\.$/)
+    expect(box.querySelector('.media img')!.getAttribute('src')).toBe('https://example.com/room.png')
+  })
+  it('that quotes a person has the heading as the small line and the name below', () => {
+    for (const md of ['> I am [excited][^so].\n>\n> — Ben, who runs a company', '> I am [excited][^so].\n> — Ben, who runs a company']) {
+      const s = slide(`## What changes {#q}\n\n${md}\n\n[^so]: Yes.`)
+      const [kicker, quote, who] = s.querySelector('.in')!.children
+      expect(kicker.outerHTML).toBe('<h2 data-kicker="">What changes</h2>')
+      expect([quote.tagName, quote.textContent!.trim()]).toEqual(['BLOCKQUOTE', 'I am excited.'])
+      expect(quote.querySelector('a.artifact-claim')).toBeTruthy()
+      expect(who.outerHTML).toBe('<p class="who">Ben, who runs a company</p>')
+    }
+  })
+  it('with a letter has its first line in italics as the top of the paper', () => {
+    const paper = slide('## A\n\n> *To Ana · Your installation*\n>\n> Hi Ana,').querySelector('.paper')!
+    expect(paper.firstElementChild!.outerHTML).toBe('<p data-paper-top="">To Ana · Your installation</p>')
+  })
+  it('with a table names each cell by its column, for a phone', () => {
+    const cells = slide('## A\n\n| Who | *What* |\n|---|---|\n| Ana | Calls |').querySelectorAll('td')
+    expect([...cells].map((c) => c.getAttribute('data-label'))).toEqual(['Who', 'What'])
+  })
+})
+
+describe('the cover', () => {
+  const at = 'https://example.com/room.webp'
+  it('holds the title, the line under it, the summary, the picture and any words before the first heading', () => {
+    const s = dom('Read [this][^so] first.\n\n## A\n\n[^so]: Yes.', { subtitle: 'In short', cover: at }).querySelector<HTMLElement>('#cover')!
+    expect(s.dataset.shape).toBe('cover')
+    expect(s.querySelector('h1')!.textContent).toBe('What it is')
+    expect(s.querySelector('p.lead')!.textContent).toBe('Tap any number.')
+    expect(s.querySelector('.in')!.textContent).toMatch(/What it is\s*In short\s*Tap any number\.\s*Read this first\./)
+    expect(s.querySelector('img')!.getAttribute('src')).toBe(at)
+    expect(s.hasAttribute('data-picture')).toBe(true)
+  })
+  it('is there with nothing before the first heading, and with no heading at all', () => {
+    expect(dom('## A').querySelector('#cover')!.innerHTML).toBe('<div class="in"><h1>What it is</h1><p class="lead">Tap any number.</p></div>')
+    expect(dom('Only words.').querySelectorAll('section.s')).toHaveLength(1)
+  })
+})
+
+describe('the deck around its slides', () => {
+  const md = '## One\n\nIt [works][^how].\n\n## Two\n\n[^how]:\n    ### How\n\n    So.\n'
+  it('puts what is behind each claim after the stage, its words apart from its page, and the player last', () => {
+    const d = dom(md)
+    const deck = d.querySelector('[data-deck]')!
+    expect([deck.getAttribute('data-deck'), deck.getAttribute('lang')]).toEqual(['abcd2345', 'en'])
+    const room = deck.querySelector('[data-deck-room]')!
+    expect([...room.children].filter((c) => c.tagName !== 'STYLE').map((c) => c.id || Object.keys((c as HTMLElement).dataset)[0])).toEqual(['stage', 'claimPages'])
+    expect(deck.lastElementChild!.hasAttribute('data-test-player')).toBe(true)
+    const claim = room.querySelector('[data-claim-page="how"]')!
+    expect(claim.querySelector(':scope > [data-claim-head] > [data-claim-words]')!.textContent).toBe('works')
+    expect(claim.querySelector(':scope > [data-claim-body]')!.textContent).toMatch(/How\s*So\./)
+    expect(claim.id).toBe('one/how')
+    expect(claim.querySelector('[data-claim-back]')).toBeNull()
+  })
+  it('says it is on by a script that is the first thing in it, so nothing hides where scripts do not run', () => {
+    const d = dom(md)
+    const first = d.querySelector('[data-deck]')!.firstElementChild!
+    expect(first.tagName).toBe('SCRIPT')
+    const run = (hash: string) => {
+      const set: string[] = []
+      new Function('document', 'location', first.textContent!)({ documentElement: { setAttribute: (...a: string[]) => set.push(...a) } }, { hash })
+      return set
+    }
+    expect(run('#two')).toEqual(['data-deck-on', 'two'])
+    expect(run('#one/how')).toEqual(['data-deck-on', 'one'])
+    expect(run('#"]nothing')).toEqual(['data-deck-on', 'cover'])
+  })
+  it('is never on without a player, which alone can turn a slide', () => {
+    const places = placesOf(md, page)
+    expect(renderToStaticMarkup(<DeckView page={page} places={places} brand={freedomDefault} player={null}><p /></DeckView>)).not.toMatch(/<script/)
+  })
+  it('hides a slide, hides what is behind claims and fixes itself to the screen only when it is on, and never on paper', () => {
+    const screen = /@media screen\{([\s\S]*)\}\/\* screen \*\//.exec(DECK_CSS)![1]
+    const always = DECK_CSS.replace(screen, '')
+    expect(always).not.toMatch(/display:none|position:fixed|visibility:hidden|100vh/)
+    const selectors = screen.replace(/@keyframes [\w-]+\{(?:[^{}]*\{[^{}]*\})+\}/g, '').replace(/@(?:media|starting-style)[^{]*\{/g, '').match(/[^{}]+(?=\{)/g)!
+    for (const s of selectors) for (const one of s.trim().split(/,(?![^(]*\))/)) expect(one.trim()).toMatch(/^html\[data-deck-on/)
+    expect(screen).toMatch(/html\[data-deck-on\],html\[data-deck-on\] body\{height:100%;overflow:hidden;overscroll-behavior:none\}/)
+  })
+  it('wears the brand\'s own faces', () => {
+    const style = dom(md).querySelector('[data-deck]')!.getAttribute('style')!
+    expect(style).toContain('DM Serif Display')
+    expect(style).toContain('DM Sans')
+  })
+  it('leaves a page that is no deck as it was', () => {
+    expect(renderToStaticMarkup(<ArtifactMarkdown markdown={md} />)).not.toMatch(/class="s"|id="stage"|data-claim-head/)
+  })
+})

@@ -27,6 +27,9 @@ import { embedSrc, isEmbedKind, parseEmbedFence, type EmbedKind } from './simula
 import { readerMarkdown, WIDGET_FENCES } from './hidden-comments.js'
 import { placesOf, remarkNames, type Place } from './deck.js'
 import { CLAIM_CSS, CLAIM_PAGES, remarkClaims } from './claims-remark.js'
+import { remarkSlides } from './slides-remark.js'
+import { deckComponents, type DeckPage } from './deck-view.js'
+import { CHAT_LANG, parseChatFence, type ChatLine } from './chat-block.js'
 import { EmbedFrame } from './embed-frame.js'
 import { VideoAutoplay } from '../reader/video-autoplay.js'
 import { CodeCopy } from '../reader/code-copy.js'
@@ -215,6 +218,25 @@ function EmbedFence({ kind, source, ctx }: { kind: EmbedKind; source: string; ct
       {src ? <EmbedFrame src={src} title={r.block.caption} height={r.block.height} /> : null}
       <figcaption className="mt-2 text-sm opacity-80">{r.block.caption}</figcaption>
     </figure>
+  )
+}
+
+/** The lines of a ```chat block. Null when it holds something else: a page published before this block
+ *  existed may show code under that name. */
+function chatOf(source: string): ChatLine[] | null {
+  const r = parseChatFence(source.replace(/\n$/, ''), 0)
+  return r.ok ? r.lines : null
+}
+
+function ChatBubbles({ lines }: { lines: ChatLine[] }) {
+  return (
+    <div className="chat my-6 grid gap-3" data-nospeak>
+      {lines.map((l, i) => (
+        <p key={i} className={l.me
+          ? 'me max-w-[84%] justify-self-end rounded-2xl bg-[color:var(--a-accent)] px-4 py-2 text-[color:var(--a-on-accent)]'
+          : 'max-w-[84%] justify-self-start rounded-2xl border border-[color:var(--a-line)] bg-[color:var(--a-surface)] px-4 py-2 text-[color:var(--a-strong)]'}>{l.text}</p>
+      ))}
+    </div>
   )
 }
 
@@ -422,6 +444,8 @@ function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: Check
     if (lang === 'notes') return null
     // A transcript not under an audio line draws nothing (publish refuses one; an old page may hold it).
     if (lang === TRANSCRIPT_LANG) return null
+    const chat = lang === CHAT_LANG ? chatOf(textOf(children)) : null
+    if (chat) return <ChatBubbles lines={chat} />
     if (isEmbedKind(lang)) return <EmbedFence kind={lang} source={textOf(children)} ctx={embeds?.[lang]} />
     if (!className) {
       return <code className="rounded bg-[color:var(--a-surface-strong)] px-1.5 py-0.5 text-[0.9em] text-[color:var(--a-strong)]">{children}</code>
@@ -432,7 +456,7 @@ function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: Check
     // A links fence renders its own block; do not wrap it in <pre>.
     const inner = Array.isArray(children) ? children[0] : children
     const cls = (inner as { props?: { className?: string } })?.props?.className ?? ''
-    if (OWN_BLOCK.test(cls)) return <>{children}</>
+    if (OWN_BLOCK.test(cls) && !(/language-chat\b/.test(cls) && !chatOf(textOf(inner)))) return <>{children}</>
     return (
       <pre
         {...block(node)}
@@ -595,6 +619,7 @@ export function ArtifactMarkdown({
   lang,
   format,
   places: listed,
+  deck,
 }: {
   markdown: string
   /** The page a ```checklist keeps its ticks under, and whether its Send can reach the owner
@@ -626,27 +651,32 @@ export function ArtifactMarkdown({
   /** The page's places (`placesOf`), when the caller already has them: reading them is slow on a long
    *  page. Without them a page that can hold a claim is read here. */
   places?: Place[]
+  /** Draws the body as a deck's slides, for `DeckView` to hold, with this page's title, summary and
+   *  picture on the first. `under` is drawn there too, after the summary. */
+  deck?: Omit<DeckPage, 'id'> & { under?: ReactNode }
 }) {
   // The one door every body is drawn through, so no caller can print the writer's comments.
   const markdown = readerMarkdown(written)
   const on = !!notes && hasNotesWidget(markdown)
   const embeds: EmbedCtx = { ...hosted, ...(simulator ? { simulator } : {}), ...(messages ? { messages } : {}) }
   // `][^` is in every claim, so a page without it never pays for the list. The cover's title is not drawn here.
-  const places = /\]\[\^/.test(markdown) ? listed ?? placesOf(written, { title: '' }) : []
+  const places = deck || /\]\[\^/.test(markdown) ? listed ?? placesOf(written, { title: deck?.title ?? '' }) : []
   const claims = places.some((p) => p.claims.length > 0)
-  const headings = headingsOf(markdown, { format })
-  const blocks = blocksOf(markdown)
+  // A slide's address is its section's, so nothing else on a deck may have it.
+  const headings = headingsOf(markdown, { format }).filter((h) => !deck || !places.some((p) => p.id === h.slug))
+  // A deck takes no comments on its blocks.
+  const blocks = deck ? new Map<number, string>() : blocksOf(markdown)
   const block: BlockAttr = (node) => {
     const id = blocks.get(node?.position?.start.offset ?? -1)
     return id ? { 'data-block': id } : {}
   }
   const defined = definitions?.length ? definitions : null
-  const outline = Section ? sectionOutline(markdown, headings) : []
+  const outline = Section && !deck ? sectionOutline(markdown, headings) : []
   // Voice notes first, so a section groups the note node the pair became.
   const voiceNotes: VoiceNoteBlock[] = []
   // The blocks in a claim's page are indented, so there the tree is asked and not the text.
   const voiced = claims || /^ {0,3}(`{3,}|~{3,})\s*transcript\b/m.test(markdown)
-  const plugins: PluggableList = [remarkGfm, ...(claims ? [[remarkClaims, { places, format, lang }] as Pluggable] : []), remarkNames, remarkLetterBreaks, ...(voiced ? [remarkVoiceNotes(voiceNotes)] : []), ...(defined ? [remarkDefinitions(defined)] : []), ...(outline.length ? [remarkSections(outline[0].depth)] : [])]
+  const plugins: PluggableList = [remarkGfm, ...(claims ? [[remarkClaims, { places, format, lang }] as Pluggable] : []), remarkNames, remarkLetterBreaks, ...(voiced ? [remarkVoiceNotes(voiceNotes)] : []), ...(defined ? [remarkDefinitions(defined)] : []), ...(outline.length ? [remarkSections(outline[0].depth)] : []), ...(deck ? [[remarkSlides, { places }] as Pluggable] : [])]
   const lists = claims || /^ {0,3}(`{3,}|~{3,})\s*checklist\b/m.test(markdown) ? checklistsOf(markdown) : null
   const checklists: ChecklistCtx | undefined = lists
     // `send` from the host means it keeps answers and the page declared the `checklist` slot; on a
@@ -657,18 +687,12 @@ export function ArtifactMarkdown({
   components.blockquote = quoteComponent(block, frameWords(lang).callout)
   if (outline.length) components.section = sectionComponent(Section!, outline, block)
   const body = (
-    <ReactMarkdown remarkPlugins={plugins} components={components} urlTransform={artifactUrlTransform}>
+    <ReactMarkdown remarkPlugins={plugins} components={deck ? deckComponents(components, deck, deck.under) : components} urlTransform={artifactUrlTransform}>
       {markdown}
     </ReactMarkdown>
   )
-  return (
-    // break-words: a bare URL in prose is one unbreakable word and pushed phones 7px sideways (2026-09-26).
-    <div className="break-words text-[17px] text-[color:var(--a-body)]">
-      {on ? (
-        <NotesProvider artifactId={notes!.artifactId} headings={headings.map(({ slug, text }) => ({ slug, text }))} accent={notes!.accent}>
-          {body}
-        </NotesProvider>
-      ) : body}
+  const extras = (
+    <>
       {VIDEO_IN_MD.test(markdown) ? <VideoAutoplay /> : null}
       {CODE_IN_MD.test(markdown) || (claims && /^[ \t]+(`{3}|~{3})/m.test(markdown)) ? <CodeCopy /> : null}
       <MediaViewer />
@@ -679,6 +703,19 @@ export function ArtifactMarkdown({
           <DefinitionLayer />
         </>
       ) : null}
+    </>
+  )
+  // A deck's stage and pages stand side by side in the room that holds them.
+  if (deck) return <>{body}{extras}</>
+  return (
+    // break-words: a bare URL in prose is one unbreakable word and pushed phones 7px sideways (2026-09-26).
+    <div className="break-words text-[17px] text-[color:var(--a-body)]">
+      {on ? (
+        <NotesProvider artifactId={notes!.artifactId} headings={headings.map(({ slug, text }) => ({ slug, text }))} accent={notes!.accent}>
+          {body}
+        </NotesProvider>
+      ) : body}
+      {extras}
     </div>
   )
 }
