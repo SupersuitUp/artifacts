@@ -136,6 +136,14 @@ for (const [name, make] of [['memory', () => memoryRecipientsStore()], ['firesto
   })
 }
 
+it('counts the plays of a recording that is named as something every object has', async () => {
+  const s = memoryRecipientsStore()
+  const play = { artifactId: 'a', rid: 'r', session: 's1', device: 'd1', at: '2026-12-20T10:00:00.000Z', addSeconds: 0, play: 'constructor' }
+  await s.recordView(play)
+  await s.recordView(play)
+  expect(Object.entries((await s.views('a'))[0].plays)).toEqual([['constructor', 2]])
+})
+
 describe('a visit whose signals arrive together', () => {
   const v = (more: object) => ({ artifactId: 'abcd2345', rid: 'r1', session: 's1', device: 'd1', at: '2026-12-29T10:00:00.000Z', addSeconds: 15, ...more })
   const deck = (report: number) => ({ report, version: 1, places: { what: 5 }, live: {}, opened: [{ place: 'what/knows', how: 'tap' as const }], at: 'what' })

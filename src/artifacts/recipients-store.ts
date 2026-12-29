@@ -155,7 +155,7 @@ function addView(prev: ViewDoc | undefined, v: Parameters<RecipientsStore['recor
   const doc: ViewDoc = prev ? { ...prev, plays: { ...prev.plays }, ...(prev.clicks ? { clicks: [...prev.clicks] } : {}), ...(prev.listened ? { listened: [...prev.listened] } : {}) } : { artifactId: v.artifactId, rid: v.rid, session: v.session, device: v.device, firstAt: v.at, lastAt: v.at, activeSeconds: 0, plays: {} }
   doc.activeSeconds += Math.max(0, Math.min(60, v.addSeconds))
   if (v.at > doc.lastAt) doc.lastAt = v.at
-  if (v.play && (Object.hasOwn(doc.plays, v.play) || Object.keys(doc.plays).length < MAX_PLAYED)) doc.plays[v.play] = (doc.plays[v.play] ?? 0) + 1
+  if (v.play && (Object.hasOwn(doc.plays, v.play) || Object.keys(doc.plays).length < MAX_PLAYED)) doc.plays[v.play] = (Object.hasOwn(doc.plays, v.play) ? doc.plays[v.play] : 0) + 1
   if (v.click && (doc.clicks?.length ?? 0) < MAX_CLICKS_PER_SESSION) doc.clicks = [...(doc.clicks ?? []), { cta: v.click, at: v.at }]
   if (v.listened && !doc.listened?.includes(v.listened) && (doc.listened?.length ?? 0) < MAX_CLICKS_PER_SESSION) doc.listened = [...(doc.listened ?? []), v.listened]
   if (v.deck) {
