@@ -165,6 +165,8 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
   let settling: { slide: HTMLElement; top: number; until: number } | null = null
   /** A wheel or a finger has been on the slide, so the next scroll is the reader's own. */
   let byReader = false
+  /** When it last scrolled with neither on it, as far as was known then. */
+  let scrolledAt = -1
   let watch: ResizeObserver | null = null
   /** Hears of all that opens over the deck and closes, whoever put it there. */
   let over: MutationObserver | null = null
@@ -494,15 +496,24 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
       toggle(mark, 'tap')
     } else if (open && (on.closest('[data-claim-close], [data-claim-done]') || on.matches('[data-claim-pages]'))) shut()
   }, { signal })
-  const touched = () => { byReader = true }
+  /** The reader has scrolled the slide, so it stays where they put it. */
+  const theirPlace = () => {
+    settling = null
+    if (open) open.top = null
+  }
+  // A busy browser can say that the slide scrolled before it says that the wheel turned, which came first.
+  const touched = (e: Event) => {
+    byReader = true
+    if (e.timeStamp <= scrolledAt) theirPlace()
+  }
   stage.addEventListener('wheel', touched, { signal, passive: true })
   stage.addEventListener('touchmove', touched, { signal, passive: true })
   // A press on the slide itself can be on its scroll bar.
-  stage.addEventListener('pointerdown', (e) => { if (e.target === sectionNow()) touched() }, { signal })
+  stage.addEventListener('pointerdown', (e) => { if (e.target === sectionNow()) touched(e) }, { signal })
   stage.addEventListener('scroll', (e) => {
-    if (!byReader || e.target !== sectionNow()) return
-    settling = null
-    if (open) open.top = null
+    if (e.target !== sectionNow()) return
+    if (byReader) theirPlace()
+    else scrolledAt = e.timeStamp
   }, { signal, capture: true })
   const loads = new WeakMap<EventTarget, number>()
   room.addEventListener('load', (e) => {

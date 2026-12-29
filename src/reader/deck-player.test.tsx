@@ -427,6 +427,33 @@ describe('a claim', () => {
     settled()
     expect(slide.scrollTop).toBe(90)
   })
+  it('leaves it there too when a busy browser says that it scrolled before it says that the wheel turned', async () => {
+    await start('#what')
+    const slide = $('#what')
+    slide.scrollTop = 40
+    click(mark('what/knows'))
+    const turned = new Event('wheel', { bubbles: true })
+    await wait()
+    slide.scrollTop = 90
+    slide.dispatchEvent(new Event('scroll'))
+    slide.dispatchEvent(turned)
+    key('Escape')
+    await wait()
+    const settled = ResizeObserverStub.last
+    settled()
+    expect(slide.scrollTop).toBe(90)
+    // A wheel that turned after the slide was moved for another reason did not move it.
+    slide.scrollTop = 40
+    click(mark('what/knows'))
+    slide.scrollTop = 0
+    slide.dispatchEvent(new Event('scroll'))
+    await wait()
+    slide.dispatchEvent(new Event('wheel', { bubbles: true }))
+    key('Escape')
+    await wait()
+    settled()
+    expect(slide.scrollTop).toBe(40)
+  })
   it('that is too long takes the arrows, Home and End from its own X', async () => {
     await start('#what')
     click(mark('what/knows'))
