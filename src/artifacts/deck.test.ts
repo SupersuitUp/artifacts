@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { claimAt, deckProblems, headingName, placesOf, PLACE_NAME, RESERVED_NAMES } from './deck.js'
+import { claimAt, deckProblems, headingName, outlineOf, placesOf, PLACE_NAME, RESERVED_NAMES } from './deck.js'
 import { headingsOf } from './widgets.js'
 
 const DECK = `Words on the cover.
@@ -143,6 +143,16 @@ describe('notes belong to the place they are written in', () => {
   })
   it('never takes the rest of the page from a comment that does not end, or a word to ask with from a slide', () => {
     expect(at('## A\n\n<!-- ask: x -->\nHi.\n\n<!-- never\n\nask: more')).toEqual([[[]], [[]]])
+  })
+})
+
+describe('outlineOf', () => {
+  it('sends the browser the fields it uses and no other, so a new private one stays here', () => {
+    const [cover] = placesOf('[Words][^own]\n\n[^own]:\n    <!-- ask: is it mine -->\n    Yes.\n', { title: 'A deck' })
+    const more = { ...cover, secret: 1, claims: cover.claims.map((c) => ({ ...c, secret: 1 })) }
+    const [sent] = outlineOf([more])
+    expect(Object.keys(sent).sort()).toEqual(['claims', 'id', 'n', 'text', 'title'])
+    expect(Object.keys(sent.claims[0]).sort()).toEqual(['asks', 'id', 'n', 'run', 'text', 'title', 'words'])
   })
 })
 

@@ -6,8 +6,10 @@ import { freedomDefault } from '../brand/pack.js'
 import { outlineOf, placesOf, RESERVED_NAMES } from '../artifacts/deck.js'
 import { DeckView } from '../artifacts/deck-view.js'
 import { ArtifactMarkdown } from '../artifacts/render.js'
-import { DeckPlayer, pageViewUrl } from './deck-player.js'
+import { DeckBar } from './deck-bar.js'
+import { pageViewUrl } from './deck-player.js'
 import { ASK_EVENT, PLACE_EVENT, type PlaceDetail } from './page-bridge.js'
+import { holdSheet } from './sheet.js'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -56,18 +58,39 @@ const key = (k: string, el: Element = document.activeElement ?? document.body) =
 const wait = (ms = 100) => act(() => new Promise((r) => setTimeout(r, ms)))
 /** Waits for the address, because a step back lands when the browser gets to it. */
 const address = (hash: string) => act(() => vi.waitFor(() => expect(location.hash).toBe(hash), { timeout: 3000 }))
-const start = async (hash = '', { ask = false } = {}) => {
-  history.replaceState(null, '', `/abcd2345${hash}`)
-  host = document.body.appendChild(document.createElement('div'))
-  root = createRoot(host)
+// As a server sends it: the same elements each time.
+const body = <ArtifactMarkdown markdown={markdown} format="deck" places={places} deck={page} lang="en" />
+const draw = async (ask = false) => {
   await act(async () => root.render(
-    <DeckView page={page} places={places} brand={freedomDefault} player={<DeckPlayer pageId={page.id} places={outlineOf(places)} ask={ask} />}>
-      <ArtifactMarkdown markdown={markdown} format="deck" places={places} deck={page} lang="en" />
+    <DeckView page={page} places={places} brand={freedomDefault} player={<DeckBar pageId={page.id} places={outlineOf(places)} ask={ask} />}>
+      {body}
     </DeckView>,
   ))
 }
+/** Waits for the player, which is loaded once the deck is on the screen. */
+const started = () => vi.waitFor(async () => { await act(async () => {}); expect('__deckFit' in window).toBe(true) }, { timeout: 3000 })
+const start = async (hash = '', { ask = false, state = null as unknown } = {}) => {
+  history.replaceState(state, '', `/abcd2345${hash}`)
+  host = document.body.appendChild(document.createElement('div'))
+  root = createRoot(host)
+  await draw(ask)
+  await started()
+}
+/** Gives an element a size, because jsdom lays nothing out. */
+const tall = (el: Element, height: number, screen: number) => {
+  Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => height })
+  Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => screen })
+}
+
+class ResizeObserverStub {
+  static last: () => void
+  constructor(seen: () => void) { ResizeObserverStub.last = seen }
+  observe() {}
+  disconnect() {}
+}
 
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', ResizeObserverStub)
   heard = []
   document.addEventListener(PLACE_EVENT, listen)
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
@@ -76,6 +99,7 @@ beforeEach(() => {
 afterEach(async () => {
   document.removeEventListener(PLACE_EVENT, listen)
   await act(async () => root.unmount())
+  vi.unstubAllGlobals()
   document.body.innerHTML = ''
   // A step back that the test started must land before the next test sets the address.
   await wait()
@@ -133,6 +157,83 @@ describe('the bar', () => {
     const own = [...document.querySelectorAll('footer [id], dialog [id]')].map((el) => el.id)
     expect(own.length).toBeGreaterThan(0)
     expect(own.filter((id) => !RESERVED_NAMES.includes(id))).toEqual([])
+  })
+  it('says the slide\'s title with the count, once the reader moves', async () => {
+    await start()
+    const said = $('footer [aria-live]')
+    expect(said.textContent).toBe('')
+    click($('#next'))
+    expect(said.textContent).toBe('2 / 4, An AI that knows and helps')
+    expect($('#no').textContent).toBe('2 / 4')
+  })
+  it('stays on its slide at an address that is no place in the deck', async () => {
+    await start('#sees')
+    location.hash = 'nowhere'
+    await wait()
+    expect(at()).toBe('sees')
+    await act(async () => root.unmount())
+    await start('#nowhere')
+    expect(at()).toBe('cover')
+  })
+  it('scrolls a slide that is too long with the arrows, and turns it at its end', async () => {
+    await start('#what')
+    const slide = $('#what')
+    tall(slide, 400, 300)
+    expect(key('ArrowDown', document.body).defaultPrevented).toBe(true)
+    expect([at(), slide.scrollTop]).toEqual(['what', 60])
+    key('ArrowUp', document.body)
+    expect([at(), slide.scrollTop]).toEqual(['what', 0])
+    slide.scrollTop = 100
+    key('ArrowDown', document.body)
+    expect(at()).toBe('sees')
+    key('ArrowLeft', document.body)
+    key('ArrowRight', document.body)
+    expect(at()).toBe('sees')
+  })
+  it('does not turn for a finger that moves a zoomed picture', async () => {
+    await start('#what')
+    const drag = () => {
+      for (const [type, x] of [['touchstart', 200], ['touchend', 60]] as const) {
+        const touch = [{ clientX: x, clientY: 100 }]
+        act(() => { $('#stage').dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches: type === 'touchend' ? [] : touch, changedTouches: touch })) })
+      }
+    }
+    vi.stubGlobal('visualViewport', { scale: 2 })
+    drag()
+    expect(at()).toBe('what')
+    vi.stubGlobal('visualViewport', { scale: 1 })
+    drag()
+    expect(at()).toBe('sees')
+  })
+  it('does not start again when a host hands it the same places', async () => {
+    await start('#what')
+    click($('#next'))
+    heard = []
+    await draw()
+    expect([at(), heard]).toEqual(['sees', []])
+  })
+  it('lets go of the page when the host lets no script run', async () => {
+    const append = document.head.append
+    document.head.append = () => {}
+    history.replaceState(null, '', '/abcd2345')
+    host = document.body.appendChild(document.createElement('div'))
+    root = createRoot(host)
+    await draw()
+    await vi.waitFor(async () => { await act(async () => {}); expect(document.documentElement.hasAttribute('data-deck-on')).toBe(false) }, { timeout: 3000 })
+    document.head.append = append
+    expect(document.querySelector('[data-claim-close]')).toBeNull()
+    expect('__deckFit' in window).toBe(false)
+  })
+  it('keeps a tap on the bar that came before the player', async () => {
+    history.replaceState(null, '', '/abcd2345')
+    host = document.body.appendChild(document.createElement('div'))
+    root = createRoot(host)
+    const { flushSync } = await import('react-dom')
+    act(() => { flushSync(() => root.render(<div data-deck=""><div data-deck-room=""><div id="stage">{['cover', 'what'].map((id) => <section key={id} className="s" id={id}><div className="in" /></section>)}</div></div><DeckBar pageId="abcd2345" places={outlineOf(places).slice(0, 2)} ask={false} /></div>)) })
+    expect('__deckFit' in window).toBe(false)
+    click($('#next'))
+    await started()
+    expect(at()).toBe('what')
   })
   it('says how each slide fits', async () => {
     await start('#what')
@@ -218,16 +319,129 @@ describe('a claim', () => {
     await address('#what')
     expect([opened(), location.hash]).toEqual([[], '#what'])
   })
-  it('opens from its own address, and closing it does not leave the page', async () => {
-    const back = vi.spyOn(history, 'back')
-    await start('#what/helps')
-    expect([at(), opened()]).toEqual(['what', ['helps']])
+  it.each([
+    ['Escape', () => { key('Escape') }],
+    ['the back button', () => { history.back() }],
+  ])('opens from its own address, and %s closes it without leaving the page', async (_, close) => {
+    const entries = history.length
+    await start('#what/helps', { state: { host: 1 } })
+    expect([at(), opened(), location.hash]).toEqual(['what', ['helps'], '#what/helps'])
     expect(heard.at(-1)).toEqual({ at: 'what/helps', slide: 2, of: 4, how: 'link' })
+    expect(history.length === entries + 1 || history.length === entries).toBe(true)
+    expect(history.state).toMatchObject({ host: 1 })
+    close()
+    await address('#what')
+    expect([at(), opened()]).toEqual(['what', []])
+    expect(history.state).toEqual({ host: 1 })
+  })
+  it('steps back over its own entry after a step forward, and after a reload', async () => {
+    await start('#what')
+    click(mark('what/knows'))
+    history.back()
+    await address('#what')
+    history.forward()
+    await address('#what/knows')
+    await wait()
+    expect(opened()).toEqual(['knows'])
+    const back = vi.spyOn(history, 'back')
+    key('Escape')
+    await address('#what')
+    expect(back).toHaveBeenCalledTimes(1)
+    history.forward()
+    await address('#what/knows')
+    await wait()
+    await act(async () => root.unmount())
+    const [state, entries] = [history.state, history.length]
+    await start('#what/knows', { state })
+    expect([opened(), history.length]).toEqual([['knows'], entries])
+    back.mockClear()
+    key('Escape')
+    await address('#what')
+    expect(back).toHaveBeenCalledTimes(1)
+    back.mockRestore()
+  })
+  it('keeps what a sheet over it listens to its own, when an address opened the claim', async () => {
+    const [first, later] = [vi.fn(), vi.fn()]
+    const hears = () => document.addEventListener('keydown', first)
+    document.addEventListener(PLACE_EVENT, hears, { once: true })
+    await start('#what/helps')
+    const over = document.body.appendChild(document.createElement('div'))
+    over.setAttribute('role', 'dialog')
+    holdSheet({ sheet: over, onClose: later })
+    key('Escape')
+    expect(later).toHaveBeenCalledWith('escape')
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(opened()).toEqual(['helps'])
+    over.remove()
+    await act(async () => root.unmount())
+    key('a', document.body)
+    expect(first).toHaveBeenCalledTimes(2)
+    document.removeEventListener('keydown', first)
+  })
+  it('leaves the slide beside it where the reader has scrolled it', async () => {
+    await start('#what')
+    $('#what').scrollTop = 40
+    click(mark('what/knows'))
+    const slide = $('#what')
+    slide.scrollTop = 90
+    slide.dispatchEvent(new Event('scroll'))
     key('Escape')
     await wait()
-    expect([opened(), location.hash]).toEqual([[], '#what'])
-    expect(back).not.toHaveBeenCalled()
-    back.mockRestore()
+    const settled = ResizeObserverStub.last
+    settled()
+    expect(slide.scrollTop).toBe(40)
+    slide.scrollTop = 40
+    click(mark('what/knows'))
+    slide.dispatchEvent(new Event('wheel', { bubbles: true }))
+    slide.scrollTop = 90
+    slide.dispatchEvent(new Event('scroll'))
+    key('Escape')
+    await wait()
+    slide.scrollTop = 90
+    settled()
+    expect(slide.scrollTop).toBe(90)
+  })
+  it('that is too long takes the arrows, Home and End from its own X', async () => {
+    await start('#what')
+    click(mark('what/knows'))
+    const body = $('[data-open] [data-claim-body]')
+    tall(body, 1000, 300)
+    expect(document.activeElement!.hasAttribute('data-claim-close')).toBe(true)
+    expect(key('ArrowDown').defaultPrevented).toBe(true)
+    expect([at(), body.scrollTop > 0]).toEqual(['what', true])
+    key('ArrowUp')
+    expect(body.scrollTop).toBe(0)
+    key('End')
+    expect([at(), body.scrollTop]).toEqual(['what', 1000])
+    key('Home')
+    expect(body.scrollTop).toBe(0)
+    key('PageDown')
+    expect(at()).toBe('sees')
+  })
+  it('stays as it is when a second mark of it is tapped, with the number of that mark', async () => {
+    await start('#sees')
+    const second = mark('sees/knows').cloneNode(true) as HTMLElement
+    second.dataset.n = '7'
+    click(mark('sees/knows'))
+    const body = $('[data-open] [data-claim-body]')
+    body.scrollTop = 30
+    heard = []
+    // The deck reads its marks once, at the start, but a tap on any of them counts.
+    $('#sees .in').append(second)
+    click(second)
+    expect([opened(), heard, body.scrollTop]).toEqual([['knows'], [], 30])
+    expect($('[data-open] [data-claim-head]').dataset.n).toBe('7')
+  })
+  it('takes the keys under a menu that is in the page and closed', async () => {
+    await start('#what')
+    const menu = document.body.appendChild(document.createElement('div'))
+    menu.innerHTML = '<div role="menu"></div>'
+    menu.hidden = true
+    key('ArrowRight', document.body)
+    expect(at()).toBe('sees')
+    menu.hidden = false
+    key('ArrowRight', document.body)
+    expect(at()).toBe('sees')
   })
   it('opened again at once keeps its address', async () => {
     await start('#what')
@@ -314,6 +528,7 @@ describe('a claim', () => {
     await start('#what')
     click(mark('what/knows'))
     const body = $('[data-open] [data-claim-body]')
+    tall(body, 1000, 300)
     expect(key('ArrowDown', body).defaultPrevented).toBe(false)
     expect(opened()).toEqual(['knows'])
     key('ArrowRight', body)
@@ -387,7 +602,7 @@ describe('what a reader is told', () => {
     expect(asked).toHaveBeenCalledWith({ page: 'abcd2345', at: 'what' })
   })
   it('hides the bar where nothing could turn a slide', () => {
-    const html = renderToStaticMarkup(<DeckView page={page} places={places} brand={freedomDefault} player={<DeckPlayer pageId={page.id} places={outlineOf(places)} ask={false} />}>{null}</DeckView>)
+    const html = renderToStaticMarkup(<DeckView page={page} places={places} brand={freedomDefault} player={<DeckBar pageId={page.id} places={outlineOf(places)} ask={false} />}>{null}</DeckView>)
     expect(html).toContain('<footer')
     expect(html).toContain('html:not([data-deck-on]) [data-deck]>footer{display:none}')
   })

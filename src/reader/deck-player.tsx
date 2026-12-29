@@ -1,15 +1,16 @@
 'use client'
 // The deck in the browser: the bar, the claims that open, and Contents. The server has drawn every slide
-// and every claim's page (deck-view.tsx). The shared player, deck.js, turns the slides; this file is its
-// navigator, so it decides where each move lands, and it owns the address and what is open.
+// and every claim's page (deck-view.tsx), and deck-bar.tsx loads this file on a deck only. deck.js, the shared player, turns
+// the slides; this file is its navigator, so it decides where each move lands, and it owns the address and what is open.
 //
 // The address is `#<slide>`, or `#<slide>/<claim>` while a claim is open. A slide never adds a step for
-// the back button. An opened claim adds one, so that a phone's back button closes it.
+// the back button. An opened claim adds one, so that a phone's back button closes it, and marks it in the
+// entry's state, so that it is known after a reload or a step forward.
 import { useEffect, useRef, useState } from 'react'
 import type { DeckOutline } from '../artifacts/deck.js'
 import { DECK_JS } from './deck-js.js'
-import { searchDeck } from './deck-search.js'
-import { announcePlace, ASK_EVENT, type PlaceDetail } from './page-bridge.js'
+import { MOST_TYPED, searchDeck } from './deck-search.js'
+import { announcePlace, type PlaceDetail } from './page-bridge.js'
 import { holdSheet } from './sheet.js'
 
 type How = PlaceDetail['how']
@@ -40,22 +41,33 @@ type Navigator = {
 }
 
 /** Runs deck.js. It never takes back a listener, and a host's app can leave the page without loading
- *  another, so everything it listens to ends with `signal`. `theirs` keeps a key from it. */
+ *  another, so everything it listens to ends with `signal`. `theirs` keeps a key from it. The page gets
+ *  its own `addEventListener` back at the first `start`, the last thing deck.js does: what opens or
+ *  hears of the first slide adds listeners too, and those are not deck.js's. */
 function runDeckJs(navigator: (shell: Shell) => Navigator, signal: AbortSignal, theirs: (e: KeyboardEvent) => boolean) {
   const proto = EventTarget.prototype
   const add = proto.addEventListener
-  proto.addEventListener = function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) {
-    const run = type === 'keydown' && this === document ? (e: Event) => { if (!theirs(e as KeyboardEvent)) (fn as EventListener)(e) } : fn
+  const its = function (this: EventTarget, type: string, fn: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) {
+    // Where the reader has zoomed in, a finger that goes sideways moves the picture, not the deck.
+    const not = type === 'keydown' && this === document ? (e: Event) => theirs(e as KeyboardEvent)
+      : type.startsWith('touch') ? () => (window.visualViewport?.scale ?? 1) > 1.01 : null
+    const run = not ? (e: Event) => { if (!not(e)) (fn as EventListener)(e) } : fn
     add.call(this, type, run, { ...(typeof options === 'object' ? options : { capture: !!options }), signal })
   }
-  const script = Object.assign(document.createElement('script'), { navigator })
-  // A script on the page, as the one that starts the deck is: a host may refuse code made from words.
-  script.textContent = `window.DeckNavigator=document.currentScript.navigator;${DECK_JS}\n;delete window.DeckNavigator`
+  const giveBack = () => { if (proto.addEventListener === its) proto.addEventListener = add }
+  const mine = (shell: Shell): Navigator => {
+    const made = navigator(shell)
+    return { ...made, start: (hash) => { giveBack(); made.start(hash) } }
+  }
+  proto.addEventListener = its
   try {
+    const script = Object.assign(document.createElement('script'), { navigator: mine })
+    // A script on the page, as the one that starts the deck is: a host may refuse code made from words.
+    script.textContent = `window.DeckNavigator=document.currentScript.navigator;${DECK_JS}\n;delete window.DeckNavigator`
     document.head.append(script)
     script.remove()
-  } finally {
-    proto.addEventListener = add
+  } catch { /* the host refuses this one too, and `startDeck` sees that nothing began */ } finally {
+    giveBack()
   }
 }
 
@@ -72,15 +84,27 @@ const COMMENT = /^#comment-[A-Za-z0-9_-]{1,128}$/
 const NARROW = '(max-width: 820px)'
 /** What can be open over the deck and takes the keys itself. A claim's page is the deck's own. */
 const OVER_THE_DECK = 'dialog[open], [role="menu"], [role="dialog"]:not([data-claim-page]), [role="alertdialog"], [data-defined-term][aria-expanded="true"]'
-/** The page keys, a clicker's, move the deck wherever the focus is. */
-const SCROLLS = new Set(['ArrowUp', 'ArrowDown', 'Home', 'End', ' '])
+/** What uses the arrows itself while it has the focus. */
+const KEEPS_ARROWS = 'input, textarea, select, video, [contenteditable], [role="slider"]'
+/** How far one press of an arrow scrolls. */
+const ARROW = 60
+const overflows = (el: Element) => el.scrollHeight > el.clientHeight + 1
+/** In sight, so not a menu that a host keeps in its page while it is closed. */
+const isSeen = (el: Element): boolean => {
+  if (getComputedStyle(el).visibility === 'hidden') return false
+  for (let e: Element | null = el; e; e = e.parentElement) if (getComputedStyle(e).display === 'none') return false
+  return true
+}
+/** In the state of an entry that an opened claim added: the entry under it is the same deck. */
+const OURS = 'deckClaim'
 /** How long a closed claim's panel takes to give the slide its width back, and a little more. */
 const SETTLES_MS = 700
 /** How long a step back may take to arrive. A page in a frame can hold it for itself. */
 const BACK_MS = 400
 
-type Open = { mark: HTMLElement | null; page: HTMLElement; at: string; pushed: boolean; entries: number; top: number; release: () => void }
-type Deck = {
+/** `top` is where its slide was, and null once the reader has scrolled the slide beside it. */
+type Open = { mark: HTMLElement | null; page: HTMLElement; at: string; pushed: boolean; entries: number; top: number | null; release: () => void }
+export type Deck = {
   slide: () => string
   /** The place on the screen: its slide, or its slide and the open claim. */
   at: () => string
@@ -88,12 +112,14 @@ type Deck = {
   stop: () => void
 }
 
-function startDeck(root: HTMLElement, places: DeckOutline[]): Deck {
+/** Starts the deck that is on the page. Null when this page's host lets no such script run. */
+export function startDeck(root: HTMLElement, places: DeckOutline[]): Deck | null {
   const room = root.querySelector<HTMLElement>('[data-deck-room]')!
   const stage = room.querySelector<HTMLElement>('#stage')!
   const pages = [...room.querySelectorAll<HTMLElement>('[data-claim-page]')]
   const marks = [...stage.querySelectorAll<HTMLElement>('a.artifact-claim')]
   const [prev, next, scrub] = ['prev', 'next', 'scrub'].map((id) => root.querySelector<HTMLButtonElement>(`#${id}`)!)
+  const says = root.querySelector('[data-deck-said]')
   const narrow = window.matchMedia?.(NARROW)
   const ending = new AbortController()
   const { signal } = ending
@@ -113,20 +139,30 @@ function startDeck(root: HTMLElement, places: DeckOutline[]): Deck {
   let lastMark: HTMLElement | null = null
   /** Where a slide was scrolled to, held while it gets its width back. */
   let settling: { slide: HTMLElement; top: number; until: number } | null = null
+  /** A wheel or a finger has been on the slide, so the next scroll is the reader's own. */
+  let byReader = false
+  let watch: ResizeObserver | null = null
 
-  const isCovered = () => !!document.querySelector(OVER_THE_DECK)
+  const isCovered = () => [...document.querySelectorAll(OVER_THE_DECK)].some(isSeen)
   const slideNow = () => places[shell.at()].id
   const sectionNow = () => shell.sections[shell.at()]
   const announce = (at: string, how: How) => announcePlace({ at, slide: shell.at() + 1, of: places.length, how })
 
   // ---- the address ----
   // A browser may refuse either: too many in a short time, or a sealed frame. The deck still moves.
-  const replace = (at: string) => {
-    if (location.hash === `#${at}`) return
-    try { history.replaceState(history.state, '', `#${at}`) } catch { /* the address stays as it was */ }
+  // What a host keeps in the entry's state stays in it.
+  const isOurs = () => !!(history.state as Record<string, unknown> | null)?.[OURS]
+  const state = (ours: boolean) => {
+    if (ours === isOurs()) return history.state
+    const { [OURS]: _, ...rest } = Object(history.state) as Record<string, unknown>
+    return ours ? { ...rest, [OURS]: true } : rest
+  }
+  const replace = (at: string, ours = false) => {
+    if (location.hash === `#${at}` && ours === isOurs()) return
+    try { history.replaceState(state(ours), '', `#${at}`) } catch { /* the address stays as it was */ }
   }
   const push = (at: string): boolean => {
-    try { history.pushState(history.state, '', `#${at}`); framesMoved = false; return true } catch { return false }
+    try { history.pushState(state(true), '', `#${at}`); framesMoved = false; return true } catch { return false }
   }
   const landed = () => {
     if (!leaving) return
@@ -166,7 +202,8 @@ function startDeck(root: HTMLElement, places: DeckOutline[]): Deck {
     was.release()
     dress(was, false)
     hush(was.page)
-    settling = { slide: sectionNow(), top: was.top, until: performance.now() + SETTLES_MS }
+    settling = { slide: sectionNow(), top: was.top ?? sectionNow().scrollTop, until: performance.now() + SETTLES_MS }
+    byReader = false
     if (!kept && !leaving) {
       if (was.pushed && !framesMoved && history.length === was.entries) leave()
       else replace(slideNow())
@@ -179,7 +216,8 @@ function startDeck(root: HTMLElement, places: DeckOutline[]): Deck {
     finish(kept)
     mark?.focus({ preventScroll: true })
   }
-  const show = (slide: string, claim: string, mark: HTMLElement | null, how: How) => {
+  /** `arrives`: the page was opened at this address. */
+  const show = (slide: string, claim: string, mark: HTMLElement | null, how: How, arrives = false) => {
     const page = pages.find((p) => p.dataset.claimPage === claim)
     if (!page) return
     const at = `${slide}/${claim}`
@@ -192,28 +230,38 @@ function startDeck(root: HTMLElement, places: DeckOutline[]): Deck {
     let pushed = before?.pushed ?? false
     // A step back on its way writes this address when it lands. An address that opened this is there.
     if (!leaving) {
-      if (before || how === 'link') replace(at)
-      else pushed = push(at)
+      if (before) replace(at, pushed)
+      else if (how !== 'link') pushed = push(at)
+      else if (isOurs()) pushed = true
+      else if (arrives) {
+        // The slide goes under the claim, so that the back button closes this one as any other.
+        replace(slide)
+        pushed = push(at)
+        if (!pushed) replace(at)
+      }
     }
     const head = page.querySelector<HTMLElement>('[data-claim-head]')!
     const body = page.querySelector<HTMLElement>('[data-claim-body]')
     const n = mark?.dataset.n ?? places.find((p) => p.id === slide)?.claims.find((c) => c.id === claim)?.n
     if (n) head.dataset.n = String(n)
-    const me: Open = { mark, page, at, pushed, entries: before?.entries ?? history.length, top: sectionNow().scrollTop, release: () => {} }
+    const me: Open = { mark, page, at, pushed, entries: before?.entries ?? history.length, top: before ? before.top : sectionNow().scrollTop, release: () => {} }
     open = me
     settling = null
+    byReader = false
     dress(me, true)
     for (const m of marks) if (m.dataset.claim === claim) m.setAttribute('data-seen', '')
-    if (body) {
+    // A second mark of the claim that is open changes its number, and nothing else.
+    const same = before?.at === at
+    if (body && !same) {
       body.scrollTop = 0
       // A page longer than the screen can be scrolled from the keyboard.
-      if (body.scrollHeight > body.clientHeight) body.tabIndex = 0
+      if (overflows(body)) body.tabIndex = 0
       else body.removeAttribute('tabindex')
     }
     page.querySelector<HTMLElement>('[data-claim-close]')!.focus({ preventScroll: true })
     // A press on the slide is never "outside": on a wide screen the two are read side by side.
     me.release = holdSheet({ sheet: page, grip: head, opener: mark, onClose: () => finish(), outside: () => false, covered: () => covered })
-    announce(at, how)
+    if (!same) announce(at, how)
   }
   const toggle = (mark: HTMLElement, how: How) => {
     if (open?.mark === mark) return shut()
@@ -240,6 +288,7 @@ function startDeck(root: HTMLElement, places: DeckOutline[]): Deck {
       button.disabled = off
     }
     scrub.setAttribute('aria-valuetext', places[k].title)
+    if (says && how !== 'link') says.textContent = `${k + 1} / ${places.length}, ${places[k].title}`
     if (focusIsLost) sectionNow().focus({ preventScroll: true })
     announce(places[k].id, how)
   }
@@ -255,6 +304,7 @@ function startDeck(root: HTMLElement, places: DeckOutline[]): Deck {
 
   /** Goes where an address says. */
   const follow = (hash: string) => {
+    const arrives = !began
     if (COMMENT.test(hash)) return location.replace(pageViewUrl(location.href, hash.slice(1)))
     const [name, claim] = hash.slice(1).split('/')
     let k = /^\d+$/.test(name) ? Number(name) - 1 : places.findIndex((p) => p.id === name)
@@ -262,13 +312,15 @@ function startDeck(root: HTMLElement, places: DeckOutline[]): Deck {
       // Another place in the deck, like a smaller heading or a claim's mark.
       const el = hash.length > 1 ? document.getElementById(hash.slice(1)) : null
       k = shell.sections.findIndex((s) => s.contains(el))
-      if (k < 0 && el && began) return
-      if (k < 0) k = 0
+      if (k < 0) {
+        if (!arrives && hash.length > 1) return
+        k = 0
+      }
     }
     const opens = places[k].id === name && places[k].claims.some((c) => c.id === claim)
     if (open && open.at !== `${name}/${claim}` && !(opens && k === shell.at())) shut(true)
     go(k, 'link')
-    if (opens && open?.at !== `${name}/${claim}`) show(name, claim, markOf(name, claim), 'link')
+    if (opens && open?.at !== `${name}/${claim}`) show(name, claim, markOf(name, claim), 'link', arrives)
   }
 
   const navigator = (given: Shell): Navigator => {
@@ -294,14 +346,34 @@ function startDeck(root: HTMLElement, places: DeckOutline[]): Deck {
       numberLasts: 350,
     }
   }
-  /** Keys that belong to something other than the deck. */
+  /** Whether a key is for something other than turning the deck. The arrows scroll what is too long for
+   *  the screen first: the open claim that has the focus, else the slide. */
   const theirs = (e: KeyboardEvent): boolean => {
     if (covered) return true
     const on = e.target instanceof Element ? e.target : null
     if (!on) return false
     if ((e.key === 'Enter' || e.key === ' ') && on.closest('summary, [role="button"], [data-defined-term]')) return true
     if (on.closest('audio')) return !e.key.startsWith('Page')
-    return SCROLLS.has(e.key) && !!on.closest('[data-claim-body]')
+    if (e.metaKey || e.ctrlKey || e.altKey || on.closest(KEEPS_ARROWS) || document.getElementById('blank')) return false
+    const way = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+    const body = open?.page.contains(on) ? open.page.querySelector('[data-claim-body]') : null
+    if (body && overflows(body)) {
+      const end = e.key === 'Home' || e.key === 'End'
+      if (body.contains(on)) return !!way || end || e.key === ' '
+      if (!way && !end) return false
+      if (way) body.scrollTop += way * ARROW
+      else body.scrollTop = e.key === 'Home' ? 0 : body.scrollHeight
+    } else {
+      const slide = sectionNow()
+      // On a phone the open page covers the slide.
+      if (!way || (open && narrow?.matches) || !overflows(slide)) return false
+      if (way > 0 ? slide.scrollTop >= slide.scrollHeight - slide.clientHeight - 1 : slide.scrollTop < 1) return false
+      slide.scrollTop += way * ARROW
+      settling = null
+      if (open) open.top = null
+    }
+    e.preventDefault()
+    return true
   }
 
   // ---- what the server cannot draw: a page with no script has nothing to close ----
@@ -332,6 +404,16 @@ function startDeck(root: HTMLElement, places: DeckOutline[]): Deck {
       toggle(mark, 'tap')
     } else if (open && (on.closest('[data-claim-close], [data-claim-done]') || on.matches('[data-claim-pages]'))) shut()
   }, { signal })
+  const touched = () => { byReader = true }
+  stage.addEventListener('wheel', touched, { signal, passive: true })
+  stage.addEventListener('touchmove', touched, { signal, passive: true })
+  // A press on the slide itself can be on its scroll bar.
+  stage.addEventListener('pointerdown', (e) => { if (e.target === sectionNow()) touched() }, { signal })
+  stage.addEventListener('scroll', (e) => {
+    if (!byReader || e.target !== sectionNow()) return
+    settling = null
+    if (open) open.top = null
+  }, { signal, capture: true })
   const loads = new WeakMap<EventTarget, number>()
   room.addEventListener('load', (e) => {
     if (!(e.target instanceof HTMLIFrameElement)) return
@@ -355,13 +437,31 @@ function startDeck(root: HTMLElement, places: DeckOutline[]): Deck {
   }, { signal })
   narrow?.addEventListener('change', () => { if (open) dress(open, true) }, { signal })
 
-  // A host's app can arrive here with no page load, and then the server's own script never ran.
+  const stop = () => {
+    ending.abort()
+    watch?.disconnect()
+    if (leaving) clearTimeout(leaving)
+    if (open) {
+      open.release()
+      dress(open, false)
+    }
+    added.forEach((b) => b.remove())
+    document.getElementById('blank')?.remove()
+    document.body.classList.remove('idle')
+    delete window.__deckFit
+    root.removeAttribute('data-by-hand')
+    html.removeAttribute('data-deck-on')
+  }
   const html = document.documentElement
   if (!html.hasAttribute('data-deck-on')) html.setAttribute('data-deck-on', places[0].id)
   runDeckJs(navigator, signal, theirs)
+  if (!began) {
+    stop()
+    return null
+  }
 
   // An open claim takes width from the slide beside it, so the slide is fitted again.
-  const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+  watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
     shell.refit()
     if (settling && performance.now() < settling.until) settling.slide.scrollTop = settling.top
   })
@@ -389,21 +489,7 @@ function startDeck(root: HTMLElement, places: DeckOutline[]): Deck {
     slide: slideNow,
     at: () => open?.at ?? slideNow(),
     visit: (slide, claim) => visit(slide, claim, 'search'),
-    stop: () => {
-      ending.abort()
-      watch?.disconnect()
-      if (leaving) clearTimeout(leaving)
-      if (open) {
-        open.release()
-        dress(open, false)
-      }
-      added.forEach((b) => b.remove())
-      document.getElementById('blank')?.remove()
-      document.body.classList.remove('idle')
-      delete window.__deckFit
-      root.removeAttribute('data-by-hand')
-      html.removeAttribute('data-deck-on')
-    },
+    stop,
   }
 }
 
@@ -415,7 +501,7 @@ function Contents({ places, here, onPick }: { places: DeckOutline[]; here: strin
   const slides = [...new Set(hits.map((h) => h.slide))].map((id) => places.find((p) => p.id === id)!)
   return (
     <>
-      <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a slide or a claim" aria-label="Find a slide or a claim" />
+      <input type="search" maxLength={MOST_TYPED} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a slide or a claim" aria-label="Find a slide or a claim" />
       <div data-deck-list="">
         {slides.map((p) => (
           <div key={p.id}>
@@ -431,57 +517,30 @@ function Contents({ places, here, onPick }: { places: DeckOutline[]; here: strin
   )
 }
 
-/** The deck's one bar, a direct child of `[data-deck]`, and all that it moves. */
-export function DeckPlayer({ pageId, places, ask }: { pageId: string; places: DeckOutline[]; ask: boolean }) {
-  const bar = useRef<HTMLElement>(null)
-  const contents = useRef<HTMLDialogElement>(null)
-  const deck = useRef<Deck | null>(null)
-  /** The slide that was on the screen when Contents opened, and null while it is closed. */
-  const [listed, setListed] = useState<string | null>(null)
-
+/** Contents: every slide and claim, a search, and the way to the deck as one page. A direct child of
+ *  `[data-deck]`. `listed` is the slide the reader is on, and null while it is closed. */
+export function DeckContents({ places, listed, onClose, onPick }: { places: DeckOutline[]; listed: string | null; onClose: () => void; onPick: (slide: string, claim?: string) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    const started = startDeck(bar.current!.closest<HTMLElement>('[data-deck]')!, places)
-    deck.current = started
-    return () => {
-      deck.current = null
-      started.stop()
-    }
-  }, [places])
-  useEffect(() => {
-    const d = contents.current!
+    const d = dialog.current!
     if (listed === null || d.open) return
     d.showModal()
     // On a long deck, the list opens where the reader is.
     d.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest' })
   }, [listed])
-
-  // deck.js writes the count and moves the bar's parts, so React draws them once and never again.
+  const close = () => dialog.current?.close()
   return (
-    <>
-      <footer ref={bar}>
-        <button type="button" id="prev" aria-label="Back">←</button>
-        <button type="button" id="next" aria-label="Next">→</button>
-        <span id="no" aria-live="polite">{`1 / ${places.length}`}</span>
-        <div id="scrub" role="slider" tabIndex={0} aria-label="Slide" aria-valuemin={1} aria-valuemax={places.length} aria-valuenow={1}>
-          <span className="fill" /><b className="thumb" /><span className="pill" />
+    <dialog ref={dialog} aria-label="Contents" onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) close() }}>
+      {listed === null ? null : (
+        <div>
+          <header>
+            <h2>Contents</h2>
+            <button type="button" aria-label="Close" onClick={close}>✕</button>
+          </header>
+          <Contents places={places} here={listed} onPick={(slide, claim) => { close(); onPick(slide, claim) }} />
+          <a href={pageViewUrl(window.location.href, listed)}>Show as one page</a>
         </div>
-        <button type="button" data-deck-contents="" aria-haspopup="dialog" onClick={() => setListed(deck.current?.slide() ?? null)}>Contents</button>
-        {ask ? (
-          <button type="button" data-deck-ask="" aria-haspopup="dialog" onClick={() => document.dispatchEvent(new CustomEvent(ASK_EVENT, { detail: { page: pageId, at: deck.current?.at() } }))}>Ask<span> a question</span></button>
-        ) : null}
-      </footer>
-      <dialog ref={contents} aria-label="Contents" onClose={() => setListed(null)} onClick={(e) => { if (e.target === e.currentTarget) contents.current?.close() }}>
-        {listed === null ? null : (
-          <div>
-            <header>
-              <h2>Contents</h2>
-              <button type="button" aria-label="Close" onClick={() => contents.current?.close()}>✕</button>
-            </header>
-            <Contents places={places} here={listed} onPick={(slide, claim) => { contents.current?.close(); deck.current?.visit(slide, claim) }} />
-            <a href={pageViewUrl(window.location.href, listed)}>Show as one page</a>
-          </div>
-        )}
-      </dialog>
-    </>
+      )}
+    </dialog>
   )
 }

@@ -8,7 +8,7 @@ import { ArtifactMarkdown } from '../../src/artifacts/render.js'
 import { freedomDefault } from '../../src/brand/pack.js'
 import { themedPack } from '../../src/brand/theme.js'
 import { BrandGround } from '../../src/brand/wrapper.js'
-import { DeckPlayer } from '../../src/reader/deck-player.js'
+import { DeckBar } from '../../src/reader/deck-bar.js'
 
 type Given = { mode: 'light' | 'dark'; player: boolean; title: string; cover?: string; md: string }
 
@@ -25,9 +25,9 @@ function App({ mode, player, title, cover, md }: Given) {
   const under = <><p data-for-reader="">For Ana: Read it twice.</p><p data-feedback-left="">Feedback is open: 3 days left.</p></>
   return (
     <BrandGround pack={freedomDefault} mode={mode}>
-      <DeckView page={page} places={places} brand={brand} player={player ? <DeckPlayer pageId={page.id} places={outlineOf(places)} ask /> : null}>
+      <DeckView page={page} places={places} brand={brand} player={player ? <DeckBar pageId={page.id} places={outlineOf(places)} ask /> : null}>
         <ArtifactMarkdown markdown={md} format="deck" places={places} deck={{ ...page, over, under }} lang="en"
-          definitions={[{ term: 'Margin', text: 'What is left after costs.' }]}
+          definitions={[{ term: 'Margin', text: 'What is left after costs.' }, { term: 'Ledger', text: 'The list of what was paid.' }]}
           checklist={{ artifactId: page.id, send: false, owner: 'Dana', accent: brand.accent }}
           asks={{ artifactId: page.id, asks, owner: 'Dana', reader: null, requireName: false, display: brand.type.display } as never} />
       </DeckView>

@@ -30,7 +30,11 @@ const HOST_CSS = `*,::before,::after{box-sizing:border-box;border:0 solid}body,h
 const settings = { root, configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' } }
 // The brand pack says where its font files are on a server; in the browser nothing reads that.
 const noPath = { name: 'no-path', enforce: 'pre', resolveId: (id) => (/^(node:)?path$/.test(id) ? '\0path' : null), load: (id) => (id === '\0path' ? 'export const join = (...parts) => parts.join("/")' : null) }
-const APP = (await build({ ...settings, define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}', 'process.cwd': 'String' }, plugins: [noPath], build: { write: false, lib: { entry: join(root, 'scripts/fixtures/deck-app.tsx'), formats: ['iife'], name: 'deckApp' } } }))[0].output[0].code
+// As a host builds it: the page's own script, and the player in a file of its own.
+const BUILT = (await build({ ...settings, define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}', 'process.cwd': 'String' }, plugins: [noPath], build: { write: false, lib: { entry: join(root, 'scripts/fixtures/deck-app.tsx'), formats: ['es'], fileName: () => 'app.js' } } }))[0].output
+const APP = Object.fromEntries(BUILT.map((o) => [o.isEntry ? 'app.js' : o.fileName, o.code]))
+const PLAYER = Object.keys(APP).filter((f) => f.startsWith('deck-player'))
+if (PLAYER.length !== 1 || APP['app.js'].includes('DeckNavigator')) stop(`the player should be one file of its own, and the build has: ${Object.keys(APP).join(', ')}`)
 const vite = await createServer({ ...settings, appType: 'custom', server: { middlewareMode: true, watch: null, hmr: false }, optimizeDeps: { noDiscovery: true } })
 const { draw } = await vite.ssrLoadModule('/scripts/fixtures/deck-app.tsx')
 const markdown = readFileSync(join(root, 'scripts/fixtures/deck.md'), 'utf8')
@@ -39,7 +43,7 @@ const LONG = 'A title that is so long that it climbs all the way up a phone, ove
 
 function deck({ mode, player, title = 'What is it, and how can you benefit?', cover, md = markdown }) {
   const given = { mode, player, title, cover, md }
-  const start = player ? `<script type="application/json" id="given">${JSON.stringify(given).replaceAll('<', '\\u003c')}</script><script src="app.js"></script>` : ''
+  const start = player ? `<script type="application/json" id="given">${JSON.stringify(given).replaceAll('<', '\\u003c')}</script><script type="module" src="app.js"></script>` : ''
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body><div id="app">${draw(given)}</div>${start}</body></html>`
 }
 const PAGES = {}
@@ -52,7 +56,7 @@ if (opts.serve) {
   const { createServer: listen } = await import('node:http')
   listen((req, res) => {
     const file = new URL(req.url, 'http://x').pathname.slice(1)
-    const found = file === 'app.js' ? ['text/javascript', APP] : PAGES[file] ? ['text/html', PAGES[file]] : file.endsWith('.svg') ? ['image/svg+xml', svg('#8a7a66')] : null
+    const found = APP[file] ? ['text/javascript', APP[file]] : PAGES[file] ? ['text/html', PAGES[file]] : file.endsWith('.svg') ? ['image/svg+xml', svg('#8a7a66')] : null
     res.writeHead(found ? 200 : 404, { 'content-type': found?.[0] ?? 'text/plain' }).end(found?.[1])
   }).listen(Number(opts.serve), '127.0.0.1', () => console.log(`http://127.0.0.1:${opts.serve}/light-on`))
   await new Promise(() => {})
@@ -143,6 +147,8 @@ const STATE = () => ({
   open: [...document.querySelectorAll('[data-claim-page][data-open]')].map((p) => p.dataset.claimPage).join(),
   top: document.querySelector('section.s.on').scrollTop,
   hash: location.hash,
+  // What a phone would draw around it. Safari does, after a tap too, when a script moved the focus.
+  ring: (({ outlineStyle, outlineWidth }) => outlineStyle !== 'none' && outlineWidth !== '0px')(getComputedStyle(document.activeElement)),
   focus: document.activeElement.getAttribute('href') ?? (document.activeElement.hasAttribute('data-claim-close') ? 'the X' : document.activeElement.tagName),
 })
 const SWIPE_DOWN = () => {
@@ -161,19 +167,21 @@ const check = (name, faults) => { done++; if (faults.length) failed.push(`${name
 
 for (const name of opts.browser.split(',')) {
   const browser = await playwright[name].launch().catch((e) => stop(`${name} does not start: ${e.message.split('\n')[0]}`))
-  const open = async (page, width, height, media = 'screen', reducedMotion = 'reduce') => {
+  const open = async (page, width, height, media = 'screen', reducedMotion = 'reduce', { before, player } = {}) => {
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion })
-    await ctx.route('**/*', (r) => {
+    await ctx.route('**/*', async (r) => {
       const file = new URL(r.request().url()).pathname.slice(1)
-      if (file === 'app.js') return r.fulfill({ contentType: 'text/javascript', body: APP })
+      if (PLAYER.includes(file) && player && await player() === false) return r.abort()
+      if (APP[file]) return r.fulfill({ contentType: 'text/javascript', body: APP[file] })
       if (PAGES[file]) return r.fulfill({ contentType: 'text/html', body: PAGES[file] })
       if (file === 'white.svg' || file === 'room.svg') return r.fulfill({ contentType: 'image/svg+xml', body: svg(file === 'white.svg' ? '#fff' : '#8a7a66') })
       return r.fulfill({ status: 404, body: '' })
     })
     const tab = await ctx.newPage()
     await tab.emulateMedia({ media, reducedMotion })
+    if (before) await tab.goto(`http://deck.test/${before}`)
     await tab.goto(`http://deck.test/${page}`)
-    if (page.includes("-on")) await tab.waitForFunction(() => window.__deckFit)
+    if (page.includes('-on') && !player) await tab.waitForFunction(() => window.__deckFit)
     return tab
   }
   const picture = async (tab, label, fullPage = false) => { if (opts.out) await tab.screenshot({ path: join(opts.out, `${name}-${label}.png`), fullPage }) }
@@ -226,6 +234,123 @@ for (const name of opts.browser.split(',')) {
     await off.context().close()
   }
 
+  const is = async (tab, want, says) => {
+    const seen = (x) => { const s = { page: location.pathname.slice(1), hash: location.hash, slide: document.querySelector('section.s.on')?.id, open: [...document.querySelectorAll('[data-claim-page][data-open]')].map((p) => p.dataset.claimPage).join() }; return Object.keys(x).every((k) => s[k] === x[k]) || (x.tell ? s : false) }
+    return tab.waitForFunction(seen, want, { timeout: 3000 }).then(() => [], async () => [`${says}: ${JSON.stringify(await tab.evaluate(seen, { ...want, tell: true }).catch((e) => e.message))}, not ${JSON.stringify(want)}`])
+  }
+  const FIVE = { page: 'light-on', hash: '#five/five', slide: 'five', open: 'five' }
+  const SLIDE = { page: 'light-on', hash: '#five', slide: 'five', open: '' }
+
+  /** Someone opens a link to a claim, from another page. */
+  const byAddress = async (at, w, height) => {
+    const tab = await open('light-on#five/five', w, height, 'screen', 'reduce', { before: 'light-off' })
+    const word = tab.locator('[data-open] [data-defined-term]').first()
+    const meant = (open) => tab.waitForFunction((x) => (document.querySelector('[data-open] [data-defined-term]').getAttribute('aria-expanded') === 'true') === x && Boolean(document.querySelector('[data-definition-sheet]')) === x, open, { timeout: 3000 }).then(() => [], () => [`the definition is ${open ? 'not open after a tap' : 'still open after Escape'}`])
+    await word.click()
+    const faults = await meant(true)
+    await tab.keyboard.press('Escape')
+    faults.push(...await meant(false))
+    faults.push(...await is(tab, FIVE, 'after Escape on a definition'))
+    check(at('a definition in a claim that a link opened'), faults)
+
+    const steps = []
+    const entries = () => tab.evaluate(() => history.length)
+    const had = await entries()
+    await tab.goBack(); steps.push(...await is(tab, SLIDE, 'back'))
+    await tab.goForward(); steps.push(...await is(tab, FIVE, 'forward'))
+    await tab.click('[data-open] [data-claim-close]'); steps.push(...await is(tab, SLIDE, 'the X after forward'))
+    await tab.goForward(); steps.push(...await is(tab, FIVE, 'forward again'))
+    await tab.reload(); await tab.waitForFunction(() => window.__deckFit); steps.push(...await is(tab, FIVE, 'a reload'))
+    if (await entries() !== had) steps.push(`${await entries()} entries, not ${had}`)
+    await tab.goBack(); steps.push(...await is(tab, SLIDE, 'back after the reload'))
+    await tab.goBack(); steps.push(...await is(tab, { page: 'light-off' }, 'back from the slide'))
+    check(at('back and forward around a claim that a link opened'), steps)
+    await tab.context().close()
+  }
+
+  /** The arrows scroll what is too long; the keys of a clicker turn the slide. */
+  const byKeys = async (at, w, height) => {
+    // Short enough that the claim is longer than the screen on a tablet too.
+    const tab = await open('light-on#five', w, Math.min(height, 800))
+    await tab.evaluate(() => document.querySelector('section.s.on a[href$="/five"]').click())
+    const faults = await is(tab, FIVE, 'opened')
+    const body = () => tab.evaluate(() => { const b = document.querySelector('[data-open] [data-claim-body]'); return b && { top: b.scrollTop, more: b.scrollHeight - b.clientHeight } })
+    const { more } = await body()
+    if (more < 2) faults.push('the long claim is not longer than the screen')
+    for (const [key, want] of [['ArrowDown', (t) => t > 0 && t <= more], ['End', (t) => t > more - 2], ['ArrowUp', (t) => t < more - 2], ['Home', (t) => t === 0]]) {
+      await tab.keyboard.press(key)
+      await tab.waitForTimeout(30)
+      const now = await body()
+      if (!now || !want(now.top)) faults.push(`${key}: the claim is at ${now?.top} of ${more}`)
+    }
+    faults.push(...await is(tab, FIVE, 'after the arrows'))
+    await tab.keyboard.press('PageDown'); faults.push(...await is(tab, { slide: 'split', open: '' }, 'PageDown'))
+    check(at('the keys in a long claim'), faults)
+
+    // The step back over the claim's entry lands first.
+    await tab.waitForTimeout(500)
+    await tab.evaluate(SHOW, 'long')
+    const long = await tab.evaluate(async () => { const s = document.getElementById('long'); return s.scrollHeight - s.clientHeight })
+    const turned = []
+    if (long > 1) {
+      await tab.keyboard.press('ArrowDown')
+      const top = await tab.evaluate(() => document.getElementById('long').scrollTop)
+      if (!(top > 0)) turned.push('the arrow did not scroll the slide')
+      await tab.keyboard.press('ArrowUp'); await tab.keyboard.press('ArrowUp')
+    } else await tab.keyboard.press('ArrowUp')
+    turned.push(...await is(tab, { slide: 'voice' }, 'ArrowUp at the top'))
+    check(at('the arrows on the long slide'), turned)
+    await tab.context().close()
+  }
+
+  /** On a wide screen the reader can scroll the slide while a claim is open beside it. */
+  const besideAClaim = async (at, w, height) => {
+    if (w <= 820) return
+    const tab = await open('light-on#long', w, Math.min(height, 520), 'screen', 'no-preference')
+    await tab.waitForTimeout(600)
+    await tab.locator('section.s.on a.artifact-claim .artifact-claim-n').click()
+    await tab.waitForTimeout(700)
+    await tab.mouse.move(120, 200)
+    await tab.mouse.wheel(0, 90)
+    await tab.waitForTimeout(300)
+    const top = () => tab.evaluate(() => document.getElementById('long').scrollTop)
+    const left = await top()
+    await tab.click('[data-open] [data-claim-close]')
+    await tab.waitForTimeout(900)
+    const now = await top()
+    check(at('a slide the reader scrolled beside a claim'), [...(left > 20 ? [] : [`the wheel moved it to ${left}`]), ...(Math.abs(now - left) > 1 ? [`it is at ${now}, not ${left}`] : [])])
+    await tab.context().close()
+  }
+
+  /** The player comes in a file of its own, so it can be late, or never come. */
+  const beforeThePlayer = async (at, w, height) => {
+    let come
+    const late = new Promise((r) => { come = r })
+    const tab = await open('light-on#words', w, height, 'screen', 'reduce', { player: () => late })
+    await tab.waitForTimeout(150)
+    const seen = await tab.evaluate(() => ['#words', '[data-deck]>footer'].filter((s) => !document.querySelector(s).getBoundingClientRect().height))
+    const faults = seen.map((s) => `${s} is not on the screen`)
+    await tab.locator('#words a.artifact-claim .artifact-claim-n').first().click()
+    await tab.waitForTimeout(100)
+    if (await tab.evaluate(() => Boolean(window.__deckFit))) faults.push('the player was not late')
+    faults.push(...await tab.evaluate(() => ['[data-deck-room]', '#stage', '#words', 'html', 'body'].filter((s) => document.querySelector(s).scrollTop || document.querySelector(s).scrollLeft).map((s) => `the tap scrolled ${s}`)))
+    come()
+    faults.push(...await is(tab, { hash: '#words/own', slide: 'words', open: 'own' }, 'a tap before the player'))
+    await tab.goBack(); faults.push(...await is(tab, { slide: 'words', open: '' }, 'back'))
+    check(at('a player that is late'), faults)
+    await tab.context().close()
+
+    const never = await open('light-on#words', w, height, 'screen', 'reduce', { player: async () => false })
+    await never.waitForFunction(() => !document.documentElement.hasAttribute('data-deck-on'), null, { timeout: 3000 }).catch(() => {})
+    check(at('a player that never comes'), await never.evaluate(() => {
+      const out = [...document.querySelectorAll('section.s, [data-claim-page]')].filter((s) => !s.getBoundingClientRect().height).map((s) => `#${s.id} is not shown`)
+      if (document.documentElement.scrollHeight <= innerHeight || getComputedStyle(document.documentElement).overflowY === 'hidden') out.push('the page does not scroll')
+      if (Math.abs(document.getElementById('words').getBoundingClientRect().top) > innerHeight) out.push('it is not at the slide of the address')
+      return out
+    }))
+    await never.context().close()
+  }
+
   for (const [w, height] of SIZES) {
     const at = (what) => `${name} ${w}x${height}, ${what}`
     const tab = await open('light-on', w, height)
@@ -261,6 +386,7 @@ for (const name of opts.browser.split(',')) {
         const after = await tab.evaluate(STATE)
         if (after.slide !== before.slide || Math.abs(after.top - before.top) > 1) faults.push(`closed by ${by} it is at ${after.slide} ${after.top}, not ${before.slide} ${before.top}`)
         if (after.focus !== href) faults.push(`closed by ${by} the focus is on ${after.focus}`)
+        if (after.ring !== (by === 'Escape')) faults.push(`closed by ${by} there is ${after.ring ? 'a' : 'no'} ring around it`)
         check(at(`#${id}, claim ${claim}, closed by ${by}`), faults)
       }
     }
@@ -279,6 +405,10 @@ for (const name of opts.browser.split(',')) {
     const linked = await open('light-on#five/four', w, height)
     check(at('a claim by its link'), await linked.evaluate(STATE).then((s) => (s.slide === 'five' && s.open === 'four' ? [] : [JSON.stringify(s)])))
     await linked.context().close()
+    await byAddress(at, w, height)
+    await byKeys(at, w, height)
+    await besideAClaim(at, w, height)
+    await beforeThePlayer(at, w, height)
     check(at('nothing broke'), errors)
     await tab.context().close()
 

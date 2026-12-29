@@ -25,11 +25,14 @@ export type Claim = { id: string; n: number; run: number; words: string; title: 
 /** `n` is the slide's number, 1 for the cover. `text` is the words under its heading, for search. */
 export type Place = { id: string; n: number; title: string; text: string; notes: string[]; claims: Claim[] }
 
-/** A place as the browser gets it: without what only the presenter reads. */
-export type DeckOutline = Omit<Place, 'notes' | 'claims'> & { claims: Omit<Claim, 'notes'>[] }
+/** A place as the browser gets it: without what only the presenter reads. Each field is named, so that a
+ *  new one stays on the server until someone adds it here. */
+export type DeckOutline = Pick<Place, 'id' | 'n' | 'title' | 'text'> & { claims: Pick<Claim, 'id' | 'n' | 'run' | 'words' | 'title' | 'text' | 'asks'>[] }
 /** The list of places to hand to the browser. */
-export const outlineOf = (places: Place[]): DeckOutline[] =>
-  places.map(({ notes: _, ...place }) => ({ ...place, claims: place.claims.map(({ notes: __, ...claim }) => claim) }))
+export const outlineOf = (places: Place[]): DeckOutline[] => places.map(({ id, n, title, text, claims }) => ({
+  id, n, title, text,
+  claims: claims.map((c) => ({ id: c.id, n: c.n, run: c.run, words: c.words, title: c.title, text: c.text, asks: c.asks })),
+}))
 
 const NAME = /\s*\{#([a-z][a-z0-9-]{0,47})\}\s*$/
 

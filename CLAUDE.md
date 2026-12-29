@@ -111,7 +111,7 @@ leaves it and serves it (port 3000 by default) to check a change in a real brows
 `PLAYWRIGHT_CORE=<an installed playwright-core> npm run test:deck` looks at a deck
 (`scripts/fixtures/deck.md`) in Chromium and WebKit: words on a white cover, tables and widgets on a
 phone, nothing sideways, paper, and at eight sizes every claim opened and closed each way. Run it after
-a change to `deck-css.ts`, `slides-remark.ts` or `deck-player.tsx`; `npm test` does not. `-- --out <folder>`
+a change to `deck-css.ts`, `slides-remark.ts`, `deck-bar.tsx` or `deck-player.tsx`; `npm test` does not. `-- --out <folder>`
 keeps a picture of every slide, and `-- --serve <port>` serves the deck for a phone or a simulator.
 
 - **Relative imports end in `.js`; `next/*` imports NEVER do.** `next/navigation.js` bypasses the

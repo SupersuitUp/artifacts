@@ -174,4 +174,29 @@ A fifth paragraph ends it. When a claim on this slide is opened and closed again
 
 [^four]: The fourth.
 
-[^five]: The fifth.
+[^five]:
+    ### A page longer than a screen
+
+    Your costs are in the Ledger, and each line of it says who paid.
+
+    The first part is what you spend each month. It is short, because most of it repeats, and what repeats is written down once.
+
+    The second part is what you spend once. Each of these has a date, a reason, and the name of the person who agreed to it.
+
+    The third part is what you did not spend. It is the part that people read first, because it says what the work was worth.
+
+    The fourth part is what may change. A price can go up, a person can leave, and a tool can stop being made.
+
+    The fifth part is what to do about each of those. It is a list, and the first thing on it is always the smallest.
+
+    The sixth part is for the person who comes after you. It says where everything is, and what you would do again.
+
+    The seventh part is the questions that nobody has answered yet. They stay there until someone does.
+
+    The eighth part ends the page. It is here so that this page is longer than any phone, and most laptops, that open it.
+
+    A page this long scrolls in itself. The slide beside it, the bar under it and the browser around it do not move.
+
+    When it is closed, the slide is where it was, and the mark that opened it has the focus.
+
+    This is the last line of a page that is long on purpose.

@@ -195,6 +195,7 @@ ${BAR} button{min-width:44px;min-height:44px;margin:0;padding:0 15px;border:1.5p
 ${BAR} button:disabled{opacity:.4;cursor:default}
 ${BAR} :is(#prev,#next){width:52px;padding:0;text-align:center;font-size:19px}
 ${BAR} #no{font-weight:600;font-size:18px;padding:0 6px 0 10px;font-variant-numeric:tabular-nums;white-space:nowrap}
+${BAR} [data-deck-said]{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 ${BAR} #scrub{position:relative;height:44px;margin:0 10px;cursor:pointer;touch-action:none}
 ${BAR} #scrub::before,${BAR} #scrub .fill{content:"";position:absolute;left:0;top:19px;height:6px;border-radius:3px}
 ${BAR} #scrub::before{right:0;background:var(--line)}
