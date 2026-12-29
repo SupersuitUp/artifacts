@@ -89,7 +89,9 @@ it('puts every reader together, in the order of the deck, with who was last seen
   const ben = readOfDeck([visit({ version: 3, places: { cover: 3, old: 7 }, last: 'old' })], versions, 4)
   const dana = readOfDeck([visit({ places: { cover: 1, why: 20, next: 4 }, last: 'why' })], versions, 4)
   const all = readOfEveryone([ben, ana, dana], now)
-  expect(all).toMatchObject({ opened: 3, reachedEnd: 2 })
+  // Ben was on the last slide of an older deck. The one that is last now was on Dana's screen alone.
+  expect(ben.reachedEnd).toBe(true)
+  expect(all).toMatchObject({ opened: 3, reachedEnd: 1 })
   expect(all.rows.map((r) => [r.place, r.seconds, r.readers, r.lastSeenHere])).toEqual([
     ['cover', 6, 3, 0], ['why', 30, 2, 1], ['why/learns', 5, 1, 1], ['next', 4, 1, 0], ['old', 7, 1, 1],
   ])
@@ -148,7 +150,57 @@ it('the readers list has a deck for whoever opened one, without what came before
   const rec = (await store.get('abcd2345'))!, views = await store.views('abcd2345')
   const list = summarizeViews(rec, views, [], { deck: { versions: only, current: 4 } })
   expect(list.map((s) => [s.label, s.deck?.furthest])).toEqual([['Ana', 2], ['Ben', undefined]])
-  expect(deckNumbersOf(now, list)).toMatchObject({ slides: now.map(({ id, n, title }) => ({ id, n, title })), everyone: { opened: 1, reachedEnd: 0 } })
+  expect(deckNumbersOf({ versions: only, current: 4 }, list)).toMatchObject({ slides: now.map(({ id, n, title }) => ({ id, n, title })), everyone: { opened: 1, reachedEnd: 0 } })
   // An ordinary page's lines have no such field at all.
   expect(summarizeViews(rec, views, []).some((s) => 'deck' in s)).toBe(false)
+})
+
+describe('a shared link is not one person', () => {
+  const read = (over: Partial<ViewDoc>) => readOfDeck([visit(over)], only, 4)
+  const ana = read({ places: { cover: 2, what: 10 }, last: 'what' })
+  const link = read({ places: { cover: 50, what: 400, next: 30 }, last: 'next' })
+  const deck = { versions: only, current: 4 }
+  it('beside people it is counted on its own, and not with them', () => {
+    const { everyone, shared } = deckNumbersOf(deck, [{ group: false, deck: ana }, { group: true, deck: link }, { group: true }])
+    expect(everyone).toEqual(readOfEveryone([ana], now))
+    expect(shared).toEqual(readOfEveryone([link], now))
+  })
+  it('alone it leaves the numbers of people empty', () => {
+    expect(deckNumbersOf(deck, [{ group: true, deck: link }]).everyone).toEqual({ rows: [], reachedEnd: 0, opened: 0 })
+  })
+  it('a deck with none says nothing of one', () => {
+    expect(deckNumbersOf(deck, [{ group: false, deck: ana }])).not.toHaveProperty('shared')
+  })
+})
+
+it('puts what is gone in the order of the deck it was in, whoever was met first', () => {
+  const versions = new Map([[2, places(deckOf('old1', 'why', 'old2'))], [3, places(deckOf('old3', 'old4'))], [4, places(deckOf('what'))]])
+  const read = (version: number, ...seen: string[]) => readOfDeck([visit({ version, places: Object.fromEntries(seen.map((p) => [p, 1])) })], versions, 4)
+  const all = deckNumbersOf({ versions, current: 4 }, [{ deck: read(2, 'old2') }, { deck: read(2, 'why/learns', 'old1') }, { deck: read(3, 'old4') }, { deck: read(3, 'old3') }]).everyone
+  expect(all.rows.map((r) => r.place)).toEqual(['old3', 'old4', 'old1', 'why', 'why/learns', 'old2'])
+})
+
+describe('what is not read of the older versions', () => {
+  const doc = { title: 'The plan', markdown: deckOf(...ELEVEN), version: 40 }
+  it('no more than the newest 20 that were visited, and it says how many were too old', async () => {
+    const read = vi.fn(async (n: number) => ({ markdown: deckOf('what', `old${n}`) }))
+    const views = Array.from({ length: 39 }, (_, i) => visit({ version: i + 1, places: { what: 1, [`old${i + 1}`]: 2 } }))
+    const given = await deckVersions(doc, views, read)
+    expect(read.mock.calls.map(([n]) => n).sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => i + 20))
+    expect(given.notRead).toEqual({ failed: 0, tooOld: 19 })
+    // Such a visit is read as the deck is now: the slide that is still there counts, the other is left out.
+    expect(readOfDeck(views.slice(0, 1), given.versions, 40)).toMatchObject({ rows: [{ place: 'what', slide: 2 }], furthest: 2, of: 11 })
+    expect(deckNumbersOf(given, []).notRead).toEqual({ failed: 0, tooOld: 19 })
+  })
+  it('a version that cannot be read is left out, and the rest is counted', async () => {
+    const given = await deckVersions(doc, [visit({ version: 38, places: { what: 1 } }), visit({ version: 39, places: { old: 1 } })], async (n) => {
+      if (n === 38) throw new Error('the store is away')
+      return { markdown: deckOf('what', 'old') }
+    })
+    expect([[...given.versions.keys()].sort(), given.notRead]).toEqual([[39, 40], { failed: 1, tooOld: 0 }])
+  })
+  it('says nothing when all was read', async () => {
+    const given = await deckVersions(doc, [visit({ version: 39, places: { what: 1 } })], async () => ({ markdown: deckOf('what') }))
+    expect('notRead' in given || 'notRead' in deckNumbersOf(given, [])).toBe(false)
+  })
 })

@@ -4,7 +4,7 @@ import { RID_RE, usableSecret, beatKey, isUnfurlAgent, ridLink, ridCookieName, v
 import { GRANT_COOKIE, signInUrl, verifyGrant } from '../artifacts/reader.js'
 import { perReaderGate, privateNamesIn } from './per-reader.js'
 import { deckNumbersOf, deckVersions } from '../artifacts/deck-summary.js'
-import { LEGACY_KEY, summarizeViews, type DeckBeat, type ForwardedBy, type Provenance, type RecipientsStore } from '../artifacts/recipients-store.js'
+import { LEGACY_KEY, readerViews, summarizeViews, type DeckBeat, type ForwardedBy, type Provenance, type RecipientsStore } from '../artifacts/recipients-store.js'
 import { COMMENTS_SLOT } from '../artifacts/comments.js'
 import { CTA_ID, ctasIn, outcomeThresholds, type OutcomeThresholds } from '../artifacts/goal.js'
 import { PLACE } from '../artifacts/deck.js'
@@ -317,9 +317,9 @@ export function createRecipientsRoutes(given: RecipientsRoutesCtx) {
     const thresholds = outcomeThresholds({ ...ctx.outcomes, ...(q !== null && /^\d{1,6}$/.test(q) ? { readSeconds: Number(q) } : {}) })
     const goal = a.goal ?? 'read'
     const views = await ctx.recipients.views(id)
-    const deck = a.format === 'deck' ? await deckVersions(a, views, ctx.store.version && ((n) => ctx.store.version!(id, n))) : undefined
+    const deck = a.format === 'deck' ? await deckVersions(a, readerViews(rec, views), ctx.store.version && ((n) => ctx.store.version!(id, n))) : undefined
     const recipients = summarizeViews(rec, views, comments, { goal, thresholds, deck })
-    return json({ id, expireAt: rec.expireAt, keep: rec.keep, goal, thresholds, recipients, ...(deck ? { deck: deckNumbersOf(deck.versions.get(deck.current)!, recipients) } : {}) })
+    return json({ id, expireAt: rec.expireAt, keep: rec.keep, goal, thresholds, recipients, ...(deck ? { deck: deckNumbersOf(deck, recipients) } : {}) })
   }
   /** Reader text goes with the page: every comment and answer on it, whoever wrote it. */
   async function clearReaderText(id: string) {

@@ -166,7 +166,7 @@ describe('recipients API', () => {
 
 describe('views of a deck', () => {
   const page = { id: 'abcd2345', links: 'per-reader', title: 'The plan', version: 3, markdown: '## Why {#why}\n\nIt [learns][^learns].\n\n[^learns]: Words.\n<!-- For the presenter alone. -->\n' }
-  const read = async (more: Record<string, unknown>, key = 'k') => {
+  const read = async (more: Record<string, unknown>, key = 'k', sentAt?: string) => {
     const store = memoryArtifactStore([{ ...page, ...more } as never])
     const get = vi.spyOn(store, 'get')
     const version = vi.fn(async (_: string, n: number) => (n === 2 ? { version: 2, at: '', markdown: '## The price {#price}\n\nWords.' } : null))
@@ -177,6 +177,7 @@ describe('views of a deck', () => {
     await beat('s1', 2, { price: 9 })
     await beat('s2', 3, { why: 5 })
     await beat('s3', 1_000_000, { why: 2 })
+    if (sentAt) await recipients.setSent!('abcd2345', '*', sentAt)
     const route = createRecipientsRoutes({ store, recipients, recipientSecret: () => S, publishKey: () => 'k', pageUrl: (id) => id, authed: (req) => req.headers.get('authorization') === 'Bearer k' })
     const res = await route.VIEWS(new NextRequest('https://a.example/x', { headers: { authorization: `Bearer ${key}` } }), { params: Promise.resolve({ id: 'abcd2345' }) })
     return { res, get, version }
@@ -190,6 +191,10 @@ describe('views of a deck', () => {
     })
     expect(text).not.toContain('presenter')
     expect([get.mock.calls.length, version.mock.calls]).toEqual([1, [['abcd2345', 2]]])
+  })
+  it('reads no older version for a visit from before the send', async () => {
+    const { version } = await read({ format: 'deck' }, 'k', '2026-12-21T10:00:00.000Z')
+    expect(version).not.toHaveBeenCalled()
   })
   it('says nothing of slides on another page, and nothing at all without the key', async () => {
     const { res, version } = await read({})

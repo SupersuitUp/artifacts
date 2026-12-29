@@ -72,6 +72,14 @@ describe('trackSlides', () => {
     to('why', 2, 9_000)
     expect(events).toHaveLength(3)
   })
+  it('names a slide by its heading whatever its size', () => {
+    const { events, s, to, wait } = run(true)
+    document.querySelector('#why')!.innerHTML = '<h3>Why so small</h3><p>Words</p>'
+    to('why', 2, 0)
+    wait(5_000)
+    s.stop()
+    expect(events).toMatchObject([['section_viewed', { heading: 'Why so small' }]])
+  })
   it('names no slide where a page names no section', () => {
     const { events, s, to, wait } = run(false)
     to('why', 2, 0)

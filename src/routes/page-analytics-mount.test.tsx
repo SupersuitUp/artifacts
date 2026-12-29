@@ -84,7 +84,7 @@ describe('page analytics on the page', () => {
 describe('page analytics on a deck', () => {
   const deck = { format: 'deck', markdown: '## Why {#why}\n\nWords.' }
   it('a public deck mounts it as a page does', async () => {
-    expect(await render(deck, { decks: true })).toEqual(await render({}))
+    expect(await render(deck, { decks: true })).toEqual([{ ...(await render({}))[0], deck: true }])
   })
   it('a deck behind a sign-in or a reader\'s own link never does, as slides or as one page', async () => {
     const recipients = memoryRecipientsStore()

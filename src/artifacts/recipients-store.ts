@@ -297,6 +297,27 @@ export function createRecipientsStore(db: Firestore, base: string): RecipientsSt
   }
 }
 
+/** One reader's visits, oldest first, by whether the link had reached them.
+ *  A RENDER BEFORE THE SEND IS NEVER THE READER (2026-10-25). The link was opened on the
+ *  sender's side while the text waited on approval, and the reader was reported as having
+ *  read a page that had not reached them. Nobody can have received a link before it was sent,
+ *  so a session that began earlier is someone else's, and so is every session on that same
+ *  device: the device had the link before the reader did. This decides by the send, not by
+ *  guessing at user agents, so it holds for any renderer (a person checking the page, a
+ *  preview that runs scripts) and costs a real reader nothing: their opens come after.
+ *  Kept at read time, never by refusing to record, so a send marked late reclassifies. */
+function bySend(r: Recipient, views: ViewDoc[]) {
+  const all = views.filter((v) => v.rid === r.rid).sort((a, b) => a.firstAt.localeCompare(b.firstAt))
+  const sentMs = r.sentAt ? Date.parse(r.sentAt) : NaN
+  const pre = Number.isFinite(sentMs) ? all.filter((v) => Date.parse(v.firstAt) < sentMs) : []
+  const preDevices = new Set(pre.map((v) => v.device))
+  return { sentMs, preDevices, early: all.filter((v) => preDevices.has(v.device)), mine: all.filter((v) => !preDevices.has(v.device)) }
+}
+
+/** The visits that `summarizeViews` counts, of every reader: none of the owner's, and none from before the send. */
+export const readerViews = (rec: RecipientsRecord, views: ViewDoc[]): ViewDoc[] =>
+  Object.values(rec.recipients).filter((r) => !r.owner).flatMap((r) => bySend(r, views).mine)
+
 /** One line per reader (never the owner), in the order they were added. */
 export function summarizeViews(rec: RecipientsRecord, views: ViewDoc[], comments: { readerKey: string; id?: string | null; parent?: string | null; at: string; text: string }[], opts: SummarizeOptions = {}): RecipientSummary[] {
   const goal = opts.goal ?? DEFAULT_GOAL
@@ -304,20 +325,7 @@ export function summarizeViews(rec: RecipientsRecord, views: ViewDoc[], comments
   const nowMs = (opts.now ?? new Date()).getTime()
   const cta = goalCta(goal)
   return Object.values(rec.recipients).filter((r) => !r.owner).sort((a, b) => a.addedAt.localeCompare(b.addedAt)).map((r) => {
-    const all = views.filter((v) => v.rid === r.rid).sort((a, b) => a.firstAt.localeCompare(b.firstAt))
-    // A RENDER BEFORE THE SEND IS NEVER THE READER (2026-10-25). The link was opened on the
-    // sender's side while the text waited on approval, and the reader was reported as having
-    // read a page that had not reached them. Nobody can have received a link before it was sent,
-    // so a session that began earlier is someone else's, and so is every session on that same
-    // device: the device had the link before the reader did. This decides by the send, not by
-    // guessing at user agents, so it holds for any renderer (a person checking the page, a
-    // preview that runs scripts) and costs a real reader nothing: their opens come after.
-    // Kept at read time, never by refusing to record, so a send marked late reclassifies.
-    const sentMs = r.sentAt ? Date.parse(r.sentAt) : NaN
-    const pre = Number.isFinite(sentMs) ? all.filter((v) => Date.parse(v.firstAt) < sentMs) : []
-    const preDevices = new Set(pre.map((v) => v.device))
-    const early = all.filter((v) => preDevices.has(v.device))
-    const mine = all.filter((v) => !preDevices.has(v.device))
+    const { sentMs, preDevices, early, mine } = bySend(r, views)
     const firsts = mine.map((v) => Date.parse(v.firstAt))
     const activeSeconds = mine.reduce((n, v) => n + v.activeSeconds, 0)
     const theirs = comments.filter((c) => ridOfReaderKey(c.readerKey) === r.rid)

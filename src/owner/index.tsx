@@ -34,7 +34,7 @@ import {
   activityFeed, choicesOf, countsOf, FEED_DAYS, heatOf, needsYou, OUTCOME_LABEL, outcomeBoard, PAGE_SIZE, parseFilters, PHONE_PAGE_SIZE, readersOf,
   timelineOf, waitingOn, type FeedEvent, type Filters, type NeedsItem, type Send, type Sends,
 } from '../analytics/index.js'
-import { DeckReaders, DeckStrip } from './deck-readers.js'
+import { DeckReaders, DeckStrip, timeWords } from './deck-readers.js'
 import { Down } from './down.js'
 
 /** The colours and display face the screen draws in, from the app's own theme. */
@@ -129,13 +129,14 @@ function href(c: Ctx, q: Query, extra: Record<string, string | null> = {}): stri
 const personHref = (c: Ctx, key: string) => `${c.base}?${new URLSearchParams({ who: key })}`
 const pageHref = (c: Ctx, id: string) => `${c.base}?${new URLSearchParams({ p: id })}`
 
-function stateOf(s: Send): string {
+/** `personal`: false for a shared link on a deck, of which nothing is said that is meant for one person. */
+function stateOf(s: Send, personal = true): string {
   if (s.revoked) return 'Link revoked'
   if (!s.opened) return s.daysSinceSent === null ? 'Not opened, no send recorded' : `Not opened, sent ${days(s.daysSinceSent)} ago`
-  return `First opened ${day(s.firstOpenAt)}${s.cameBack ? ', came back' : ''}`
+  return `First opened ${day(s.firstOpenAt)}${s.cameBack && personal ? ', came back' : ''}`
 }
-const detailsOf = (s: Send) => [
-  s.opened && s.activeSeconds ? `read ${seconds(s.activeSeconds)}` : '',
+const detailsOf = (s: Send, time = seconds) => [
+  s.opened && s.activeSeconds ? `read ${time(s.activeSeconds)}` : '',
   s.plays ? `${s.plays} play${s.plays === 1 ? '' : 's'}` : '',
   s.devices > 1 ? `${s.devices} devices` : '',
   s.comments.length ? `${s.comments.length} comment${s.comments.length === 1 ? '' : 's'}` : '',
@@ -425,14 +426,16 @@ function Board({ c, data, f, q, now, draftHref, ph }: { c: Ctx; data: Sends; f: 
 /** `slides` is there on a deck, and a reader who opened it then has their strip. `row` draws a line of a list in place of a card. */
 function SendCard({ c, s, title, attr, slides, row, children }: { c: Ctx; s: Send; title: string; attr: Record<string, string>; slides?: DeckNumbers['slides']; row?: boolean; children?: ReactNode }) {
   const { t } = c
-  const more = detailsOf(s)
-  const strip = slides && s.deck ? <DeckStrip read={s.deck} slides={slides} t={t} /> : null
+  const strip = slides && s.deck ? <DeckStrip read={s.deck} slides={slides} t={t} shared={s.group ? { devices: s.devices, seconds: s.activeSeconds } : undefined} /> : null
+  // On a deck a shared link's own line has its devices and its time.
+  const isShared = s.group && !!strip
+  const more = detailsOf(isShared ? { ...s, activeSeconds: 0, devices: 0, group: false } : s, slides ? timeWords : seconds)
   if (row) return (
     <li {...attr} data-quiet={String(s.quiet)} className="border-t py-3 first:border-t-0" style={rowLine(t)}>
       <div className="flex flex-wrap gap-x-6">
         <div className="min-w-0 flex-[1_1_190px]">
           <span className="flex items-center gap-3"><Face c={c} name={s.label} /><span className="text-lg" style={{ ...t.heading, color: t.ink, overflowWrap: 'anywhere' }}>{title}</span></span>
-          <p className="mt-0.5 text-sm" style={{ color: s.quiet ? t.danger : t.muted }}>{stateOf(s)}</p>
+          <p className="mt-0.5 text-sm" style={{ color: s.quiet ? t.danger : t.muted }}>{stateOf(s, !isShared)}</p>
           {more && <p className="mt-0.5 text-sm" style={{ color: t.muted }}>{more}</p>}
         </div>
         {strip && <div className="min-w-0 flex-[3_1_280px]">{strip}</div>}
@@ -445,7 +448,7 @@ function SendCard({ c, s, title, attr, slides, row, children }: { c: Ctx; s: Sen
     <li {...attr} data-quiet={String(s.quiet)} className="rounded-2xl px-4 py-3" style={card(t)}>
       <span className="flex items-center gap-3"><Face c={c} name={s.label} /><span className="text-lg" style={{ ...t.heading, color: t.ink }}>{title}</span></span>
       <p className="mt-1 text-sm" style={{ color: t.muted }}>{s.sentAt ? `Sent ${day(s.sentAt)}` : `Link made ${day(s.addedAt)}, no send recorded`}</p>
-      <p className="mt-1 text-[15px]" style={{ color: s.quiet ? t.danger : s.opened ? t.ink : t.muted }}>{stateOf(s)}</p>
+      <p className="mt-1 text-[15px]" style={{ color: s.quiet ? t.danger : s.opened ? t.ink : t.muted }}>{stateOf(s, !isShared)}</p>
       {more && <p className="mt-1 text-sm" style={{ color: t.muted }}>{more}</p>}
       {strip}
       {s.comments.map((cm, i) => <p key={i} className="mt-1 text-sm" style={{ color: t.ink }}><span style={{ color: t.muted }}>{`${day(cm.at)}: `}</span>{`“${cm.text}”`}</p>)}

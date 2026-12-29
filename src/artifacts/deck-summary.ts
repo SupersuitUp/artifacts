@@ -3,10 +3,12 @@
 //
 // - A beat is checked for its shape alone, so nothing in it is trusted here. A name that no version of the
 //   deck had is left out, with its seconds, its openings and its reader. A version that there is not is read
-//   as the deck is now.
+//   as the deck is now, and so is one that was not read (`DeckVersions.notRead`).
 // - A slide is counted where it is now, whichever version it was read in. One that is gone keeps the last
 //   title it had.
-// - How far a reader got is counted in the version they read: its slides are what was on their screen.
+// - How far a reader got is counted in the version they read: its slides are what was on their screen. How many
+//   reached the last slide is counted by the slide that is last now, so that it agrees with the list of slides.
+// - A shared link is not one person, so nothing that is said of people counts it: it has numbers of its own.
 import { placesOf, type Place } from './deck.js'
 import type { ViewDoc } from './recipients-store.js'
 
@@ -19,12 +21,17 @@ export type DeckPlaceRow = { place: string; slide: number | null; kind: 'slide' 
  *  furthest; `last` is where they were last, by the numbers there are now. With no `rows` their slides are
  *  not known: they read the deck as one page, or its player never started. */
 export type DeckRead = { rows: DeckPlaceRow[]; furthest: number; of: number; last: { place: string; slide: number | null; title: string } | null; reachedEnd: boolean }
-/** Every reader together. `lastSeenHere`: how many were there last. `opened`: how many opened the deck. */
+/** Every reader together. `lastSeenHere`: how many were there last. `reachedEnd`: how many had the slide on their
+ *  screen that is the last one now. `opened`: how many opened the deck. */
 export type DeckReads = { rows: (DeckPlaceRow & { lastSeenHere: number })[]; reachedEnd: number; opened: number }
-/** What the owner's screen draws, beside each reader's own `deck`. */
-export type DeckNumbers = { slides: Pick<Place, 'id' | 'n' | 'title'>[]; everyone: DeckReads }
+/** Older versions that visits were to and that are not in the numbers: those that could not be read, and those from
+ *  before the ones that are read at all. */
+export type NotRead = { failed: number; tooOld: number }
+/** What the owner's screen draws, beside each reader's own `deck`. `everyone` is the people, one for each link of
+ *  their own; `shared` is the shared links that were opened, together. */
+export type DeckNumbers = { slides: Pick<Place, 'id' | 'n' | 'title'>[]; everyone: DeckReads; shared?: DeckReads; notRead?: NotRead }
 /** The deck as it is now, under `current`, and the older versions that its visits need. */
-export type DeckVersions = { versions: Map<number, Place[]>; current: number }
+export type DeckVersions = { versions: Map<number, Place[]>; current: number; notRead?: NotRead }
 
 type Known = Pick<DeckPlaceRow, 'slide' | 'kind' | 'title'>
 /** Every place of a deck by its name, in order. */
@@ -35,12 +42,19 @@ const placesByName = (deck: Place[]): [string, Known][] => deck.flatMap((p): [st
 const slideOf = (place: string) => place.split('/')[0]
 const namesIn = (v: ViewDoc) => new Set([...Object.keys(v.places ?? {}), ...Object.keys(v.live ?? {}), ...(v.opened ?? []).map((o) => o.place), ...(v.last ? [v.last] : [])])
 
-export function readOfDeck(views: ViewDoc[], versions: Map<number, Place[]>, current: number): DeckRead {
-  const deck = versions.get(current) ?? []
-  const known = new Map(placesByName(deck))
+/** Every place there is and was: the deck as it is now in its order, then what is gone, the newest version first
+ *  and each in the order it had. */
+function placesEver({ versions, current }: DeckVersions): Map<string, Known> {
+  const known = new Map(placesByName(versions.get(current) ?? []))
   const older = [...versions].filter(([n]) => n !== current).sort(([a], [b]) => b - a)
   for (const [place, k] of older.flatMap(([, places]) => placesByName(places)))
     if (!known.has(place)) known.set(place, { slide: null, kind: 'gone', title: k.title })
+  return known
+}
+
+export function readOfDeck(views: ViewDoc[], versions: Map<number, Place[]>, current: number): DeckRead {
+  const deck = versions.get(current) ?? []
+  const known = placesEver({ versions, current })
 
   const found = new Map<string, DeckPlaceRow>()
   const add = (place: string, more: Partial<Pick<DeckPlaceRow, 'seconds' | 'live' | 'tapped'>> = {}) => {
@@ -80,9 +94,9 @@ export function readOfDeck(views: ViewDoc[], versions: Map<number, Place[]>, cur
   }
 }
 
-/** Every reader together, for the owner's one picture: rows in the deck's order, gone ones last. `reads` has
- *  one for each reader who opened the deck. */
-export function readOfEveryone(reads: DeckRead[], current: Place[]): DeckReads {
+/** Every reader together, for the owner's one picture: rows in the deck's order, gone ones last,
+ *  in the order of `ever` when it is given. `reads` has one for each reader who opened the deck. */
+export function readOfEveryone(reads: DeckRead[], current: Place[], ever: Iterable<string> = []): DeckReads {
   const all = new Map<string, DeckReads['rows'][number]>()
   for (const read of reads) {
     for (const r of read.rows) {
@@ -93,23 +107,32 @@ export function readOfEveryone(reads: DeckRead[], current: Place[]): DeckReads {
       })
     }
   }
-  const inOrder = placesByName(current).flatMap(([place]) => all.get(place) ?? [])
-  return { rows: [...inOrder, ...[...all.values()].filter((r) => r.kind === 'gone')], reachedEnd: reads.filter((r) => r.reachedEnd).length, opened: reads.length }
+  const order = new Set([...placesByName(current).map(([place]) => place), ...ever, ...all.keys()])
+  return { rows: [...order].flatMap((place) => all.get(place) ?? []), reachedEnd: all.get(current.at(-1)?.id ?? '')?.readers ?? 0, opened: reads.length }
 }
 
 /** The numbers of a whole deck, from each reader's line (`summarizeViews` with `deck`). */
-export const deckNumbersOf = (deck: Place[], readers: { deck?: DeckRead }[]): DeckNumbers => ({
-  slides: deck.map(({ id, n, title }) => ({ id, n, title })),
-  everyone: readOfEveryone(readers.flatMap((r) => r.deck ?? []), deck),
-})
+export function deckNumbersOf(deck: DeckVersions, readers: { group?: boolean; deck?: DeckRead }[]): DeckNumbers {
+  const now = deck.versions.get(deck.current) ?? []
+  const ever = [...placesEver(deck).keys()]
+  const together = (group: boolean) => readOfEveryone(readers.flatMap((r) => (!!r.group === group && r.deck) || []), now, ever)
+  const shared = together(true)
+  return {
+    slides: now.map(({ id, n, title }) => ({ id, n, title })), everyone: together(false),
+    ...(shared.opened ? { shared } : {}), ...(deck.notRead ? { notRead: deck.notRead } : {}),
+  }
+}
 
 /** How many versions before its own a visit may have begun in. */
 const BEFORE = 5
+/** How many older versions are read at most, the newest of those that visits need. */
+const AT_MOST = 20
 
 /** Reads the older versions that these visits need, each once at most: those that were read, and the few
  *  before one only when a visit to it names a place that none of those has. (A visit keeps the number of its
  *  newest version alone, so one that went on through a republish holds slides of the version before.) A
- *  number that no version can have is never asked for. */
+ *  number that no version can have is never asked for. One that cannot be read is left out and counted, and so is
+ *  one past AT_MOST: a visit to it is read as the deck is now. `views` are those of readers (`readerViews`). */
 export async function deckVersions(
   page: { title: string; markdown: string; version?: number; versions?: unknown[] }, views: ViewDoc[],
   readVersion?: (n: number) => Promise<{ markdown: string; title?: string } | null>,
@@ -119,15 +142,18 @@ export async function deckVersions(
   if (!readVersion) return { versions, current }
   const isOlder = (n: number | undefined): n is number => Number.isInteger(n) && n! >= 1 && n! < current
   const asked = new Set<number>()
+  const notRead: NotRead = { failed: 0, tooOld: 0 }
   const read = async (wanted: number[]) => {
-    const fresh = [...new Set(wanted)].filter((n) => !asked.has(n))
+    const fresh = [...new Set(wanted)].filter((n) => !asked.has(n)).sort((a, b) => b - a).slice(0, AT_MOST - asked.size)
     for (const n of fresh) asked.add(n)
-    const found = await Promise.all(fresh.map((n) => readVersion(n)))
+    const found = await Promise.all(fresh.map(async (n) => { try { return await readVersion(n) } catch { notRead.failed++; return null } }))
     found.forEach((v, i) => { if (v) versions.set(fresh[i], placesOf(v.markdown, { title: v.title ?? page.title })) })
   }
-  await read(views.flatMap((v) => (isOlder(v.version) ? [v.version] : [])))
+  const visited = new Set(views.flatMap((v) => (isOlder(v.version) ? [v.version] : [])))
+  await read([...visited])
+  notRead.tooOld = Math.max(0, visited.size - asked.size)
   const names = new Set([...versions.values()].flatMap((deck) => placesByName(deck).map(([place]) => place)))
   const lacking = views.filter((v) => [...namesIn(v)].some((place) => !names.has(place)))
   await read(lacking.flatMap((v) => Array.from({ length: BEFORE }, (_, i) => (isOlder(v.version) ? v.version : current) - 1 - i)).filter((n) => n >= 1))
-  return { versions, current }
+  return { versions, current, ...(notRead.failed || notRead.tooOld ? { notRead } : {}) }
 }

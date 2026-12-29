@@ -1495,16 +1495,20 @@ A `RecipientsStore` of a host's own gets the deck's part as `recordView({ ..., d
 The owner and the hub's admins see it in two places: "Owner view" on the deck, and the deck's page in the owner's view
 of the hub. No page says anything about it to a reader.
 
-- How many opened it, how many reached the last slide, the middle of their times, and how many comments there are.
+- How many opened it, how many had the slide on their screen that is the last one now, the middle of their times, and
+  how many comments there are.
 - The time on each slide, how many got there, and how many were last seen there. The time is the average of the people
   who got there. Time in an open claim is counted with the claim, and not with its slide.
 - The claims people opened, by their own words, the ones opened most from their slide first, with how long a live page
   was open.
 - Each person: how far they got, a strip with a bar for each slide, and the same in words under "Slide by slide".
+- A shared link (`group`) is not one person, so none of these numbers count it. It has a line of its own, with its
+  devices and its total time. When a deck has shared links alone, the time on each slide is a total, and says so.
 
 The first five slides, five claims and ten people show; the rest is folded. The screen needs no script for it.
 
-`GET /views` on a deck adds `deck: { slides: [{ id, n, title }], everyone: { rows, reachedEnd, opened } }`, and each
+`GET /views` on a deck adds `deck: { slides: [{ id, n, title }], everyone: { rows, reachedEnd, opened }, shared?, notRead? }`
+(`everyone` is the people, `shared` the shared links together), and each
 reader who opened it gets `deck: { rows, furthest, of, last, reachedEnd }` (`DeckRead`, `src/artifacts/deck-summary.ts`).
 Another page's answer has neither.
 
@@ -1514,9 +1518,11 @@ Another page's answer has neither.
 - A reader who read it as one page, or whose slides did not start, has no `rows`: "Read it. Which slides is not known."
 - A beat's names are checked only for their shape, so a name no version had is left out, and a version there never was
   is read as the deck is now.
-- Older versions are read only when these numbers are asked for, each one once, and only the ones somebody read. A
+- Older versions are read only when these numbers are asked for, each one once, only the ones a reader read, and
+  at most the newest 20 of those. A
   visit that names a slide none of those has makes the host read up to five versions before its own too. With the Firestore store
-  each is two document reads, so a deck with ten older versions costs 20 at most.
+  each is two document reads, so ten older versions cost 20 and the most is 40. A version that is too old, or that could not
+  be read, is counted in `notRead`; a visit to it is read as the deck is now, and the screen says so.
 
 ### A render before the send (0.52.0)
 
@@ -1982,6 +1988,10 @@ Who is recorded, and as whom (`analyticsPlan`, `src/reader/analytics-plan.ts`):
 - A public or password page stays anonymous.
 - A deck behind a reader's own link or a sign-in is not recorded there at all: the host's own record has it. On any other
   deck `section_viewed` is a slide, with the time of its open claims in it. No claim is named.
+- What follows a `#` in an address is made from the words of the page: a section, or a deck's slide and claim. On every
+  page that is not public, and on every deck, it is cut from every address that is sent (the page's own, the
+  referrer's, a link's, a replay's), the attributes of what was clicked are not sent, and a replay's attributes hold
+  no id, name or label (`posthogInitOptions`).
 - Every page, whatever its kind, records replays with all text and all inputs masked
   (`RECORDING_MASK`), and autocapture collects no element text. There is no opt-out.
 

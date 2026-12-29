@@ -29,6 +29,8 @@ export type AnalyticsPlan = {
   pageId: string
   kind: PageKind
   tenant: string | null
+  /** The page is a deck, whose address names the slide and the claim a reader is at. */
+  deck?: true
   /** Who to identify the reader as, or null to keep them anonymous. */
   identity: { distinctId: string; email?: string; name?: string } | null
 }
@@ -66,6 +68,7 @@ export function analyticsPlan(input: {
     pageId: input.pageId,
     kind: input.kind,
     tenant: input.config!.tenant ?? null,
+    ...(input.deck ? { deck: true as const } : {}),
     identity,
   }
 }

@@ -36,7 +36,7 @@ describe('analyticsPlan', () => {
   it('a deck behind a link or a sign-in is not recorded, and any other deck is as its page would be', () => {
     expect(analyticsPlan({ ...base, deck: true, kind: 'per-reader', recipient: { rid: 'r1x', label: 'Ana' } })).toBeNull()
     expect(analyticsPlan({ ...base, deck: true, kind: 'gated', reader: { email: 'ana@example.com' } })).toBeNull()
-    for (const kind of ['public', 'password'] as const) expect(analyticsPlan({ ...base, deck: true, kind })).toEqual(analyticsPlan({ ...base, kind }))
+    for (const kind of ['public', 'password'] as const) expect(analyticsPlan({ ...base, deck: true, kind })).toEqual({ ...analyticsPlan({ ...base, kind }), deck: true })
     expect(analyticsPlan({ ...base, deck: false, kind: 'per-reader', recipient: { rid: 'r1x', label: 'Ana' } })).not.toBeNull()
   })
   it('honours a host override', () => {

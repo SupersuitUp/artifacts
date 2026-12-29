@@ -3,7 +3,7 @@ export { ArtifactMarkdown, artifactUrlTransform, type EmbedCtx } from './render.
 export { narrationText, narrationTextFromMarkdown, normalizeWord } from './narration.js'
 export { readerMarkdown } from './hidden-comments.js'
 export { placesOf, deckProblems, headingName, COVER, PLACE, PLACE_NAME, RESERVED_NAMES, outlineOf, type Place, type Claim, type DeckOutline } from './deck.js'
-export { readOfDeck, readOfEveryone, deckNumbersOf, deckVersions, type DeckPlaceRow, type DeckRead, type DeckReads, type DeckNumbers, type DeckVersions } from './deck-summary.js'
+export { readOfDeck, readOfEveryone, deckNumbersOf, deckVersions, type DeckPlaceRow, type DeckRead, type DeckReads, type DeckNumbers, type DeckVersions, type NotRead } from './deck-summary.js'
 export { createArtifactStore, newArtifactId, cleanNote, kindOf, listOfKind, MAX_CHANGE_NOTE_CHARS, type ArtifactListItem, type ArtifactStore, type ArtifactRecord, type SaveResult, type SaveInput, type VersionEntry, type VersionRecord } from './store.js'
 export { isPublishAuthed, isPublisherAuthed, type PublishAuth } from './auth.js'
 export { mintPublisherPass, verifyPublisherPass, PUBLISHER_PASS_TTL_SECONDS, type Publisher } from './publisher.js'
@@ -32,7 +32,7 @@ export { settleOnPublish, applySettingsPatch, withComments, declaredOf, password
 export type { PageSettings, SettingsFact, AccessLevel } from '../reader/settings-sheet.js'
 // Per-reader links: the host-facing surface only. The signing and token primitives stay internal.
 export { ridLink, parseRidParam, verifyRid, isUnfurlAgent, usableSecret, RECIPIENT_SECRET_MIN, ridOfReaderKey } from './recipients.js'
-export { createRecipientsStore, memoryRecipientsStore, summarizeViews, type RecipientsStore, type Recipient, type RecipientsRecord, type ViewDoc, type RecipientSummary, type SummarizeOptions, type Provenance, type MintRefusal, LEGACY_KEY } from './recipients-store.js'
+export { createRecipientsStore, memoryRecipientsStore, summarizeViews, readerViews, type RecipientsStore, type Recipient, type RecipientsRecord, type ViewDoc, type RecipientSummary, type SummarizeOptions, type Provenance, type MintRefusal, LEGACY_KEY } from './recipients-store.js'
 export { parseGoal, goalCta, ctasIn, outcomeThresholds, GOAL_KINDS, DEFAULT_GOAL, CTA_ID, ACK_CTA, MAX_CLICKS_PER_SESSION, OUTCOMES, OUTCOME_READ_SECONDS, OUTCOME_RETURN_GAP_MS, OUTCOME_THRESHOLDS, type ArtifactGoal, type Outcome, type OutcomeThresholds } from './goal.js'
 export { migrateMemosToPrivate, MEMO_KEY, type MemoMigration } from './migrate-memos.js'
 export { ensurePrivateBucketCors, isPermissionDenied, probePrivateBucketCors, type PrivateCorsProbe, privateBucketCorsRule, mergePrivateCors, ruleCovers, hubOriginsOf, PRIVATE_CORS_METHODS, PRIVATE_CORS_HEADERS, type CorsRule, type PrivateCorsResult } from './bucket-cors.js'

@@ -14,7 +14,7 @@
 // - Any read by time window across pages: the stores answer one page at a time. So this reads the pages PUBLISHED in
 //   the last LOOKBACK_DAYS, at most MAX_PAGES of them, newest first, and says so on the screen. An open on an older
 //   page is not seen. Re-deriving either from the raw view sessions would re-implement the hub's before-send rule.
-import { ARTIFACT_KINDS, COMMENTS_SLOT, DEFAULT_GOAL, OUTCOMES, deckNumbersOf, deckVersions, summarizeViews, type DeckNumbers, type DeckRead, type ArtifactGoal, type ArtifactListItem, type ArtifactStore, type Outcome, type RecipientSummary, type RecipientsStore, type StateStore } from '../artifacts/index.js'
+import { ARTIFACT_KINDS, COMMENTS_SLOT, DEFAULT_GOAL, OUTCOMES, deckNumbersOf, deckVersions, readerViews, summarizeViews, type DeckNumbers, type DeckRead, type ArtifactGoal, type ArtifactListItem, type ArtifactStore, type Outcome, type RecipientSummary, type RecipientsStore, type StateStore } from '../artifacts/index.js'
 import { resolutionOf } from '../artifacts/comments.js'
 
 /** The hub a dashboard reads: its public address and page prefix (for links), and after how many days an unopened send
@@ -144,9 +144,9 @@ async function sendsOf(cfg: AnalyticsConfig, stores: HubStores, p: ArtifactListI
   }
   const sends = summarizeViews(rec, views, comments, { goal, now }).map(toSend)
   if (page?.format !== 'deck' || !(asked.page === p.id || (asked.person && sends.some((s) => s.personKey === asked.person)))) return { sends }
-  const deck = await deckVersions(page, views, stores.pages.version && ((n) => stores.pages.version!(p.id, n)))
+  const deck = await deckVersions(page, readerViews(rec, views), stores.pages.version && ((n) => stores.pages.version!(p.id, n)))
   const readers = summarizeViews(rec, views, comments, { goal, now, deck })
-  return { sends: readers.map(toSend), deck: deckNumbersOf(deck.versions.get(deck.current)!, readers) }
+  return { sends: readers.map(toSend), deck: deckNumbersOf(deck, readers) }
 }
 
 /**

@@ -12,6 +12,11 @@
 // words. Autocapture is told not to collect element text for the same reason. There is no opt-out:
 // the options come from posthogInitOptions, which a test holds to RECORDING_MASK for every kind.
 //
+// THE ADDRESS CAN NAME WHAT IS ON THE PAGE. What follows its # is a section's id, or a deck's slide and claim, and
+// each is made from the words there. posthog-js adds the whole address to every event. So on every page that is not
+// public, and on every deck, nothing after a # leaves, nor any attribute of what was clicked, and a replay's
+// attributes hold no name and no label (posthogInitOptions).
+//
 // posthog-js keeps the last identity it was given on this origin, and a page that names nobody does
 // not clear it. So a browser that opened one reader's per-reader link reported every page it opened
 // after under that reader's id and label, and a per-reader page's init-time view went out under the
@@ -64,7 +69,7 @@ export function trackSlides(capture: Capture, doc: Document = document, now: () 
     if (!on || since === null) return
     const seconds = Math.round((now() - since) / 1000)
     if (seconds >= MIN_SECTION_SECONDS)
-      capture('section_viewed', { ...(named ? { section_id: on.id, heading: doc.getElementById(on.id)?.querySelector('h1, h2')?.textContent?.trim() ?? '' } : {}), section_index: on.slide, seconds })
+      capture('section_viewed', { ...(named ? { section_id: on.id, heading: doc.getElementById(on.id)?.querySelector('h1, h2, h3, h4, h5, h6')?.textContent?.trim() ?? '' } : {}), section_index: on.slide, seconds })
     since = null
   }
   const check = () => {
@@ -97,8 +102,32 @@ export function narrationEvent(type: string, audio: { currentTime: number; durat
  *  in `posthog.init` override the PostHog project's own masking setting, so this is the whole rule. */
 export const RECORDING_MASK = Object.freeze({ maskAllInputs: true, maskTextSelector: '*' } as const)
 
-/** The options the page hands `posthog.init`. Pure, so a test can hold it to the mask. */
-export function posthogInitOptions(plan: Pick<AnalyticsPlan, 'host'>) {
+const withoutHash = (s: string) => s.replace(/((?:https?:\/\/|\/)[^\s"'#]*)#[^\s"']*/gi, '$1')
+/** Every address in it, wherever it is, a key included, without what follows its #. */
+function cut<T>(v: T): T {
+  if (typeof v === 'string') return withoutHash(v) as T
+  if (Array.isArray(v)) return v.map(cut) as T
+  if (v && Object.getPrototypeOf(v) === Object.prototype) return Object.fromEntries(Object.entries(v).map(([k, x]) => [withoutHash(k), cut(x)])) as T
+  return v
+}
+/** The last step before an event leaves. The library's own option covers the addresses it reads itself; this covers
+ *  the rest, such as one that it kept from a page read before. A replay is left as it is: its addresses follow the
+ *  option, and its content is masked as it is recorded. */
+const beforeSend = <E extends { event: string } | null>(e: E): E => (!e || e.event === '$snapshot' ? e : cut(e))
+
+/** The attributes of a page that hold its words or names made from them. */
+const NAMING = /^(id|for|name|title|alt|placeholder|content|aria-.*|data-(deck|slide|claim|of-claim|block|label|heading|note|defined-term|comment)[a-z-]*)$/i
+/** The ids that a deck's own style goes by. */
+const STYLED = new Set(['stage', 'scrub', 'prev', 'next', 'no'])
+function maskAttributeFn(name: string, value: string): string {
+  if (/^(xlink:)?href$/i.test(name)) return value.replace(/#.*$/s, '')
+  return NAMING.test(name) && !(name === 'id' && STYLED.has(value)) ? '*'.repeat(value.length) : value
+}
+
+/** The options the page hands `posthog.init`. Pure, so a test can hold it to the mask. A page whose kind is not
+ *  given is taken as one that is not public. */
+export function posthogInitOptions(plan: Pick<AnalyticsPlan, 'host'> & Partial<Pick<AnalyticsPlan, 'kind' | 'deck'>>) {
+  const hides = plan.kind !== 'public' || plan.deck === true
   return {
     api_host: plan.host,
     person_profiles: 'identified_only' as const,
@@ -110,19 +139,20 @@ export function posthogInitOptions(plan: Pick<AnalyticsPlan, 'host'>) {
     mask_all_text: true,
     enable_heatmaps: true,
     disable_session_recording: false,
-    session_recording: { ...RECORDING_MASK },
+    session_recording: { ...RECORDING_MASK, ...(hides ? { maskAttributeFn } : {}) },
+    ...(hides ? { disable_capture_url_hashes: true, mask_all_element_attributes: true, before_send: beforeSend } : {}),
   }
 }
 
 export function PageAnalytics({ plan, rootId = 'artifact-narration-root' }: { plan: AnalyticsPlan; rootId?: string }) {
-  const { key, host, pageId, kind, tenant } = plan
+  const { key, host, pageId, kind, tenant, deck } = plan
   const identity = plan.identity ? JSON.stringify(plan.identity) : ''
   useEffect(() => {
     let cancelled = false
     let cleanup = () => {}
     void import('posthog-js').then(({ default: posthog }) => {
       if (cancelled) return
-      posthog.init(key, posthogInitOptions({ host }))
+      posthog.init(key, posthogInitOptions({ host, kind, deck }))
       const who = identity ? JSON.parse(identity) as NonNullable<AnalyticsPlan['identity']> : null
       // A reader left on this browser by another page is dropped first: reset also clears the
       // registered properties, so it comes before register. An anonymous browser is left alone, so
@@ -163,6 +193,6 @@ export function PageAnalytics({ plan, rootId = 'artifact-narration-root' }: { pl
       }
     }).catch(() => { /* analytics never costs a reader their page */ })
     return () => { cancelled = true; cleanup() }
-  }, [key, host, pageId, kind, tenant, identity, rootId])
+  }, [key, host, pageId, kind, tenant, deck, identity, rootId])
   return null
 }
