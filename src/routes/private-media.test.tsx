@@ -91,4 +91,28 @@ describe('publishing media: private', () => {
     expect((await r.POST(post(source('')))).status).toBe(201)
     expect(save).toHaveBeenCalledOnce()
   })
+  // supersuit-artifacts#30
+  const voiced = (n: string) => source(`media: private\nnarration: ${n}.mp3\ntimings: ${n}.json\n`)
+  const OLD = 'https://storage.googleapis.com/b/p/abcd2345/narration-1.1234abcd'
+  const voicedHost = (over = {}) => {
+    const gone: string[] = []
+    const { store } = storeWith([{ id: 'abcd2345', links: 'per-reader', privateMedia: true, narration: `${OLD}.mp3`, timings: `${OLD}.json` }])
+    const assets = { put: async () => 'x', putPrivate: async () => 'private:x', privateUrl: async () => 'u', deletePublicFile: async (_id: string, url: string) => { gone.push(url); return true } }
+    return { gone, r: createArtifactRoutes(testConfig({ store, assets: { ...assets, ...over } })) }
+  }
+  it('once a private page names a private recording, the public one is deleted', async () => {
+    const { gone, r } = voicedHost()
+    expect((await r.POST(post(voiced('private:narration-2.5678abcd'), '?id=abcd2345'))).status).toBe(200)
+    expect(gone).toEqual([`${OLD}.mp3`, `${OLD}.json`])
+  })
+  it('a republish that still names the public recording deletes nothing', async () => {
+    const { gone, r } = voicedHost()
+    await r.POST(post(voiced(OLD), '?id=abcd2345'))
+    expect(gone).toEqual([])
+  })
+  it('the publisher is told the recording belongs in the private store, only where this host can play it', async () => {
+    const ask = async (r: ReturnType<typeof createArtifactRoutes>) => (await r.GET(new NextRequest('https://artifacts.example.com/api/artifacts/abcd2345', { headers: auth }), params as never)).json()
+    expect((await ask(voicedHost().r)).privateNarration).toBe(true)
+    expect(await ask(voicedHost({ privateUrl: undefined }).r)).not.toHaveProperty('privateNarration')
+  })
 })

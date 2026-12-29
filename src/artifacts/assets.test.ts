@@ -39,6 +39,17 @@ describe('artifact assets', () => {
     expect((bucket.file as unknown as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(`tenants/t/artifacts/abc23456/${stored}`)
     expect(save).toHaveBeenCalled()
   })
+  it('deletes one public file of the page it is asked about, and nothing that is not that page\'s own', async () => {
+    const del = vi.fn(async () => {}), exists = vi.fn(async () => [true])
+    const file = vi.fn(() => ({ exists, delete: del }))
+    const assets = createArtifactAssets({ name: 'b', file } as never, 'tenants/t/artifacts')
+    const at = 'https://storage.googleapis.com/b/tenants/t/artifacts'
+    expect(await assets.deletePublicFile!('abc23456', `${at}/abc23456/narration-1.1234abcd.mp3`)).toBe(true)
+    expect(file).toHaveBeenCalledWith('tenants/t/artifacts/abc23456/narration-1.1234abcd.mp3')
+    for (const url of [`${at}/zzz23456/narration-1.mp3`, `${at}/abc23456/`, `${at}/abc23456/a/b.mp3`, `${at}/abc23456/../zzz23456/x.mp3`, 'https://example.com/x.mp3'])
+      expect(await assets.deletePublicFile!('abc23456', url), url).toBe(false)
+    expect(del).toHaveBeenCalledOnce()
+  })
   // A route handler cannot take a body over 4.5 MB on Vercel, so an hour of narration (~55 MB)
   // died with FUNCTION_PAYLOAD_TOO_LARGE. Big files go straight to the bucket on a signed URL.
   it('signs a direct upload to the same hashed key put() would use, with the same cache header', async () => {
