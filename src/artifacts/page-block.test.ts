@@ -42,11 +42,24 @@ describe('a page block', () => {
     expect(read(['url: https://hub.example.com./abcd2345', 'caption: x', 'live: yes'], 'hub.example.com').live).toBe(false)
     expect(read(rows, 'other.example.com').live).toBe(true)
   })
+  it('of this computer or a private network is never live', () => {
+    const live = (host: string) => read([`url: https://${host}/x`, 'caption: x', 'live: yes']).live
+    for (const host of ['localhost', 'a.localhost', 'printer.local', 'wiki.internal', 'nas.home.arpa', 'intranet', '127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.0.1', '192.168.1.1', '169.254.1.1', '100.64.0.1', '0.0.0.0', '2130706433', '[::1]', '[::]', '[fd00::1]', '[fe80::1]', '[::ffff:127.0.0.1]', 'localhost.'])
+      expect([host, live(host)]).toEqual([host, false])
+    for (const host of ['example.com', '172.32.0.1', '8.8.8.8', '100.63.0.1', '[2606:4700::1111]', 'fd-example.com', '10.example.com']) expect([host, live(host)]).toEqual([host, true])
+  })
+  it('keeps the address as a browser reads it anywhere', () => {
+    expect(read(['url:   HTTPS://Example.com:443/a b/../c', 'caption: x']).url).toBe('https://example.com/c')
+  })
   it('refuses what is wrong, naming the line and never repeating a secret', () => {
     for (const [rows, want] of [
       [['url: http://example.com', 'caption: x'], /^line 11: .*https/],
       [['url: not an address', 'caption: x'], /^line 11: .*https/],
       [['url: javascript:alert(1)', 'caption: x'], /^line 11: .*https/],
+      // `new URL` reads a host in these, and a browser on an https page reads a page of this hub.
+      ...['https:abcd2345', 'https:/abcd2345', '  https:abcd2345', 'https:\\\\abcd2345', 'https:/\\abcd2345', 'https:///abcd2345', 'https://\\abcd2345', 'https://example.com\\abcd2345', '//abcd2345', '\u0001https://example.com'].map((u) => [[`url: ${u}`, 'caption: x', 'live: yes'], /^line 11: .*https/] as [string[], RegExp]),
+      [[...GOOD, 'picture: http://example.com/a.webp'], /^line 13: .*picture/],
+      [[...GOOD, 'picture: https:a.webp'], /^line 13: .*picture/],
       [['url: https://ana:secret@example.com/', 'caption: x'], /^line 11: .*sign-in/],
       [['url: https://example.com/?r=abc', 'caption: x'], /^line 11: .*one person's own link/],
       [['url: https://example.com/?a=1&r=abc', 'caption: x'], /^line 11: .*one person's own link/],
@@ -108,6 +121,15 @@ describe('a page block in a page', () => {
   })
   it('on a host that signs no private file has no picture', () => {
     for (const at of ['#', 'private:a.webp']) expect(draw(fence([...GOOD, `picture: ${at}`]))).not.toContain('<img')
+  })
+  it('has its look wherever its fence opens', () => {
+    for (const lead of ['- ', '1. ', '> ', '> - ', '* - ', 'It [is][^a].\n\n[^a]: ']) {
+      const html = draw(lead + ['```page', ...GOOD, '```'].join('\n    ') + '\n')
+      if (html.includes('data-web-page=')) expect([lead, html.includes('[data-web-page]{')]).toEqual([lead, true])
+      else expect(lead).toMatch(/>/)
+    }
+    expect(draw('- ' + ['```page', ...GOOD, '```'].join('\n  ') + '\n')).toContain('data-web-page=')
+    expect(draw('Words about a page.\n')).not.toContain('[data-web-page]')
   })
   it('that holds something else stays the code it was', () => {
     expect(draw(fence(['size = A4']))).toMatch(/<pre[^>]*data-artifact-code[\s\S]*size = A4/)

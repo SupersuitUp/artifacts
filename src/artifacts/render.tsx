@@ -139,7 +139,8 @@ const VIDEO_IN_MD = /\]\([^)\s]+\.mp4(?:[?#][^)]*)?\)/i
 // A fenced block, which `links` and `notes` fences are too; mounting for those costs one
 // no-op effect and is cheaper than parsing the markdown twice to find out.
 const CODE_IN_MD = /^```/m
-const PAGE_IN_MD = /^[ \t>]*(?:`{3,}|~{3,})\s*page\b/m
+/** Its fence may open on the line of a list item, a quotation or a footnote. */
+const PAGE_IN_MD = /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t]|\[\^[^\]\s]+\]:)*(?:`{3,}|~{3,})[ \t]*page\b/m
 const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 // Written as markup, not JSX: React renders `muted` as a property and leaves it out of server

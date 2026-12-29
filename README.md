@@ -977,20 +977,25 @@ taken: 2026-12-28         # optional, the day of the picture
 - **In a deck, a live page loads when its claim opens and is taken off the page when it closes**, so
   its sound stops with it. Anywhere else a reader sees the picture first, and the page after a tap.
 - **"Open the page" opens the address in a new tab.** With a picture, "See the saved copy" stays in
-  sight above a live page, for the day it comes up blank. A reader sees the caption, the host's name
+  sight above a live page, for the day it comes up blank. On a phone the two say "Open" and "Saved copy". A reader sees the caption, the host's name
   and the picture's day, and no other line of the block.
 - **A block with no `url:`** (it says `live: no` or `saved: only`) shows the picture alone, for a page
   whose address no reader may have. A block with no picture shows its caption and the button.
 - **The page in the frame has no power over the one around it.** `FRAME_RULES` (exported) is what it may
   do: it cannot move the page, opens a window only after a tap, and learns the origin of the page
   around it and never the reader's own link. A page of the host itself (`siteUrl`, or `ownHost` on
-  `ArtifactMarkdown`) is never live.
-- **Publish refuses** an address that is not https, holds a sign-in or is one reader's own link
-  (`?r=`), a block with no caption, a picture that is no address, a day that is not `YYYY-MM-DD`, and
+  `ArtifactMarkdown`) is never live, and neither is one on a private network or on the reader's own computer.
+- **It cannot keep the keyboard.** When the framed page takes the focus and the reader did not press in it or
+  come to it by Tab, the focus goes back to where it was.
+- **A private picture stays readable.** In a deck, one whose hour is over gets a fresh address, as a film does.
+  On an ordinary page a picture that does not load says to load the page again.
+- **Publish refuses** an address that does not start with `https://`, holds a sign-in or is one reader's own link
+  (`?r=`), a block with no caption, a picture that is no address or not https, a day that is not `YYYY-MM-DD`, and
   an unknown key, naming the line in the file.
 - **For your own measuring**, a claim's page has `data-live` while a live page is on the screen.
 - **Keys typed in the framed page stay in it**, Escape too. The X and "Back to the slide" stay in sight.
-  A step back first undoes a link the reader followed in the page, then closes the claim.
+  A step back first undoes a link the reader followed in the page, then closes the claim. After such a link
+  and then "See the saved copy", closing it that way takes one more step back.
 
 ## Comments and personal notes
 

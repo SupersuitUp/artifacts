@@ -12,6 +12,7 @@ import { deckFilms, type SignedLink } from './deck-films.js'
 import { DECK_JS } from './deck-js.js'
 import { MOST_TYPED, searchDeck } from './deck-search.js'
 import { announcePlace, type PlaceDetail } from './page-bridge.js'
+import { NO_ZOOM_FONT } from './no-zoom.js'
 import { holdSheet } from './sheet.js'
 
 type How = PlaceDetail['how']
@@ -536,7 +537,7 @@ function Contents({ places, here, onPick }: { places: DeckOutline[]; here: strin
   const slides = [...new Set(hits.map((h) => h.slide))].map((id) => places.find((p) => p.id === id)!)
   return (
     <>
-      <input type="search" maxLength={MOST_TYPED} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a slide or a claim" aria-label="Find a slide or a claim" />
+      <input type="search" style={{ ...NO_ZOOM_FONT, fontSize: 17 }} maxLength={MOST_TYPED} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a slide or a claim" aria-label="Find a slide or a claim" />
       <div data-deck-list="">
         {slides.map((p) => (
           <div key={p.id}>

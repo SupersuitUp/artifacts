@@ -9,13 +9,10 @@
 // package, so say where one is. `--out` writes a picture of every slide; `--css` adds a host's
 // stylesheet and fonts to it. `--web` looks only at the web page behind a claim. `--serve <port>` only serves the pages, for a phone or a simulator. Exits 1 naming each failure, 2 when it cannot run.
 //
-// The web page behind a claim comes from a second port of this computer, so it is another site to the browser. It has to be
-// https, so `openssl` makes a certificate for each run. With `--serve` its path is printed, for a simulator to be told of.
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { createServer as secure } from 'node:https'
+// The web page behind a claim is of another site, `framed.test`, which this script answers for. With `--serve` nobody does, so
+// the claim holds https://example.com there.
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { build, createServer } from 'vite'
@@ -45,21 +42,23 @@ const THEIRS = (name) => `<!doctype html><html lang="en"><head><meta charset="ut
   document.documentElement.dataset.tried = tried.join(', ')
   document.documentElement.dataset.told = document.referrer
 </script></body></html>`
-const keys = mkdtempSync(join(tmpdir(), 'deck-browser-'))
-process.on('exit', () => rmSync(keys, { recursive: true, force: true }))
-for (const sign of ['SIGINT', 'SIGTERM']) process.on(sign, () => process.exit(1))
-try {
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=deck-browser test', '-addext', 'subjectAltName=DNS:localhost', '-addext', 'extendedKeyUsage=serverAuth', '-keyout', join(keys, 'key.pem'), '-out', join(keys, 'cert.pem')], { stdio: 'pipe' })
-} catch (e) { stop(`openssl could not make a certificate: ${String(e.message).split('\n')[0]}`) }
+/** It takes the keys as it loads, and again and again after that. */
+const GRABS = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>A page that wants the keys</title></head><body style="margin:0;font:18px/1.5 Georgia,serif"><input aria-label="Your name" style="display:block;margin:20px;font-size:18px">
+<script>
+  let n = 0, mine = false
+  addEventListener('focus', () => { mine = true })
+  addEventListener('blur', () => { mine = false })
+  const take = () => { if (mine) return; n++; document.documentElement.dataset.tried = n; window.focus(); document.querySelector('input').focus() }
+  take(); setTimeout(take, 200); setInterval(take, 400)
+</script></body></html>`
+// The deck shows no page of this computer live, so that page has a name of its own, which only these browsers know.
+const THEIR_SITE = 'https://framed.test'
 const asked = []
-const theirs = secure({ key: readFileSync(join(keys, 'key.pem')), cert: readFileSync(join(keys, 'cert.pem')) }, (req, res) => {
-  asked.push(req.url)
-  const name = { '/numbers': "Dana's numbers", '/second': 'The second page', '/popup': 'A window nobody asked for' }[req.url]
-  if (req.url === '/popup') return res.writeHead(200, { 'content-type': 'text/html' }).end(name)
-  res.writeHead(name ? 200 : 404, { 'content-type': 'text/html' }).end(name ? THEIRS(name) : '')
-})
-await new Promise((yes) => theirs.listen(0, 'localhost', yes))
-const THEIR_SITE = `https://localhost:${theirs.address().port}`
+const theirs = (path) => {
+  asked.push(path)
+  const title = { '/numbers': "Dana's numbers", '/second': 'The second page' }[path]
+  return { contentType: 'text/html', status: 200, body: title ? THEIRS(title) : path === '/grabs' ? GRABS : 'A window nobody asked for' }
+}
 
 // ---- the pages ----
 const settings = { root, configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' } }
@@ -72,7 +71,7 @@ const PLAYER = Object.keys(APP).filter((f) => f.startsWith('deck-player'))
 if (PLAYER.length !== 1 || APP['app.js'].includes('DeckNavigator')) stop(`the player should be one file of its own, and the build has: ${Object.keys(APP).join(', ')}`)
 const vite = await createServer({ ...settings, appType: 'custom', server: { middlewareMode: true, watch: null, hmr: false }, optimizeDeps: { noDiscovery: true } })
 const { draw } = await vite.ssrLoadModule('/scripts/fixtures/deck-app.tsx')
-const markdown = readFileSync(join(root, 'scripts/fixtures/deck.md'), 'utf8').replaceAll('https://framed.test', THEIR_SITE)
+const markdown = readFileSync(join(root, 'scripts/fixtures/deck.md'), 'utf8').replaceAll(`${THEIR_SITE}/numbers`, opts.serve ? 'https://example.com/' : `${THEIR_SITE}/numbers`)
 const captions = { 'film.vtt': readFileSync(join(root, 'scripts/fixtures/film.vtt'), 'utf8') }
 const css = opts.css.length ? opts.css.map((f) => readFileSync(f, 'utf8')).join('\n') : HOST_CSS
 const LONG = 'A title that is so long that it climbs all the way up a phone, over the brightest part of the picture behind it, and still has to be read by everyone in the room'
@@ -107,7 +106,7 @@ if (opts.serve) {
     if (FILMS.includes(file)) { const f = filmPart(req.headers.range); return res.writeHead(f.status, f.headers).end(f.body) }
     const found = APP[file] ? ['text/javascript', APP[file]] : PAGES[file] ? ['text/html', PAGES[file]] : PICTURES[file] ? ['image/svg+xml', PICTURES[file]] : null
     res.writeHead(found ? 200 : 404, { 'content-type': found?.[0] ?? 'text/plain' }).end(found?.[1])
-  }).listen(Number(opts.serve), '127.0.0.1', () => console.log(`http://127.0.0.1:${opts.serve}/light-on\nthe page in a claim: ${THEIR_SITE}, by ${join(keys, 'cert.pem')}`))
+  }).listen(Number(opts.serve), '127.0.0.1', () => console.log(`http://127.0.0.1:${opts.serve}/light-on`))
   await new Promise(() => {})
 }
 
@@ -211,9 +210,8 @@ const SIZES = [[320, 568], [375, 667], [390, 844], [430, 932], [844, 390], [768,
 
 /** Keeps what broke. What WebKit says as it stops the page in a frame is no fault of the deck. */
 const hears = (errors) => (e) => { if (!e.message.includes("'allow-top-navigation' flag is not set")) errors.push(e.message) }
-/** Windows are blocked as people have it, which the smaller headless shell cannot do. The deck stands for a page on the web, which Chromium lets
- *  open nothing on this computer, and the page in its claim is on this computer. */
-const CHROMIUM = { channel: 'chromium', ignoreDefaultArgs: ['--disable-popup-blocking'], args: ['--disable-features=LocalNetworkAccessChecks'] }
+/** Windows are blocked as people have it, which the smaller headless shell cannot do. */
+const CHROMIUM = { channel: 'chromium', ignoreDefaultArgs: ['--disable-popup-blocking'] }
 /** Where a web page behind a claim is looked at. */
 const FRAMED = [320, 390, 844, 1280]
 
@@ -226,7 +224,8 @@ for (const name of opts.browser.split(',')) {
   const browser = await playwright[name].launch(name === 'chromium' ? CHROMIUM : {}).catch((e) => stop(`${name} does not start: ${e.message.split('\n')[0]}`))
   // As people have it: a window opens after a tap, and not before.
   const open = async (page, width, height, media = 'screen', reducedMotion = 'reduce', { before, player } = {}) => {
-    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion, ignoreHTTPSErrors: true })
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion })
+    await ctx.route(`${THEIR_SITE}/**`, (r) => r.fulfill(theirs(new URL(r.request().url()).pathname)))
     // Not the captions' `blob:` address: WebKit hands that over too, and it has no server.
     await ctx.route('http://deck.test/**', async (r) => {
       const file = new URL(r.request().url()).pathname.slice(1)
@@ -498,6 +497,66 @@ for (const name of opts.browser.split(',')) {
     await tab.context().close()
   }
 
+  /** A page that takes the keys: they come back to a presenter who never touched it, and stay with a reader who did. */
+  const inFocus = async (at, w, height) => {
+    const GRAB = { page: 'light-on', hash: '#web/grabs', slide: 'web', open: 'grabs' }
+    const HOME = { page: 'light-on', hash: '#web', slide: 'web', open: '' }
+    const mine = (tab) => tab.evaluate(() => document.activeElement.tagName === 'IFRAME')
+    const tab = await open('light-on#web', w, height)
+    const frame = () => tab.frames().find((f) => f !== tab.mainFrame() && f.url().endsWith('/grabs'))
+    const faults = []
+    // Playwright's own questions count as a press by the reader (`userGesture`). So the page counts by itself, and
+    // nothing is asked of it from the presenter's key to their Escape.
+    await tab.evaluate(() => {
+      const kept = window.__keys = { tries: 0, seen: 0, away: 0 }
+      addEventListener('blur', () => kept.tries++)
+      setInterval(() => { if (!document.querySelector('[data-open] iframe')) return; kept.seen++; if (document.activeElement.tagName === 'IFRAME') kept.away++ }, 37)
+    })
+    await tab.waitForTimeout(5500)
+    // As a presenter opens it, with the mouse at rest elsewhere.
+    await tab.mouse.move(2, 2)
+    await tab.keyboard.press('4')
+    await tab.waitForTimeout(7000)
+    // It tries again every 400 ms, and each time the keys are gone for a tenth of a second at most. A key can fall
+    // in that time. The next one does not.
+    for (let i = 0; i < 4; i++) { await tab.keyboard.press('Escape'); await tab.waitForTimeout(150) }
+    const counted = await tab.evaluate(() => window.__keys)
+    // WebKit does not let such a page take them at all.
+    if (!(counted.seen > 20 && (name === 'webkit' || counted.tries > 2))) faults.push(`it took them ${counted.tries} times in ${counted.seen} looks, so nothing was looked at`)
+    if (!(counted.away < counted.seen * 0.6)) faults.push(`it had the keys ${counted.away} times of ${counted.seen}`)
+    faults.push(...await is(tab, HOME, 'Escape'))
+    check(at('a page that takes the keys gives them back'), faults)
+
+    const kept = []
+    for (const how of ['press', 'Tab']) {
+      await tab.keyboard.press('4')
+      kept.push(...await is(tab, GRAB, 'opened again'))
+      // Playwright's Chromium does not tell the deck that its mouse went into a frame of another site, as Chrome itself
+      // does, so there the press comes once the browser has forgotten the key that opened the claim.
+      const box = await tab.locator('[data-open] iframe').boundingBox()
+      await tab.waitForTimeout(name === 'chromium' && how === 'press' ? 5500 : 1300)
+      if (how === 'press') await tab.mouse.click(box.x + 60, box.y + 34)
+      // The page may try once more just before the key, and then that Tab is its own.
+      else for (let i = 0; i < 3 && !(i && await mine(tab)); i++) {
+        await tab.evaluate(() => document.querySelector('[data-open] [data-web-head] a').focus())
+        await tab.keyboard.press('Tab')
+        await tab.waitForTimeout(700)
+      }
+      await tab.waitForTimeout(700)
+      await tab.keyboard.type('Ana')
+      await tab.waitForTimeout(5600)
+      await tab.keyboard.type(' B')
+      if (!await mine(tab)) kept.push(`after a ${how}, the keys were taken from the reader`)
+      const typed = await frame()?.evaluate(() => document.querySelector('input').value)
+      if (typed !== 'Ana B') kept.push(`after a ${how}, the reader's words are "${typed}"`)
+      if (kept.length) break
+      await tab.click('[data-open] [data-claim-close]')
+      kept.push(...await is(tab, HOME, 'the X'))
+    }
+    check(at('a reader who went into the page keeps the keys'), kept)
+    await tab.context().close()
+  }
+
   /** A page of another site in a claim: when it loads and goes, what it cannot do, and the ways out. */
   const inAFrame = async (at, w, height) => {
     const tab = await open('light-on#web', w, height, 'screen', 'reduce', { before: 'light-off' })
@@ -508,7 +567,7 @@ for (const name of opts.browser.split(',')) {
     const LIVE = { page: 'light-on', hash: '#web/live', slide: 'web', open: 'live' }
     const HOME = { page: 'light-on', hash: '#web', slide: 'web', open: '' }
     const tapMark = (claim) => tab.locator(`#web a[href$="/${claim}"] .artifact-claim-n`).click()
-    const press = (words) => tab.locator('[data-open] [data-web-bar] button', { hasText: words }).click()
+    const press = (words) => tab.getByRole('button', { name: words, exact: true }).click()
     /** The page in the frame, once its own script has run. */
     const theirPage = async (title, faults) => {
       const has = async () => { for (const f of tab.frames()) if (f !== tab.mainFrame() && await f.evaluate((t) => document.title === t && Boolean(document.documentElement.dataset.tried), title).catch(() => false)) return f }
@@ -538,9 +597,13 @@ for (const name of opts.browser.split(',')) {
     if (name !== 'webkit' && (windows.length || asked.includes('/popup'))) tries.push(`it opened a window: ${windows}`)
     const box = await tab.evaluate(() => { const r = document.querySelector('[data-open] iframe').getBoundingClientRect(); return [r.top, r.height, innerHeight] })
     if (box[1] < 199 || box[1] > 681) tries.push(`its frame is ${box[1]} high`)
+    // As much of the page as this screen can show, under a head of one row.
+    const [head, seen] = await tab.evaluate(() => { const b = document.querySelector('[data-open] [data-claim-body]').getBoundingClientRect(), h = document.querySelector('[data-open] [data-web-head]').getBoundingClientRect(); return [h.height, b.bottom - b.top - h.height] })
+    if (w <= 480 && head > 48.5) tries.push(`its head is ${head} high`)
+    if (w === 320 && Math.min(seen, box[1]) < 245) tries.push(`only ${Math.min(seen, box[1])} of the page is seen`)
     check(at('a page in a frame changes nothing'), tries)
 
-    const WAYS_OUT = '[data-open] :is([data-claim-close], [data-claim-done], [data-web-bar] button, [data-web-page] a)'
+    const WAYS_OUT = '[data-open] :is([data-claim-close], [data-claim-done], [data-web-head] button, [data-web-page] a)'
     const out = await tab.evaluate(STANDING, WAYS_OUT)
     if (w <= 820 && !await tab.locator('[data-open] [data-claim-done]').isVisible()) out.push('there is no "Back to the slide"')
     // With the claim scrolled to its end and a finger in the page, they are still there.
@@ -548,13 +611,15 @@ for (const name of opts.browser.split(',')) {
     // On its heading, which is no link.
     await tab.locator('[data-open] iframe').click({ position: { x: 60, y: 40 } })
     out.push(...(await tab.evaluate(STANDING, WAYS_OUT)).map((f) => `in the page, ${f}`))
+    const strip = await tab.evaluate(() => { const b = document.querySelector('[data-open] [data-claim-body]'), t = b.getBoundingClientRect().top; const el = document.elementFromPoint(b.getBoundingClientRect().left + b.clientWidth / 2, t + 2); return el.tagName === 'IFRAME' ? 'the page shows above its head' : null })
+    if (strip) out.push(strip)
     check(at('the ways out of a live page'), out)
     await picture(tab, `${w}x${height}-live`)
 
     const copy = []
     await press('See the saved copy')
     copy.push(...await gone('with the saved copy'))
-    const shown = await tab.waitForFunction(() => { const i = document.querySelector('[data-open] figure img'); return i?.complete && i.naturalWidth > 0 && document.querySelector('[data-open] [data-web-words]').textContent }, null, { timeout: 4000 }).then((h) => h.jsonValue(), () => null)
+    const shown = await tab.waitForFunction(() => { const i = document.querySelector('[data-open] figure img'); return i?.complete && i.naturalWidth > 0 && document.querySelector('[data-open] [data-web-head]').textContent }, null, { timeout: 4000 }).then((h) => h.jsonValue(), () => null)
     if (!shown?.includes('saved 28 December 2026')) copy.push(`the picture says ${shown}`)
     copy.push(...await tab.evaluate(STANDING, WAYS_OUT))
     await picture(tab, `${w}x${height}-saved`)
@@ -564,7 +629,7 @@ for (const name of opts.browser.split(',')) {
 
     // One step in the page is one step back in it, and the next step back is the claim's.
     const steps = []
-    const follow = async (frame) => { await frame.evaluate(() => scrollTo(0, 0)); await frame.click('a'); return theirPage('The second page', steps) }
+    const follow = async (frame) => { await frame.evaluate(() => scrollTo(0, 0)); await tab.waitForTimeout(400); await frame.click('a'); return theirPage('The second page', steps) }
     if (second && await follow(second)) {
       steps.push(...await is(tab, LIVE, 'after a link in the page'))
       await tab.evaluate(() => history.back())
@@ -592,12 +657,13 @@ for (const name of opts.browser.split(',')) {
     check(at('the X after a link in the page, and back from there'), x)
     check(at('a live page breaks nothing'), errors)
     await tab.context().close()
+    await inFocus(at, w, height)
 
     if (!opts.out) return
     for (const mode of ['light', 'dark']) for (const claim of ['live', 'saved', 'shot', 'bare']) {
       const look = await open(`${mode}-on#web`, w, height)
       await look.locator(`#web a[href$="/${claim === 'saved' ? 'live' : claim}"] .artifact-claim-n`).click()
-      if (claim === 'saved') await look.locator('[data-open] [data-web-bar] button').click()
+      if (claim === 'saved') await look.locator('[data-open] [data-web-head] button').click()
       await look.waitForTimeout(700)
       await picture(look, `${w}x${height}-web-${mode}-${claim}`)
       await look.context().close()
@@ -624,6 +690,8 @@ for (const name of opts.browser.split(',')) {
       check(at(`#${id}, the bar`), await tab.evaluate(STANDING, '[data-deck]>footer :is(button, #scrub)'))
       const claims = await tab.$$eval('section.s.on a.artifact-claim', (all) => all.map((a) => a.getAttribute('href')))
       for (const [i, href] of claims.entries()) {
+        // Its page takes the keys on purpose: `inFocus` looks at it.
+        if (href.endsWith('/grabs')) continue
         const mark = tab.locator('section.s.on a.artifact-claim').nth(i)
         await mark.scrollIntoViewIfNeeded()
         const before = await tab.evaluate(STATE)

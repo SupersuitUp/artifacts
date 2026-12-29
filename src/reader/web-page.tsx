@@ -9,9 +9,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { EmbedFrame } from '../artifacts/embed-frame.js'
 import type { PageBlock } from '../artifacts/page-block.js'
+import { keepFocus, watchReader } from './frame-focus.js'
 import { PLACE_EVENT } from './page-bridge.js'
 
-const dayOf = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+const dayOf = (iso: string, month: 'long' | 'short' = 'long') => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month, year: 'numeric', timeZone: 'UTC' })
+
+/** A private picture's address works for an hour. A deck gets a new one for a picture that fails
+ *  (deck-films.ts), so there the reader is told only when that has not helped. */
+const DECK_TRIES_MS = 4000
 
 export function WebPage({ block }: { block: PageBlock }) {
   const { url, caption, picture } = block
@@ -23,6 +28,13 @@ export function WebPage({ block }: { block: PageBlock }) {
   // The server knows this too, unless the host has a second name.
   const [isOurs, setIsOurs] = useState(false)
   const can = block.live && !isOurs
+  const [isLost, setIsLost] = useState(false)
+  const losing = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const lose = () => {
+    clearTimeout(losing.current)
+    if (box.current!.closest('[data-deck]')) losing.current = setTimeout(setIsLost, DECK_TRIES_MS, true)
+    else setIsLost(true)
+  }
   const live = can && (chosen ?? (opened ? 'live' : 'saved')) === 'live'
 
   useEffect(() => {
@@ -38,6 +50,17 @@ export function WebPage({ block }: { block: PageBlock }) {
     document.addEventListener(PLACE_EVENT, look)
     return () => document.removeEventListener(PLACE_EVENT, look)
   }, [url])
+  useEffect(() => {
+    // It failed before this page was awake.
+    const img = box.current!.querySelector<HTMLImageElement>(':scope > figure img')
+    if (img?.complete && !img.naturalWidth) lose()
+    return () => { clearTimeout(losing.current); setIsLost(false) }
+  }, [live])
+  useEffect(() => (block.live ? watchReader() : undefined), [block.live])
+  useEffect(() => {
+    const frame = box.current!.querySelector<HTMLIFrameElement>(':scope > iframe')
+    return live && frame ? keepFocus(frame) : undefined
+  }, [live])
   // For whoever counts the time a reader spends here: a page in a frame says nothing of being read.
   useEffect(() => {
     const claim = box.current!.closest('[data-claim-page]')
@@ -47,33 +70,31 @@ export function WebPage({ block }: { block: PageBlock }) {
   }, [live])
 
   const saved = picture && !live && block.taken ? `saved ${dayOf(block.taken)}` : null
-  const about = [url ? new URL(url).hostname.replace(/^www\./, '') : null, saved].filter(Boolean).join(' · ')
+  const at = url ? new URL(url).hostname.replace(/^www\./, '') : null
   const toggle = can && (picture || !live)
-  const open = url ? <a href={url} target="_blank" rel="noreferrer noopener">Open the page</a> : null
+  const words = live ? 'See the saved copy' : chosen ? 'Go back to the live page' : 'See the live page'
   return (
     // data-nospeak: the narration skips every fenced block (narration.ts), so none of it is a read-along word.
     <div ref={box} data-web-page="" data-nospeak="">
-      <div data-web-words="">
+      <div data-web-head="">
         <div>
           <b>{caption}</b>
-          {about ? <span>{about}</span> : null}
+          {/* The day first, because a phone cuts the end off. */}
+          {saved || at ? <span>{saved ? <i data-short={`saved ${dayOf(block.taken!, 'short')}`}>{saved}</i> : null}{saved && at ? ' · ' : null}{at}</span> : null}
         </div>
-        {toggle ? null : open}
+        {/* On a phone each control shows its short words, and is still called by the whole ones. */}
+        {toggle ? <button type="button" aria-label={words} data-short={live ? 'Saved copy' : 'Live page'} onClick={() => setChosen(live ? 'saved' : 'live')}>{words}</button> : null}
+        {url ? <a href={url} target="_blank" rel="noreferrer noopener" aria-label="Open the page" data-short={toggle ? 'Open' : undefined}>Open the page</a> : null}
       </div>
-      {toggle ? (
-        <div data-web-bar="">
-          <button type="button" onClick={() => setChosen(live ? 'saved' : 'live')}>
-            {live ? 'See the saved copy' : chosen ? 'Go back to the live page' : 'See the live page'}
-          </button>
-          {open}
-        </div>
-      ) : null}
       {live ? <EmbedFrame strict src={url!} title={caption} /> : picture ? (
-        // It scrolls in itself, from the keyboard too.
-        <figure tabIndex={0} aria-label={saved ? `A picture of the page, ${saved}` : 'A picture of the page'}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={picture} alt={caption} loading="lazy" />
-        </figure>
+        <>
+          {isLost ? <p role="status">This picture did not load. Load this page again to see it.</p> : null}
+          {/* It scrolls in itself, from the keyboard too. */}
+          <figure tabIndex={0} aria-label={saved ? `A picture of the page, ${saved}` : 'A picture of the page'}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={picture} alt={caption} loading="lazy" onError={lose} onLoad={() => { clearTimeout(losing.current); setIsLost(false) }} />
+          </figure>
+        </>
       ) : null}
     </div>
   )

@@ -44,7 +44,7 @@ export async function perReaderGate(o: { id: string; param: string | undefined; 
 // the `poster:` or `captions:` named in that title (`"poster: private:x.jpg captions: private:x.vtt"`),
 // the shape the publisher writes for a video with a preview image. Matching only `](ref)` left such a
 // video unsigned (2026-12-15). It is also the `picture:` line of a page block.
-const REF_IN_MD = /(\]\(|(?:poster|captions):\s*|^[ \t]*picture:[ \t]*)(private:[A-Za-z0-9][A-Za-z0-9._-]{0,140})(?=[\s)"])/gim
+const REF_IN_MD = /(\]\(|(?:poster|captions):\s*|^[ \t>]*picture:[ \t]*)(private:[A-Za-z0-9][A-Za-z0-9._-]{0,140})(?=[\s)"])/gim
 
 /** The stored name of every private file that a page shows. */
 export const privateNamesIn = (markdown: string): string[] =>

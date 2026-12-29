@@ -111,6 +111,158 @@ describe('a live page behind a claim', () => {
   })
 })
 
+describe('the keys, while a live page is on the screen', () => {
+  let active = false
+  let clock = 0
+  const frame = () => frames()[0]
+  /** What a browser does when a page in a frame takes the focus. */
+  const enter = () => { frame().focus(); window.dispatchEvent(new Event('blur')) }
+  const into = () => frame().dispatchEvent(new Event('pointerover', { bubbles: true }))
+  const later = (ms: number) => { clock += ms; vi.advanceTimersByTime(ms) }
+  const pressed = (pointerType = 'mouse') => document.body.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { pointerType }))
+  const begin = () => {
+    vi.useFakeTimers()
+    clock = 10_000
+    active = false
+    vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    vi.spyOn(window, 'focus').mockImplementation(() => {})
+    Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { get isActive() { return active } } })
+    draw(LIVE, '<button id="x">x</button><div data-deck><article data-claim-page="how"><div id="here"></div></article></div>')
+    pressed()
+    active = true
+    claim(true)
+    $('#x')!.focus()
+  }
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); Reflect.deleteProperty(navigator, 'userActivation') })
+
+  it('come back to where they were when the page takes them, as often as it tries', () => {
+    begin()
+    for (let i = 0; i < 5; i++) {
+      enter()
+      later(150)
+      expect(document.activeElement).toBe($('#x'))
+      later(1500)
+      if (i === 3) active = false
+    }
+  })
+  it('come back to the page itself when nothing had them', () => {
+    begin()
+    $('#x')!.blur()
+    later(1000)
+    enter()
+    later(150)
+    expect(document.activeElement).toBe(document.body)
+  })
+  it('stay with a reader who presses in the page', () => {
+    begin()
+    later(8000)
+    enter()
+    later(9000)
+    expect(document.activeElement).toBe(frame())
+  })
+  it('stay with one who presses there soon after the claim opened, by mouse or finger', () => {
+    for (const how of ['mouse', 'touch']) {
+      begin()
+      pressed(how)
+      if (how === 'mouse') into()
+      later(1500)
+      enter()
+      later(9000)
+      expect(document.activeElement).toBe(frame())
+      act(() => root.unmount())
+    }
+    draw(LIVE)
+  })
+  it('come back late when only that first press could have been the reader', () => {
+    begin()
+    into()
+    later(1500)
+    enter()
+    later(1000)
+    expect(document.activeElement).toBe(frame())
+    active = false
+    later(4000)
+    expect(document.activeElement).toBe($('#x'))
+  })
+  it('come back though a key of the presenter fell in the page the moment it took them', () => {
+    begin()
+    active = false
+    later(8000)
+    enter()
+    active = true
+    later(150)
+    expect(document.activeElement).toBe($('#x'))
+    // That key was no press in the page: it does not get them by it the next time either.
+    later(300)
+    enter()
+    later(150)
+    expect(document.activeElement).toBe($('#x'))
+  })
+  it('are not fought over: a page that takes them at once again waits a tenth of a second', () => {
+    begin()
+    const back = vi.spyOn($('#x')!, 'focus')
+    for (let i = 0; i < 100; i++) { if (document.activeElement !== frame()) enter(); later(5) }
+    expect(back.mock.calls.length).toBeGreaterThan(2)
+    expect(back.mock.calls.length).toBeLessThan(8)
+  })
+  it('stay with one who comes by Tab just after the page had tried', () => {
+    begin()
+    enter()
+    later(50)
+    $('#x')!.focus()
+    $('#x')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    enter()
+    later(60)
+    later(9000)
+    expect(document.activeElement).toBe(frame())
+  })
+  it('stay with one who came by Tab on a slow computer, and not for a Tab that went elsewhere', () => {
+    begin()
+    const tab = () => $('#x')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    tab()
+    later(700)
+    enter()
+    later(200)
+    expect(document.activeElement).toBe(frame())
+    $('#x')!.focus()
+    tab()
+    $<HTMLElement>('[data-web-head] a')!.focus()
+    later(100)
+    enter()
+    later(150)
+    expect(document.activeElement).not.toBe(frame())
+  })
+  it('stay with one who came by Tab', () => {
+    begin()
+    active = false
+    $('#x')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    enter()
+    later(9000)
+    expect(document.activeElement).toBe(frame())
+  })
+})
+
+describe('a picture that does not come', () => {
+  const fail = (type = 'error') => act(() => { $('figure img')!.dispatchEvent(new Event(type)) })
+  it('says what to do, until it comes', () => {
+    draw({ ...LIVE, live: false }, ORDINARY)
+    expect(host.textContent).not.toContain('did not load')
+    fail()
+    expect(host.textContent).toContain('This picture did not load. Load this page again to see it.')
+    fail('load')
+    expect(host.textContent).not.toContain('did not load')
+  })
+  it('in a deck gives the deck time to get a new address first', () => {
+    vi.useFakeTimers()
+    draw({ ...LIVE, live: false })
+    fail()
+    expect(host.textContent).not.toContain('did not load')
+    act(() => { vi.advanceTimersByTime(5000) })
+    expect(host.textContent).toContain('did not load')
+  })
+})
+
 describe('what stands around it', () => {
   it('always has a way to open the page in a tab of its own, which learns nothing', () => {
     for (const block of [LIVE, { ...LIVE, live: false }, { ...LIVE, live: false, picture: null, taken: null }]) {

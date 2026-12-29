@@ -20,7 +20,7 @@ export const FRAME_RULES = {
 } as const
 
 export type PageBlock = {
-  /** Null when the reader gets only the picture. */
+  /** Whole, as `new URL` writes it. Null when the reader gets only the picture. */
   url: string | null
   caption: string
   live: boolean
@@ -33,23 +33,32 @@ const KEYS = ['url', 'caption', 'live', 'picture', 'taken', 'saved']
 
 /** Why this cannot be the address, or null. It is never repeated: it may hold a secret. */
 function badAddress(value: string): string | null {
-  const u = URL.canParse(value) ? new URL(value) : null
-  if (u?.protocol !== 'https:') return 'url: takes a whole address that starts with https://'
+  // `new URL` reads a host in `https:x` and in `https:\\x`. A browser on an https page reads a page of its own.
+  const u = /^https:\/\/[^/\\]/i.test(value) && !value.includes('\\') && URL.canParse(value) ? new URL(value) : null
+  if (!u) return 'url: takes a whole address that starts with https://'
   if (u.username || u.password) return 'the address holds a sign-in, which every reader would get'
   if (u.searchParams.has('r')) return "the address is one person's own link (r=), which would open as theirs for every reader"
   return null
 }
 /** An address of a picture: on the web, on this host, or the name of a private file. */
-const isPicture = (value: string) => /^\S+$/.test(value) && (!/^[^/?#]*:/.test(value) || /^(?:https?:\/\/|private:)/i.test(value))
+const isPicture = (value: string) => /^\S+$/.test(value) && (!/^[^/?#]*:/.test(value) || /^(?:https:\/\/|private:)/i.test(value))
 const isDay = (value: string) => {
   const day = /^\d{4}-\d\d-\d\d$/.test(value) ? new Date(`${value}T00:00:00Z`) : null
   return !!day && !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value)
 }
 const hostOf = (host: string) => host.toLowerCase().replace(/\.$/, '')
+/** Whether a host is on the web, and not on the reader's own computer or network. As `new URL` writes it. */
+function isOnTheWeb(host: string): boolean {
+  if (host.startsWith('[')) return /^\[[23][0-9a-f]{3}:/.test(host)
+  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host)
+  if (!v4) return host.includes('.') && !/\.(?:localhost|local|internal|intranet|lan|home|corp|private|home\.arpa)$/.test(host)
+  const [a, b] = [Number(v4[1]), Number(v4[2])]
+  return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168))
+}
 
 /** Parses a page fence's body. `line` is the line the fence opens on in the file, so every error names
  *  the line the author sees in their editor. A page of `ownHost`, the hub's own, is never live: in a frame
- *  it would be the same site as the page around it, with power over it. */
+ *  it would be the same site as the page around it, with power over it. Nor is one of the reader's own network. */
 export function parsePageFence(value: string, line: number, ownHost?: string): { ok: true; block: PageBlock } | { ok: false; error: string } {
   const got: Record<string, string> = {}
   const rows = value.split('\n')
@@ -76,28 +85,37 @@ export function parsePageFence(value: string, line: number, ownHost?: string): {
   if (!got.caption) return { ok: false, error: `line ${line}: a page block needs a caption` }
   // The publisher says `live: no` where it took the address out, so this is somebody who forgot it.
   if (!got.url && !pictureOnly && got.live !== 'no') return { ok: false, error: `line ${line}: a page block needs a url` }
-  const url = pictureOnly ? null : got.url ?? null
-  const isOurs = !!url && !!ownHost && hostOf(new URL(url).hostname) === hostOf(ownHost)
-  return { ok: true, block: { url, caption: got.caption, live: got.live === 'yes' && !!url && !isOurs, picture: got.picture ?? null, taken: got.taken ?? null } }
+  const at = pictureOnly || !got.url ? null : new URL(got.url)
+  const host = at && hostOf(at.hostname)
+  const mayBeLive = !!host && isOnTheWeb(host) && !(ownHost && host === hostOf(ownHost))
+  return { ok: true, block: { url: at?.href ?? null, caption: got.caption, live: got.live === 'yes' && mayBeLive, picture: got.picture ?? null, taken: got.taken ?? null } }
 }
 
-// The bar stays in sight while the page under it is read, and the page is never taller than what is left
+// The head stays in sight while the page under it is read, and the page is never taller than what is left
 // of an open claim (`cqh`; outside a deck that is the screen). A page with no ground of its own is drawn on
-// white, as in a tab.
+// white, as in a tab. On a phone the head is one row of 48px, and its controls say less (`data-short`): the page then
+// takes the 28px under a claim's last line too.
 const BOX = '[data-web-page]'
+const HEAD = `${BOX}>[data-web-head]`
+const CONTROL = `${HEAD}>:is(a,button)`
 export const WEB_PAGE_CSS: string =
-  `${BOX}{margin:1.5rem 0;border:1px solid var(--a-line);border-radius:14px;overflow:hidden;overflow:clip;background:var(--a-ground);color:var(--a-ink);font-size:15px;line-height:1.4}` +
-  `${BOX}>[data-web-words]{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:8px 8px 8px 14px}` +
-  `${BOX}>[data-web-words]>div{padding:4px 0}` +
-  `${BOX}>[data-web-words]:has(+[data-web-bar]){padding-bottom:0}` +
-  `${BOX} [data-web-words] b{display:block;font-weight:600;overflow-wrap:anywhere}` +
-  `${BOX} [data-web-words] span{display:block;font-size:14px;overflow-wrap:anywhere;color:color-mix(in srgb,var(--a-ink) 70%,var(--a-ground))}` +
-  `${BOX}>[data-web-bar]{position:sticky;top:0;z-index:1;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:0 8px 8px 14px;background:var(--a-ground)}` +
-  `${BOX} button{min-width:44px;min-height:44px;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}` +
-  `${BOX}>div a{flex:none;display:inline-flex;align-items:center;min-height:44px;padding:0 13px;border-radius:9px;background:var(--a-ink);color:var(--a-ground);font-weight:600;text-decoration:none}` +
+  `${BOX}{margin:1.5rem 0;border:1px solid var(--a-line);border-radius:14px;overflow:hidden;overflow:clip;background:var(--a-ground);color:var(--a-ink);font-size:15px;line-height:1.35}` +
+  `${HEAD}{position:sticky;top:0;z-index:1;display:flex;gap:14px;align-items:center;padding:8px 8px 8px 14px;background:var(--a-ground)}` +
+  `${HEAD}>div{flex:1;min-width:0}` +
+  `${HEAD} b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:600;overflow-wrap:anywhere}` +
+  `${HEAD} span{display:block;overflow:hidden;font-size:14px;text-overflow:ellipsis;white-space:nowrap;color:color-mix(in srgb,var(--a-ink) 70%,var(--a-ground))}` +
+  `${HEAD} i{font-style:normal}` +
+  `${CONTROL}{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:0;border:0;font:inherit;white-space:nowrap;cursor:pointer}` +
+  `${HEAD}>button{padding:0;background:none;color:inherit;text-decoration:underline;text-underline-offset:3px}` +
+  `${HEAD}>a{padding:0 13px;border-radius:9px;background:var(--a-ink);color:var(--a-ground);font-weight:600;text-decoration:none}` +
   `${BOX} :is(button,a,figure):focus-visible{outline:3px solid var(--a-accent);outline-offset:-3px}` +
+  `${BOX}>p{margin:0;padding:4px 14px 12px}` +
   `${BOX}>iframe{display:block;width:100%;height:max(200px,min(72vh,680px,100cqh - 62px));border:0;background:#fff;color-scheme:light}` +
-  `${BOX}>figure{margin:0;height:max(200px,min(62vh,560px,100cqh - 62px));overflow:auto;overscroll-behavior:contain;background:#fff}` +
+  `${BOX}>figure{margin:0;height:max(200px,min(62vh,560px,100cqh - 62px));overflow:auto;background:#fff}` +
+  `[data-deck] ${BOX}>figure{overscroll-behavior:contain}` +
   // Twice more than it needs, to stand over a deck's own rule for the pictures of a claim.
   `${BOX}${BOX}${BOX}>figure img{display:block;width:100%;height:auto;max-width:none;margin:0;border:0;border-radius:0}` +
-  `@media print{${BOX}{overflow:visible}${BOX}>figure{height:auto;overflow:visible}${BOX}>div :is(a,button){display:none}}`
+  `@media (max-width:480px){${HEAD}{gap:8px;padding:2px 4px 2px 10px;line-height:1.25}${HEAD} b{display:block;white-space:nowrap;text-overflow:ellipsis}${HEAD} span{font-size:13px}` +
+  `${HEAD} i{font-size:0}${HEAD} i::after{content:attr(data-short);content:attr(data-short)/"";font-size:13px}${CONTROL}[data-short]{font-size:0}${CONTROL}[data-short]::after{content:attr(data-short);font-size:14px;text-decoration:inherit}` +
+  `${BOX}>iframe{height:max(200px,min(72vh,680px,100cqh - 22px))}${BOX}>figure{height:max(200px,min(62vh,560px,100cqh - 22px))}}` +
+  `@media print{${BOX}{overflow:visible}${BOX}>figure{height:auto;overflow:visible}${CONTROL}{display:none}}`

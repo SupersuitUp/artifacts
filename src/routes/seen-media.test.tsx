@@ -46,6 +46,14 @@ describe('a fresh address for a film', () => {
     expect(res.headers.get('cache-control')).toBe('no-store')
     expect(JSON.stringify(await recipients.views(ID))).toBe(before)
   })
+  it('is given for the picture of a web page behind a claim, in a quotation too', async () => {
+    for (const lead of ['    ', '    > ']) {
+      const md = ['It [works][^how].', '', '[^how]:', ...['```page', 'caption: Numbers', 'live: no', 'picture: private:numbers.0123abcd.webp', '```'].map((l) => lead + l)].join('\n')
+      const { ana, post, visit } = await setup({ markdown: md })
+      const res = await post({ ...await visit(ana.rid), media: 'numbers.0123abcd.webp' })
+      expect([lead, res.status]).toEqual([lead, 200])
+    }
+  })
   it('is refused for a name the page does not carry, a hidden comment\'s and a sentence\'s too', async () => {
     const { ana, post, visit } = await setup()
     const ask = await visit(ana.rid)

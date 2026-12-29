@@ -141,7 +141,7 @@ headline
 1.10 1.30 hope this finds you well.
 ```
 
-## See it on [their own page][^live], in [a picture of it][^shot] or [by its address][^bare] {#web}
+## See it on [their own page][^live], in [a picture of it][^shot], [by its address][^bare] or [with the keys][^grabs] {#web}
 
 ## Responsibilities, misunderstandings and [internationalization][^own] make a long heading {#long}
 
@@ -232,4 +232,11 @@ A fifth paragraph ends it. When a claim on this slide is opened and closed again
     url: https://framed.test/numbers
     caption: Ben's price list
     live: no
+    ```
+
+[^grabs]:
+    ```page
+    url: https://framed.test/grabs
+    caption: A form of Ben's
+    live: yes
     ```

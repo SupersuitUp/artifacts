@@ -28,6 +28,19 @@ const markdown = `Words.
 [^a]: ![sound: In a claim](${at('a.mp4')} "poster: p.jpg")
 [^b]: ![sound: In another](${at('b.mp4')})
 `
+const withPictures = `Words.
+
+## One [here][^web] and [there][^pic] {#one}
+
+[^web]:
+    \`\`\`page
+    url: https://example.com/x
+    caption: Numbers
+    live: yes
+    picture: ${at('numbers.webp')}
+    \`\`\`
+[^pic]: ![A drawing](${at('drawing.webp')})
+`
 const page = { id: 'abcd2345', title: 'Films', summary: 'Watch.', lang: 'en' }
 const places = placesOf(markdown, page)
 const link = { rid: 'r0r0r0r0r0r0', sig: '0'.repeat(16) }
@@ -54,12 +67,13 @@ const closeClaim = () => tap($('[data-open] [data-claim-close]'))
 /** The reader starts a film, and it gets to `t`. */
 const watch = async (v: HTMLVideoElement, t: number) => { await act(async () => { await v.play() }); v.currentTime = t; play.mockClear() }
 const fail = (v: HTMLVideoElement, code = 2) => act(async () => { faults.set(v, { code }); v.dispatchEvent(new Event('error')) })
-const start = async (hash: string, signed: SignedLink | null = link, more: ReactNode = null) => {
+const start = async (hash: string, signed: SignedLink | null = link, more: ReactNode = null, md = markdown) => {
+  const places = placesOf(md, page)
   history.replaceState(null, '', `/abcd2345${hash}`)
   root = createRoot(document.body.appendChild(document.createElement('div')))
   await act(async () => root.render(
     <DeckView page={page} places={places} brand={freedomDefault} player={<DeckBar pageId={page.id} places={outlineOf(places)} ask={false} privateFilms={signed ?? undefined} />}>
-      <ArtifactMarkdown markdown={markdown} format="deck" places={places} deck={page} lang="en" />
+      <ArtifactMarkdown markdown={md} format="deck" places={places} deck={page} lang="en" />
       {more}
     </DeckView>,
   ))
@@ -448,6 +462,55 @@ describe('the address of a private film', () => {
     now += HOUR
     await openClaim('a')
     await fail(film('a'))
+    expect(asked).toEqual([])
+  })
+})
+
+describe('a picture in a claim, on a private page', () => {
+  const pic = (name: string) => $<HTMLImageElement>(`[data-open] img[src*="${name}"]`)
+  const broke = (el: Element) => act(async () => { el.dispatchEvent(new Event('error')) })
+  const swap = () => tap($('[data-open] [data-web-page] button'))
+  beforeEach(() => { answer = () => Response.json({ url: `https://signed.example.com/x/${asked.at(-1)!.body.media}?sig=new` }) })
+
+  it('gets a fresh address when it is opened on an old page, once for all that show it', async () => {
+    await start('#one', link, null, withPictures)
+    now += HOUR
+    await openClaim('web')
+    await swap()
+    expect(pic('numbers').getAttribute('src')).toContain('sig=new')
+    await swap()
+    await swap()
+    expect(pic('numbers').getAttribute('src')).toContain('sig=new')
+    expect(asked.map((a) => a.body.media)).toEqual(['numbers.webp'])
+    expect(asked[0]).toMatchObject({ url: '/api/artifacts/abcd2345/seen', body: { event: 'media', ...link, session: 's1', beat: 'b1' } })
+    await openClaim('pic')
+    expect(pic('drawing').getAttribute('src')).toContain('sig=new')
+  })
+  it('asks nothing on a young page, and asks once when the picture fails', async () => {
+    await start('#one', link, null, withPictures)
+    await openClaim('web')
+    await swap()
+    expect(asked).toEqual([])
+    await broke(pic('numbers'))
+    expect(pic('numbers').getAttribute('src')).toContain('sig=new')
+    await broke(pic('numbers'))
+    expect(asked).toHaveLength(1)
+  })
+  it('that nobody will sign is not asked for again and again', async () => {
+    answer = () => new Response(null, { status: 410 })
+    await start('#one', link, null, withPictures)
+    now += HOUR
+    await openClaim('web')
+    for (let i = 0; i < 4; i++) await swap()
+    expect(asked).toHaveLength(1)
+    expect($('[data-open] a[target]')).not.toBeNull()
+  })
+  it('is left as it is on a page that is open to all', async () => {
+    await start('#one', null, null, withPictures)
+    now += HOUR
+    await openClaim('web')
+    await swap()
+    await broke(pic('numbers'))
     expect(asked).toEqual([])
   })
 })
