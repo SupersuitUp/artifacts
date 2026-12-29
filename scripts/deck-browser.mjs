@@ -7,7 +7,7 @@
 // the browser (scripts/fixtures/deck-app.tsx), and opens it in the Chromium and WebKit that
 // playwright-core has downloaded. It walks every slide and opens and closes every claim. playwright-core is never a dependency of this
 // package, so say where one is. `--out` writes a picture of every slide; `--css` adds a host's
-// stylesheet and fonts to it. `--web` looks only at the web page behind a claim. `--serve <port>` only serves the pages, for a phone or a simulator. Exits 1 naming each failure, 2 when it cannot run.
+// stylesheet and fonts to it. `--web` looks only at the web page behind a claim, and `--notes` only at the presenter's notes. `--serve <port>` only serves the pages, for a phone or a simulator. Exits 1 naming each failure, 2 when it cannot run.
 //
 // The web page behind a claim is of another site, `framed.test`, which this script answers for. With `--serve` nobody does, so
 // the claim holds https://example.com there.
@@ -19,7 +19,7 @@ import { build, createServer } from 'vite'
 
 const root = resolve(import.meta.dirname, '..')
 const stop = (msg) => { console.error(`deck-browser: ${msg}`); process.exit(2) }
-const { values: opts } = parseArgs({ options: { browser: { type: 'string', default: 'chromium,webkit' }, serve: { type: 'string' }, fits: { type: 'boolean' }, web: { type: 'boolean' }, out: { type: 'string' }, css: { type: 'string', multiple: true, default: [] } } })
+const { values: opts } = parseArgs({ options: { browser: { type: 'string', default: 'chromium,webkit' }, serve: { type: 'string' }, fits: { type: 'boolean' }, web: { type: 'boolean' }, notes: { type: 'boolean' }, out: { type: 'string' }, css: { type: 'string', multiple: true, default: [] } } })
 const where = process.env.PLAYWRIGHT_CORE
 if (!where || !existsSync(join(where, 'package.json'))) stop('set PLAYWRIGHT_CORE to an installed playwright-core folder')
 const playwright = createRequire(import.meta.url)(resolve(where))
@@ -60,6 +60,9 @@ const theirs = (path) => {
   return { contentType: 'text/html', status: 200, body: title ? THEIRS(title) : path === '/grabs' ? GRABS : 'A window nobody asked for' }
 }
 
+/** One part was asked for, so the rest is left out. */
+const ONE_PART = opts.web || opts.notes
+
 // ---- the pages ----
 const settings = { root, configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' } }
 // The brand pack says where its font files are on a server; in the browser nothing reads that.
@@ -69,6 +72,8 @@ const BUILT = (await build({ ...settings, define: { 'process.env.NODE_ENV': '"pr
 const APP = Object.fromEntries(BUILT.map((o) => [o.isEntry ? 'app.js' : o.fileName, o.code]))
 const PLAYER = Object.keys(APP).filter((f) => f.startsWith('deck-player'))
 if (PLAYER.length !== 1 || APP['app.js'].includes('DeckNavigator')) stop(`the player should be one file of its own, and the build has: ${Object.keys(APP).join(', ')}`)
+const holdsNotes = Object.keys(APP).filter((f) => APP[f].includes('data-notes-say'))
+if (holdsNotes.length !== 1 || !holdsNotes[0].startsWith('deck-notes')) stop(`the presenter's notes should be in one file of their own, and they are in: ${holdsNotes.join(', ')}`)
 const vite = await createServer({ ...settings, appType: 'custom', server: { middlewareMode: true, watch: null, hmr: false }, optimizeDeps: { noDiscovery: true } })
 const { draw } = await vite.ssrLoadModule('/scripts/fixtures/deck-app.tsx')
 const markdown = readFileSync(join(root, 'scripts/fixtures/deck.md'), 'utf8').replaceAll(`${THEIR_SITE}/numbers`, opts.serve ? 'https://example.com/' : `${THEIR_SITE}/numbers`)
@@ -76,14 +81,34 @@ const captions = { 'film.vtt': readFileSync(join(root, 'scripts/fixtures/film.vt
 const css = opts.css.length ? opts.css.map((f) => readFileSync(f, 'utf8')).join('\n') : HOST_CSS
 const LONG = 'A title that is so long that it climbs all the way up a phone, over the brightest part of the picture behind it, and still has to be read by everyone in the room'
 
-function deck({ mode, player, title = 'What is it, and how can you benefit?', cover, md = markdown }) {
-  const given = { mode, player, title, cover, md, captions }
+function deck({ mode, player, title = 'What is it, and how can you benefit?', cover, md = markdown, notes }) {
+  const given = { mode, player, title, cover, md, captions, notes }
   const start = player ? `<script type="application/json" id="given">${JSON.stringify(given).replaceAll('<', '\\u003c')}</script><script type="module" src="app.js"></script>` : ''
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body><div id="app">${draw(given)}</div>${start}</body></html>`
 }
 const PAGES = {}
 for (const mode of ['light', 'dark']) for (const player of [true, false]) PAGES[`${mode}-${player ? 'on' : 'off'}`] = deck({ mode, player, cover: 'room.svg' })
 for (const player of [true, false]) PAGES[`white-${player ? 'on' : 'off'}`] = deck({ mode: 'light', player, title: LONG, cover: 'white.svg', md: 'Words of its own.\n\n## Next one\n' })
+// A deck with a presenter: what they say is in the comments.
+const TALK = `<!-- Hello. Let them read the title first.
+
+Then ask who has used one. -->
+
+## What an [AI that knows you][^knows] does, and who [says yes][^yes] {#what}
+
+<!-- Say that most tools forget you. This one keeps what you tell it, on your own computer. -->
+
+## You can stop at any time {#stop}
+
+[^knows]:
+    <!-- Only when somebody asks: show the list of calls. -->
+    It learns from your calls.
+[^yes]: Nothing goes out before you say so.
+`
+for (const mode of ['light', 'dark']) {
+  PAGES[`talk-${mode}-on`] = deck({ mode, player: true, md: TALK })
+  PAGES[`notes-${mode}`] = deck({ mode, player: true, md: TALK, notes: true })
+}
 const svg = (fill) => `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000"><rect width="1600" height="1000" fill="${fill}"/></svg>`
 // The picture of that page, tall as such a picture is.
 const NUMBERS = `<svg xmlns="http://www.w3.org/2000/svg" width="780" height="3400" font-family="Georgia,serif" font-size="36"><rect width="780" height="3400" fill="#f3faf6"/><rect width="780" height="150" fill="#0d5c46"/><text x="44" y="94" font-size="56" fill="#fff">Dana's numbers</text>${Array.from({ length: 30 }, (_, i) => `<text x="44" y="${230 + i * 104}" fill="#10231c">Week ${i + 1}: ${40 + i * 3} calls answered</text>`).join('')}</svg>`
@@ -246,7 +271,7 @@ for (const name of opts.browser.split(',')) {
   }
   const picture = async (tab, label, fullPage = false) => { if (opts.out) await tab.screenshot({ path: join(opts.out, `${name}-${label}.png`), fullPage }) }
 
-  for (const [w, height] of opts.web ? [] : [[320, 568], [375, 667], [390, 660], [1280, 800]]) {
+  for (const [w, height] of ONE_PART ? [] : [[320, 568], [375, 667], [390, 660], [1280, 800]]) {
     const at = (what) => `${name} ${w}, ${what}`
     const tab = await open('light-on', w, height)
     for (const id of await tab.$$eval('section.s', (all) => all.map((s) => s.id))) {
@@ -672,7 +697,7 @@ for (const name of opts.browser.split(',')) {
   }
 
   /** The head of a web page, in a panel that is narrower than the screen: its caption can be read, and its link is whole. */
-  for (const [w, height] of [[280, 653], [320, 568], [834, 1194], [844, 390], [932, 430], [1024, 768]]) {
+  for (const [w, height] of opts.notes ? [] : [[280, 653], [320, 568], [834, 1194], [844, 390], [932, 430], [1024, 768]]) {
     const tab = await open('light-on#web', w, height)
     await tab.locator('#web a[href$="/live"] .artifact-claim-n').click()
     for (const shown of ['live', 'saved']) {
@@ -693,8 +718,92 @@ for (const name of opts.browser.split(',')) {
     await tab.context().close()
   }
 
+  /** The presenter's notes in a second window: the two find each other, and each moves the other. */
+  for (const [w, height] of opts.web ? [] : [[320, 568], [390, 844], [1280, 800]]) {
+    const at = (what) => `${name} ${w}x${height}, the presenter's notes, ${what}`
+    const errors = []
+    const talk = await open('talk-light-on#what', w, height)
+    const ctx = talk.context()
+    let deckNow = talk
+    // Each in a window of its own, as people have them: Chromium hardly runs a tab that is behind another.
+    const windowOf = async (from, page) => {
+      const [tab] = await Promise.all([ctx.waitForEvent('page'), from.evaluate(([url, size]) => { window.open(url, '', `noopener,${size}`) }, [`http://deck.test/${page}`, `width=${w},height=${height}`])])
+      tab.on('pageerror', hears(errors))
+      await tab.waitForLoadState()
+      return tab
+    }
+    const openNotes = async (mode = 'light') => {
+      const tab = await windowOf(deckNow, `notes-${mode}`)
+      await tab.waitForSelector('[data-deck-notes]')
+      return tab
+    }
+    talk.on('pageerror', hears(errors))
+    const until = (tab, see, want, says) => tab.waitForFunction(({ see, want }) => JSON.stringify(new Function(`return ${see}`)()) === JSON.stringify(want), { see, want }, { timeout: 12000, polling: 100 })
+      .then(() => [], async () => [`${says}: ${JSON.stringify(await tab.evaluate((x) => new Function(`return ${x}`)(), see))}, not ${JSON.stringify(want)}`])
+    const deckIs = (hash, says) => until(talk, 'location.hash', hash, says)
+    const notesAre = (tab, count, open, says) => until(tab, `[document.querySelector('[data-notes-count]').textContent, document.querySelector('[aria-pressed="true"] span')?.textContent ?? '']`, [count, open], says)
+    const alone = (tab, yes, says) => until(tab, "!!document.querySelector('[data-notes-alone]')", yes, says)
+
+    let notes = await openNotes()
+    check(at('join the deck where it is'), [...await notesAre(notes, '2 / 3', '', 'joined'), ...await alone(notes, false, 'joined')])
+    const moves = []
+    await notes.keyboard.press('ArrowRight'); moves.push(...await deckIs('#stop', 'the right arrow key'))
+    await notes.keyboard.press('ArrowLeft'); moves.push(...await deckIs('#what', 'the left arrow key'))
+    await notes.locator('[data-notes-claims] button').first().click(); moves.push(...await deckIs('#what/knows', 'a claim'), ...await notesAre(notes, '2 / 3', 'AI that knows you', 'a claim'))
+    await notes.locator('[data-notes-claims] button').first().click(); moves.push(...await deckIs('#what', 'the claim again'), ...await notesAre(notes, '2 / 3', '', 'the claim again'))
+    await notes.click('[data-notes-claims] li:nth-child(2) button'); moves.push(...await deckIs('#what/yes', 'the other claim'))
+    await notes.click('[aria-label="Next"]'); moves.push(...await deckIs('#stop', 'Next over a claim'), ...await notesAre(notes, '3 / 3', '', 'Next over a claim'))
+    check(at('move the deck'), moves)
+    const follows = []
+    await talk.keyboard.press('ArrowLeft'); follows.push(...await notesAre(notes, '2 / 3', '', 'the deck went back'))
+    await talk.locator('section.s.on a.artifact-claim .artifact-claim-n').first().click(); follows.push(...await notesAre(notes, '2 / 3', 'AI that knows you', 'a claim opened on the deck'))
+    await talk.click('[data-open] [data-claim-close]'); follows.push(...await notesAre(notes, '2 / 3', '', 'and closed'))
+    check(at('follow the deck'), follows)
+    if ((await talk.content()).includes('data-notes')) check(at('are not on the deck'), ['the deck holds them'])
+
+    // A question asked on the deck shows here with no reload.
+    await talk.evaluate(() => localStorage.setItem('artifact_questions:abcd2345', JSON.stringify([{ id: 'q', at: '2026-12-28T10:00:00.000Z', place: 'what', slide: 2, title: 'What it does', text: 'Who else can read it?', sent: false }])))
+    check(at('a question from the deck'), await until(notes, "document.querySelector('[data-notes-questions] li')?.firstChild.textContent ?? ''", 'Who else can read it?', 'asked'))
+
+    const fits = await notes.evaluate(() => {
+      const out = [], doc = document.documentElement
+      if (doc.scrollWidth > innerWidth) out.push(`the page is ${doc.scrollWidth} wide`)
+      for (const b of document.querySelectorAll('button')) { const r = b.getBoundingClientRect(); if (r.width < 43.9 || r.height < 43.9) out.push(`"${b.textContent}" is ${r.width} by ${r.height}`) }
+      for (const b of document.querySelectorAll('[data-notes-go] button')) { const r = b.getBoundingClientRect(); if (r.bottom > innerHeight + 1 || !b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) out.push(`"${b.textContent}" cannot be tapped`) }
+      if (document.querySelector('[aria-live], [role="status"], [role="alert"]')) out.push('something is announced')
+      return out
+    })
+    check(at('fit the window'), fits)
+
+    const goes = []
+    await notes.close()
+    await talk.keyboard.press('ArrowRight'); goes.push(...await deckIs('#stop', 'the deck with its notes closed'))
+    notes = await openNotes()
+    goes.push(...await notesAre(notes, '3 / 3', '', 'opened again'))
+    await talk.close()
+    goes.push(...await alone(notes, true, 'the deck closed'))
+    await notes.keyboard.press('ArrowLeft'); goes.push(...await notesAre(notes, '2 / 3', '', 'on their own'))
+    const again = deckNow = await windowOf(notes, 'talk-light-on')
+    goes.push(...await notesAre(notes, '1 / 3', '', 'a deck opened after them'), ...await alone(notes, false, 'a deck opened after them'))
+    check(at('one window closed leaves the other working'), goes)
+    check(at('nothing broke'), errors)
+    if (opts.out && w !== 320) for (const mode of ['light', 'dark']) {
+      await again.goto('http://deck.test/light-off')
+      await again.goto(`http://deck.test/talk-${mode}-on#what`)
+      const look = await openNotes(mode)
+      await notesAre(look, '2 / 3', '', 'for a picture')
+      await look.keyboard.press('ArrowRight'); await notesAre(look, '3 / 3', '', 'for a picture')
+      await look.keyboard.press('ArrowLeft'); await notesAre(look, '2 / 3', '', 'for a picture')
+      await look.waitForTimeout(2100)
+      await picture(look, `notes-${w}-${mode}`)
+      await look.close()
+    }
+    await ctx.close()
+  }
+
   for (const [w, height] of SIZES) {
     const at = (what) => `${name} ${w}x${height}, ${what}`
+    if (opts.notes) continue
     if (opts.web) {
       if (FRAMED.includes(w)) await inAFrame(at, w, height)
       continue
@@ -777,7 +886,7 @@ for (const name of opts.browser.split(',')) {
     await slow.context().close()
   }
 
-  for (const mode of opts.web ? [] : ['light-on', 'dark-on']) {
+  for (const mode of ONE_PART ? [] : ['light-on', 'dark-on']) {
     // As wide as the words on a sheet of paper.
     const tab = await open(mode, 720, 1000, 'print')
     check(`${name}, ${mode} on paper`, await tab.evaluate(`(() => {

@@ -177,7 +177,7 @@ cannot use is absent, never greyed out.**
 | Visitor (signed out) | Not signed in | Share, Show / Hide comments, Sign in |
 | Reader (signed in) | Signed in as Dana | Share, Show / Hide comments, Use a different account, Sign out |
 | Shut out (at a gated page's door) | Signed in as Dana · not on this page's list | Share, Use a different account, Sign out |
-| Owner (`ownerEmail`) | Signed in as Robin · owner of this page | Share, Show / Hide comments, Share settings, Comment settings, Version history, Copy the markdown, Use a different account, Sign out |
+| Owner (`ownerEmail`) | Signed in as Robin · owner of this page | Share, Show / Hide comments, Presenter's notes (on a deck), Share settings, Comment settings, Version history, Copy the markdown, Use a different account, Sign out |
 | Admin (`admins`) | Signed in as Casey · admin of this hub | the owner's items |
 
 - **Share** opens the phone's own share sheet where there is one, and otherwise copies the link and
@@ -195,6 +195,8 @@ cannot use is absent, never greyed out.**
   of the screen covers the audio player.
 - **Version history** is for whoever `history` lets see past versions (the owner and admins by
   default) and opens the panel described below.
+- **Presenter's notes** is there on a deck, for the owner, the admins and whoever holds the owner's own link
+  (see [A deck's presenter's notes](#a-decks-presenters-notes)).
 - **Copy the markdown** copies the page as published (an `id`, `title`, `summary`, `subtitle` and
   `to` front matter, then the body), ready to paste into a session and republish onto the same page.
 
@@ -861,6 +863,27 @@ one that is not a name (`[words][^1]`): a name is lowercase letters, digits and 
 letter, at most 48 characters. Inside a claim's page a claim is
 only its words: nothing opens from there. A claim inside a link's words is only words there too, and its
 number stands right after the link; a deck refuses it. On an ordinary page each claim's page ends with a way back to its mark. `\[x\][^a]` keeps its brackets.
+
+## A deck's presenter's notes
+
+A hidden comment in a deck is a note to its presenter: `<!-- Ask who has used one. -->` under a slide's
+heading belongs to that slide, and in a claim's page to that claim. (`source:` and `ask:` comments are not
+notes.) `/<id>?notes=1` shows them in a second window, with the slide's title and count, its claims, what
+comes next, a clock that starts on the first move, and the questions asked in this browser.
+
+- **Only the owner or an admin gets them, signed in.** Every link reaches a sign-in door that does not say
+  what is behind it, the owner's own link too, since a link can be passed on. After the sign-in the owner
+  lands on the notes: the door keeps the way back in a cookie for ten minutes (`artifact_back`), so the
+  sign-in side needs no change.
+- **The two windows move together**, in one browser. Keep each in a window of its own, as the menu opens them: a
+  browser hardly runs a tab that is behind another. The arrows, the left and right arrow keys, Page Up and
+  Page Down, and a tap on a claim's number move the deck, and the notes follow it. They talk over a
+  `BroadcastChannel` named `artifact-deck:<page id>`, which any page of the host can hear, so a message holds
+  only a place (`{ kind: 'at', at }`, `{ kind: 'go', to }`, `{ kind: 'hello' }`), never a note.
+- Every window of that deck in that browser joins, whoever's link opened it: a deck opened from a reader's
+  link beside the owner's notes moves with them, and is sent no note. Another browser or device never joins.
+- With no deck open the notes work on their own and say "No deck is open in this browser."
+- The page mounts no analytics. A host that records its pages from its own layout must leave `?notes=1` out.
 
 ## Voice notes with their words (`transcript`)
 

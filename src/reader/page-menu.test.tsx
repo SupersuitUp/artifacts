@@ -56,6 +56,33 @@ describe('menuItems', () => {
     expect(menuItems(visitor)).toEqual(['share', 'sign-in'])
     expect(menuItems(adminProps)).toEqual(['share', 'comments', 'history', 'markdown', 'sign-out'])
     expect(menuItems({ ...visitor, share: null, signIn: null })).toEqual([])
+    expect(menuItems({ ...adminProps, notes: { href: '/abc23456?notes=1', target: 'deck-notes-abc23456' } })).toEqual(['share', 'comments', 'notes', 'history', 'markdown', 'sign-out'])
+  })
+})
+
+describe("the presenter's notes", () => {
+  it('open in a window of their own, the same one each time', async () => {
+    await mount({ ...visitor, notes: { href: '/abc23456?notes=1', target: 'deck-notes-abc23456' } })
+    await openMenu()
+    expect(item('notes')!.textContent).toBe("Presenter's notes")
+    expect([item('notes')!.getAttribute('href'), item('notes')!.getAttribute('target')]).toEqual(['/abc23456?notes=1', 'deck-notes-abc23456'])
+    const focus = vi.fn()
+    const open = vi.spyOn(window, 'open').mockReturnValue({ focus } as unknown as Window)
+    const tap = async () => {
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true })
+      await act(async () => { item('notes')!.dispatchEvent(click) })
+      return click.defaultPrevented
+    }
+    // A window, not a tab: a deck behind another tab hardly runs.
+    expect(await tap()).toBe(true)
+    expect(open).toHaveBeenCalledWith('/abc23456?notes=1', 'deck-notes-abc23456', expect.stringContaining('popup'))
+    expect(focus).toHaveBeenCalled()
+    expect(menu()).toBeNull()
+    // Where the browser allows no such window, the link opens as links do.
+    open.mockReturnValue(null)
+    await openMenu()
+    expect(await tap()).toBe(false)
+    open.mockRestore()
   })
 })
 

@@ -65,6 +65,7 @@ import { createStateRoutes } from './state-routes.js'
 import { createRecipientsRoutes, type CheckMinter } from './recipients-routes.js'
 import type { OutcomeThresholds } from '../artifacts/goal.js'
 import { DeckBar } from '../reader/deck-bar.js'
+import { DeckNotesWindow } from '../reader/deck-notes-window.js'
 import { QuietView } from '../reader/quiet-view.js'
 import { VoiceEcard } from '../reader/voice-ecard.js'
 import { readerGreeting } from '../artifacts/voice-ecard.js'
@@ -230,7 +231,7 @@ export type ArtifactRoutesConfig = {
 export const ARTIFACT_ID = ARTIFACT_ID_RE
 
 type Params = { params: Promise<{ id: string }> }
-type PageProps = Params & { searchParams?: Promise<{ key?: string | string[]; r?: string | string[]; as?: string | string[]; view?: string | string[] }> }
+type PageProps = Params & { searchParams?: Promise<{ key?: string | string[]; r?: string | string[]; as?: string | string[]; view?: string | string[]; notes?: string | string[] }> }
 type VersionParams = { params: Promise<{ id: string; n: string }> }
 type VersionProps = VersionParams & { searchParams?: Promise<{ key?: string | string[]; r?: string | string[] }> }
 /** `slides` is where a deck being read as one page is shown as slides. */
@@ -276,6 +277,14 @@ async function defaultReadHeader(name: string): Promise<string | undefined> {
 function wantsReaderView(sp: { as?: string | string[] }): boolean {
   return (Array.isArray(sp.as) ? sp.as[0] : sp.as) === 'reader'
 }
+
+/** `?notes=1` on a deck's address: the presenter's notes. */
+function wantsNotes(sp: { notes?: string | string[] }): boolean {
+  return (Array.isArray(sp.notes) ? sp.notes[0] : sp.notes) === '1'
+}
+/** Set at the door of a deck's notes, to its page id, and read once where the sign-in lands. The sign-in
+ *  side takes a page's own address and drops the rest of it, so the way back is kept here. */
+const NOTES_BACK_COOKIE = 'artifact_back'
 
 /** The owner's bar while previewing as a reader. Never spoken, never on a reader's page. */
 function ViewingAsReader({ back }: { back: string }) {
@@ -497,7 +506,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
    *    the list can open it; a password page only for the owner and admins, with the key in the
    *    link, since only they hold it.
    *  - Version history: whoever `history` lets see past versions (admins by default).
-   *  - Copy the markdown: the owner and admins. */
+   *  - Copy the markdown: the owner and admins.
+   *  - Presenter's notes: on a deck, the owner, admins, and the owner's own link where they can sign in. */
   function Menu({ a, reader, shutOut, allow, comments, history, viewing, source, settings, perReader }: {
     a: Rec; reader: Reader | null; shutOut?: boolean; allow?: AllowEntry[]; perReader?: { owner: boolean }
     comments?: boolean; history?: VersionEntry[] | null; viewing?: number; source?: string | null
@@ -533,6 +543,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         markdown={admin && source ? source : null}
         settings={admin ? settings ?? null : null}
         viewAsReader={admin && source ? `${pagePath(a.id)}?as=reader` : null}
+        notes={isDeck(a) && (admin || (perReader?.owner && signInOrigin && readerSecret())) ? { href: `${pagePath(a.id)}?notes=1`, target: `deck-notes-${a.id}` } : null}
         ownerView={admin ? { id: a.id, title: a.title, url: pageUrl(a.id), home: `${siteUrl}/`, perReader: a.links === 'per-reader' || a.links === 'tracked' } : null}
       />
     )
@@ -723,11 +734,36 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     return { ...a, format: undefined, slides: pagePath(a.id) + (same ? `?${same}` : '') }
   }
 
+  /** A deck's notes for whoever presents it. They leave the server here alone, and only to the owner or
+   *  an admin signed in: a link can be passed on, the owner's own too. Everyone else gets a door that
+   *  does not say what is behind it. Reading the grant is what keeps the answer out of every cache. */
+  async function NotesPage(a: Rec) {
+    const { pack, brand } = lookOf(a)
+    const readCookie = config.readCookie ?? defaultReadCookie
+    const me = readerSecret() ? verifyGrant(readerSecret(), await readCookie(GRANT_COOKIE).catch(() => undefined)) : null
+    if (isAdmin(me)) return <BrandGround pack={pack} mode={a.theme}><DeckNotesWindow pageId={a.id} places={placesOf(a.markdown, a)} /></BrandGround>
+    const back = `${NOTES_BACK_COOKIE}=${a.id}; Path=/api/reader; Max-Age=600; SameSite=Lax; Secure`
+    return (
+      <BrandGround pack={pack} mode={a.theme}>
+        <script dangerouslySetInnerHTML={{ __html: `document.cookie=${JSON.stringify(back)}` }} />
+        <div className="pt-32">
+          {me ? (
+            <div data-nospeak className="mx-auto max-w-sm px-6 pb-24 text-center text-sm">
+              <p className="opacity-80">{`This address is for the page's owner. You are signed in as ${me.email}.`}</p>
+              <a href={switchUrl(a.id)} className="mt-5 inline-block underline" style={{ color: brand.accent }}>Use a different account</a>
+            </div>
+          ) : <SignInDoor brand={brand} href={signInOrigin ? signInUrl(signInOrigin, pageUrl(a.id)) : undefined} note="Sign in to open this address." action="Sign in" />}
+        </div>
+      </BrandGround>
+    )
+  }
+
   /** The current page (n null) or one past version, through the same gate. The version is looked
    *  up only AFTER the gate opens, so a shut page never says which versions exist. */
   async function serve(id: string, searchParams: PageProps['searchParams'], n: number | null) {
     const stored = ARTIFACT_ID.test(id) ? await store.get(id) : null
     if (!stored) notFound()
+    if (n === null && isDeck(stored) && wantsNotes((await searchParams) ?? {})) return NotesPage(stored)
     const a = await asAsked(stored, searchParams, n)
     const { pack, brand } = lookOf(a)
     const render = (top: boolean, reader: Reader | null, untracked = false, notice?: React.ReactNode) => (n === null ? Body(a, { top, reader, untracked, notice }) : VersionBody(a, n, { top, reader }))
@@ -1373,8 +1409,10 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     if (!to) return NextResponse.json({ error: 'to must be a page on this host' }, { status: 400 })
     const secret = readerSecret()
     const reader = verifyPass(secret, request.nextUrl.searchParams.get('pass'))
-    const res = NextResponse.redirect(`${siteUrl}${to}`, 303)
+    const toNotes = isAdmin(reader) && to === pagePath(request.cookies.get(NOTES_BACK_COOKIE)?.value ?? '')
+    const res = NextResponse.redirect(`${siteUrl}${to}${toNotes ? '?notes=1' : ''}`, 303)
     res.headers.set('cache-control', 'no-store')
+    if (toNotes) res.headers.append('set-cookie', `${NOTES_BACK_COOKIE}=; Path=/api/reader; Max-Age=0; SameSite=Lax; Secure`)
     if (reader && secret) res.headers.append('set-cookie', cookieLine(mintGrant(secret, reader), GRANT_TTL_SECONDS))
     return res
   }

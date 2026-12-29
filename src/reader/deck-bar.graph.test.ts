@@ -50,4 +50,12 @@ describe('the deck\'s player', () => {
     expect(PLAYER.filter((f) => now.has(f))).toEqual([])
     expect(later).toContain(PLAYER[0])
   }, 60_000)
+  it("never brings the presenter's notes, to a page or to a deck", () => {
+    const NOTES = join(root, 'src/reader/deck-notes.tsx')
+    const { now, later } = walk(entries)
+    expect([...now]).not.toContain(NOTES)
+    expect(later).toContain(NOTES)
+    const player = walk(PLAYER)
+    expect([...player.now, ...player.later]).not.toContain(NOTES)
+  }, 60_000)
 })

@@ -48,6 +48,11 @@ const records: ArtifactStore['get'] = async (id): Promise<ArtifactRecord | null>
               createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', version: 1, views: 0,
               state: { writers: 'signed-in', visibility: 'private', slots: { checklist: { shape: 'one', visibility: 'private', writers: 'anyone' } } },
             }
+          : id === 'dck23456'
+            ? {
+                id, title: 'A deck', summary: 'Two slides.', template: 'document', format: 'deck', markdown: 'Hello. <!-- fixture words for the presenter -->\n\n## The end\n',
+                createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', version: 1, views: 0,
+              }
           : null)
 const store: ArtifactStore = {
   get: async (id) => { const a = await records(id); return a ? { ...a, ...settings.get(id) } : null },
@@ -92,4 +97,5 @@ export const artifacts = createArtifactRoutes({
   readerSecret: () => FIXTURE_READER_SECRET,
   ownerEmail: 'owner@example.com',
   onResolve: digests.onResolve,
+  decks: true,
 })
