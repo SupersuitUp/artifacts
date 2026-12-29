@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { commentProblem, hiddenCommentsOf, readerMarkdown } from './hidden-comments.js'
 import { narrationTextFromMarkdown } from './narration.js'
 import { letterText, verseText } from './voice-ecard-page.js'
@@ -28,6 +28,15 @@ describe('readerMarkdown', () => {
   })
   it('gives each comment with its words and line', () => {
     expect(hiddenCommentsOf('a\n\n<!-- say hi -->\n')).toMatchObject([{ text: 'say hi', line: 3 }])
+  })
+  it('counts out no list of the page before it knows of a comment', () => {
+    const keys = vi.spyOn(Array.prototype, 'keys')
+    const page = 'Words and `code`. '.repeat(1000)
+    expect(readerMarkdown(page)).toBe(page)
+    expect(readerMarkdown(page + '`<!-- shown -->`')).toBe(page + '`<!-- shown -->`')
+    const asked = keys.mock.contexts.filter((a) => (a as unknown[]).length >= page.length).length
+    keys.mockRestore()
+    expect(asked).toBe(0)
   })
   it('returns the very same string when there is nothing to hide', () => {
     const md = '# A page\n\nWords.'

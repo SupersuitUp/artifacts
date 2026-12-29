@@ -59,6 +59,14 @@ describe('the deck\'s player', () => {
     const player = walk(PLAYER)
     expect(CLOCK.filter((f) => player.now.has(f) || player.later.has(f))).toEqual([])
   }, 60_000)
+  it("leaves the screen of a deck's numbers to an owner who opens them", () => {
+    const [SCREEN, LIST] = ['deck-readers.tsx', 'deck-reader-list.tsx'].map((f) => join(root, 'src/owner', f))
+    // The menu is in the script of every page.
+    const { now, later } = walk([join(root, 'src/reader/page-menu.tsx')])
+    expect(now).toContain(join(root, 'src/reader/owner-panel.tsx'))
+    expect([SCREEN, LIST].filter((f) => now.has(f))).toEqual([])
+    expect(later).toContain(LIST)
+  }, 60_000)
   it("never brings the presenter's notes, to a page or to a deck", () => {
     const NOTES = join(root, 'src/reader/deck-notes.tsx')
     const { now, later } = walk(entries)

@@ -187,6 +187,8 @@ describe('Owner view on a deck', () => {
     stubFetch(DECK_VIEWS)
     await mount(props)
     await openPanel()
+    // The screen for it is loaded only now.
+    await vi.waitFor(async () => { await act(async () => {}); expect(q('[data-deck-numbers]')).not.toBeNull() }, { timeout: 20_000 })
     expect(q('[data-slide-row="why"]')!.textContent).toContain('1 last seen here')
     expect(q('[data-claim-row="why/learns"]')!.textContent).toContain('learns from you')
     expect(q('[data-reader="Kim"] [data-deck-line]')!.textContent).toBe('Last seen on slide 2')

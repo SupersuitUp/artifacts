@@ -270,7 +270,13 @@ export function createRecipientsStore(db: Firestore, base: string): RecipientsSt
     async recordView(v) {
       const ref = viewsCol().doc(viewId(v.artifactId, v.rid, v.session))
       // Two signals of one visit can arrive together, and both count. The store runs this again when the
-      // record changed under it, so it only reads, adds and writes.
+      // record changed under it, so it only reads, adds and writes. A host's own stand-in may have no
+      // transactions; there two at the same moment can still lose one, and all the others count.
+      if (typeof db.runTransaction !== 'function') {
+        const snap = await ref.get()
+        await ref.set(addView(snap.exists ? (snap.data() as ViewDoc) : undefined, v))
+        return
+      }
       await db.runTransaction(async (tx) => {
         const snap = await tx.get(ref)
         tx.set(ref, addView(snap.exists ? (snap.data() as ViewDoc) : undefined, v))

@@ -84,10 +84,12 @@ const MAX_READS = 4
  *  Words after a comment keep one space at most, and none at the start of a line, where four would make
  *  them code. */
 function strip(markdown: string): { body: string; comments: Found[] } {
+  const first = scan(markdown)
+  if (!first.length) return { body: markdown, comments: [] }
   let body = markdown
   let at = [...Array(markdown.length).keys()] // where each character of `body` is in `markdown`
   let comments: Found[] = []
-  for (let reads = 1, found = scan(body); found.length; found = scan(body, ++reads <= MAX_READS)) {
+  for (let reads = 1, found = first; found.length; found = scan(body, ++reads <= MAX_READS)) {
     let next = ''
     const nextAt: number[] = []
     const keep = (from: number, to: number) => {

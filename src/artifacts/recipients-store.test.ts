@@ -164,6 +164,12 @@ describe('a visit whose signals arrive together', () => {
     expect([...d.reports!].sort()).toEqual([1, 2])
     expect(d.opened).toHaveLength(2)
   })
+  it("counts in a host's own stand-in that has no transactions", async () => {
+    const { db } = fakeDb()
+    const s = createRecipientsStore({ collection: db.collection } as never, 'a')
+    for (const n of [1, 2, 2]) await s.recordView(v({ deck: deck(n) }))
+    expect(await s.views('abcd2345')).toMatchObject([{ activeSeconds: 30, places: { what: 10 } }])
+  })
   it('says so when the store cannot write, and leaves the record as it was', async () => {
     const { db, data } = fakeDb()
     const s = createRecipientsStore({ ...db, runTransaction: async () => { throw new Error('unavailable') } } as never, 'a')

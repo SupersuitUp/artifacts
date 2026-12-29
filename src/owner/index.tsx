@@ -29,13 +29,16 @@
 import Link from 'next/link'
 import type { CSSProperties, ReactNode } from 'react'
 import { OUTCOMES, type ArtifactGoal, type Outcome } from '../artifacts/index.js'
-import type { DeckNumbers } from '../artifacts/deck-summary.js'
 import {
   activityFeed, choicesOf, countsOf, FEED_DAYS, heatOf, needsYou, OUTCOME_LABEL, outcomeBoard, PAGE_SIZE, parseFilters, PHONE_PAGE_SIZE, readersOf,
   timelineOf, waitingOn, type FeedEvent, type Filters, type NeedsItem, type Send, type Sends,
 } from '../analytics/index.js'
-import { DeckReaders, DeckStrip, timeWords } from './deck-readers.js'
+import { DeckReaderList, onDeck } from './deck-reader-list.js'
 import { Down } from './down.js'
+import { card, day, days, Face, rowLine, SendCard, seconds, type Ctx } from './send-card.js'
+
+export { DeckReaderList } from './deck-reader-list.js'
+export { ReaderCard, themeFromPageVars } from './send-card.js'
 
 /** The colours and display face the screen draws in, from the app's own theme. */
 export interface ArtifactsTileTheme {
@@ -84,21 +87,7 @@ export interface HubPage {
   views?: number
 }
 
-/** The tile's theme from a page's own theme variables (`--a-*`, set by BrandGround or carried onto a portal), so the
- *  hub's owner view and a page's owner panel draw in the page's look, light or dark. `display` is the pack's face. */
-export function themeFromPageVars(display?: string): ArtifactsTileTheme {
-  return {
-    card: 'var(--a-surface, var(--a-ground, #fff))', ink: 'var(--a-strong, var(--a-ink, #111))', muted: 'var(--a-muted, #666)',
-    hairline: 'var(--a-line, rgba(127,127,127,0.3))',
-    accentSoft: 'color-mix(in srgb, var(--a-accent, #111) 45%, var(--a-ground, #fff))',
-    accentTint: 'color-mix(in srgb, var(--a-accent, #111) 14%, var(--a-ground, #fff))',
-    danger: '#c0392b', primary: 'var(--a-accent, #111)', onPrimary: 'var(--a-on-accent, var(--a-ground, #fff))',
-    heading: display ? { fontFamily: display } : {},
-  }
-}
-
 type Query = Record<string, string | undefined>
-interface Ctx { t: ArtifactsTileTheme; base: string; face?: (name: string) => ReactNode }
 /** On a phone: the rows a list shows (`n`, else PHONE_PAGE_SIZE). Rows from this index on are drawn for the desktop only. */
 interface Phone { limit: number }
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(' ')
@@ -106,9 +95,6 @@ const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean)
 const pastPhone = (ph: Phone, i: number) => i >= ph.limit && 'max-lg:hidden'
 
 const DAY = 86_400_000
-const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '')
-const seconds = (n: number) => (n < 60 ? `${n}s` : n < 3600 ? `${Math.round(n / 60)} min` : `${(n / 3600).toFixed(1)} h`)
-const days = (n: number) => (n === 1 ? '1 day' : `${n} days`)
 function ago(iso: string, now: Date): string {
   const ms = now.getTime() - Date.parse(iso)
   if (ms < 3_600_000) return `${Math.max(1, Math.round(ms / 60_000))}m ago`
@@ -128,20 +114,6 @@ function href(c: Ctx, q: Query, extra: Record<string, string | null> = {}): stri
 }
 const personHref = (c: Ctx, key: string) => `${c.base}?${new URLSearchParams({ who: key })}`
 const pageHref = (c: Ctx, id: string) => `${c.base}?${new URLSearchParams({ p: id })}`
-
-/** `personal`: false for a shared link on a deck, of which nothing is said that is meant for one person. */
-function stateOf(s: Send, personal = true): string {
-  if (s.revoked) return 'Link revoked'
-  if (!s.opened) return s.daysSinceSent === null ? 'Not opened, no send recorded' : `Not opened, sent ${days(s.daysSinceSent)} ago`
-  return `First opened ${day(s.firstOpenAt)}${s.cameBack && personal ? ', came back' : ''}`
-}
-const detailsOf = (s: Send, time = seconds) => [
-  s.opened && s.activeSeconds ? `read ${time(s.activeSeconds)}` : '',
-  s.plays ? `${s.plays} play${s.plays === 1 ? '' : 's'}` : '',
-  s.devices > 1 ? `${s.devices} devices` : '',
-  s.comments.length ? `${s.comments.length} comment${s.comments.length === 1 ? '' : 's'}` : '',
-  s.group ? 'shared link' : '',
-].filter(Boolean).join(', ')
 
 // The next step each stage suggests, as words only. Drafting it is the funnel engine's, on a member's Mac.
 const SUGGESTION: Record<Outcome, (quietDays: number) => string> = {
@@ -164,8 +136,6 @@ function goalWords(g: ArtifactGoal): string {
 // as variables on the page (`--elev-1`, `--sheen-surface`, `--field`, `--ss-gutter`). This screen takes them where they are and falls back to
 // its own thin line and margin where they are not, so a hub with no library looks as it did. What is late says so with a
 // red number and red words, never with a red box: a box is what a card is, and red round it shouted before it was read.
-const raise = (t: ArtifactsTileTheme) => `var(--elev-1, inset 0 0 0 1px ${t.hairline})`
-const card = (t: ArtifactsTileTheme): CSSProperties => ({ backgroundColor: t.card, backgroundImage: 'var(--sheen-surface, none)', boxShadow: raise(t) })
 const fieldLook = (t: ArtifactsTileTheme): CSSProperties => ({ backgroundColor: `var(--field, ${t.card})`, color: t.ink, boxShadow: `inset 0 0 0 1px ${t.hairline}` })
 const mainButton = (t: ArtifactsTileTheme): CSSProperties => ({ backgroundColor: t.primary, backgroundImage: 'var(--sheen-primary, none)', color: t.onPrimary, boxShadow: 'var(--elev-1, none)' })
 /** The screen's margin at the left and right: the app's, else 20px. */
@@ -182,10 +152,6 @@ const pill = (t: ArtifactsTileTheme, on: boolean): CSSProperties => (on ? mainBu
 /** How many are behind a tab, after its name and quieter. */
 const Count = ({ n }: { n: number }) => <>{' '}<span className="ml-1.5 font-medium tabular-nums opacity-80">{n}</span></>
 const ROW = 'flex gap-3 border-t px-4 py-3 first:border-t-0'
-const rowLine = (t: ArtifactsTileTheme): CSSProperties => ({ borderColor: t.hairline })
-/** The app's face for a person beside their row, when the app gives one. The row already says the name. */
-const Face = ({ c, name }: { c: Ctx; name: string }) => (c.face ? <span aria-hidden="true" className="mt-0.5 shrink-0">{c.face(name)}</span> : null)
-
 function Counts({ c, data, q, now }: { c: Ctx; data: Sends; q: Query; now: Date }) {
   const { t } = c
   const n = countsOf(data.sends, now)
@@ -423,56 +389,6 @@ function Board({ c, data, f, q, now, draftHref, ph }: { c: Ctx; data: Sends; f: 
   )
 }
 
-/** `slides` is there on a deck, and a reader who opened it then has their strip. `row` draws a line of a list in place of a card. */
-function SendCard({ c, s, title, attr, slides, row, children }: { c: Ctx; s: Send; title: string; attr: Record<string, string>; slides?: DeckNumbers['slides']; row?: boolean; children?: ReactNode }) {
-  const { t } = c
-  const strip = slides && s.deck ? <DeckStrip read={s.deck} slides={slides} t={t} shared={s.group ? { devices: s.devices, seconds: s.activeSeconds } : undefined} /> : null
-  // On a deck a shared link's own line has its devices and its time.
-  const isShared = s.group && !!strip
-  const more = detailsOf(isShared ? { ...s, activeSeconds: 0, devices: 0, group: false } : s, slides ? timeWords : seconds)
-  if (row) return (
-    <li {...attr} data-quiet={String(s.quiet)} className="border-t py-3 first:border-t-0" style={rowLine(t)}>
-      <div className="flex flex-wrap gap-x-6">
-        <div className="min-w-0 flex-[1_1_190px]">
-          <span className="flex items-center gap-3"><Face c={c} name={s.label} /><span className="text-lg" style={{ ...t.heading, color: t.ink, overflowWrap: 'anywhere' }}>{title}</span></span>
-          <p className="mt-0.5 text-sm" style={{ color: s.quiet ? t.danger : t.muted }}>{stateOf(s, !isShared)}</p>
-          {more && <p className="mt-0.5 text-sm" style={{ color: t.muted }}>{more}</p>}
-        </div>
-        {strip && <div className="min-w-0 flex-[3_1_280px]">{strip}</div>}
-      </div>
-      {s.comments.map((cm, i) => <p key={i} className="mt-1 text-sm" style={{ color: t.ink }}><span style={{ color: t.muted }}>{`${day(cm.at)}: `}</span>{`“${cm.text}”`}</p>)}
-      {children}
-    </li>
-  )
-  return (
-    <li {...attr} data-quiet={String(s.quiet)} className="rounded-2xl px-4 py-3" style={card(t)}>
-      <span className="flex items-center gap-3"><Face c={c} name={s.label} /><span className="text-lg" style={{ ...t.heading, color: t.ink }}>{title}</span></span>
-      <p className="mt-1 text-sm" style={{ color: t.muted }}>{s.sentAt ? `Sent ${day(s.sentAt)}` : `Link made ${day(s.addedAt)}, no send recorded`}</p>
-      <p className="mt-1 text-[15px]" style={{ color: s.quiet ? t.danger : s.opened ? t.ink : t.muted }}>{stateOf(s, !isShared)}</p>
-      {more && <p className="mt-1 text-sm" style={{ color: t.muted }}>{more}</p>}
-      {strip}
-      {s.comments.map((cm, i) => <p key={i} className="mt-1 text-sm" style={{ color: t.ink }}><span style={{ color: t.muted }}>{`${day(cm.at)}: `}</span>{`“${cm.text}”`}</p>)}
-      {children}
-    </li>
-  )
-}
-
-/** One reader's card, as the page view draws it: when it was sent, whether and how it was read, and their comments.
- *  `children` go under it (the owner panel's buttons). */
-export function ReaderCard({ s, theme, children }: { s: Send; theme: ArtifactsTileTheme; children?: ReactNode }) {
-  return <SendCard c={{ t: theme, base: '' }} s={s} title={s.label} attr={{ 'data-reader': s.label }}>{children}</SendCard>
-}
-
-/** A deck's readers: the whole answer by slide and by claim, then a line for each person. `actions` go under a
- *  person's line (the owner panel's buttons). */
-export function DeckReaderList({ deck, sends, theme, level, actions, face }: { deck: DeckNumbers; sends: Send[]; theme: ArtifactsTileTheme; level: 'h2' | 'h3'; actions?: (s: Send) => ReactNode; face?: (name: string) => ReactNode }) {
-  const c: Ctx = { t: theme, base: '', face }
-  return (
-    <DeckReaders deck={deck} sends={sends} t={theme} look={card(theme)} level={level}
-      person={(s) => <SendCard key={s.rid} row c={c} s={s} title={s.label} slides={deck.slides} attr={{ 'data-reader': s.label }}>{actions?.(s)}</SendCard>} />
-  )
-}
-
 function PageList({ c, pages, sends, q, ph, className }: { c: Ctx; pages: HubPage[]; sends: readonly Send[]; q: Query; ph: Phone; className: string }) {
   const { t } = c
   const withReaders = new Set(sends.map((s) => s.pageId))
@@ -560,7 +476,10 @@ export function ArtifactsTile({ data, query: q, title, theme, back, header, face
     return (
       <Shell c={c} title={person.label} back={basePath} fetchedAt={data.fetchedAt} backRow={back} header={header}>
         <p className={`pb-4 text-[15px] ${GUTTER}`} style={{ color: t.muted }}>Everything sent to them, newest first, and what they did with it.</p>
-        <ul className={`grid gap-3 lg:grid-cols-2 ${GUTTER}`}>{person.sends.map((s) => <SendCard key={`${s.pageId}-${s.rid}`} c={c} s={s} title={s.title} slides={data.decks?.[s.pageId]?.slides} attr={{ 'data-timeline': s.pageId }} />)}</ul>
+        <ul className={`grid gap-3 lg:grid-cols-2 ${GUTTER}`}>{person.sends.map((s) => {
+          const deck = data.decks?.[s.pageId]
+          return <SendCard key={`${s.pageId}-${s.rid}`} c={c} s={s} title={s.title} onDeck={deck && onDeck(deck.slides)} attr={{ 'data-timeline': s.pageId }} />
+        })}</ul>
       </Shell>
     )
   }

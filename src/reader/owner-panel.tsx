@@ -13,7 +13,8 @@
 // page costs nobody a read. Drawn like the settings sheet: a sheet from the bottom on a phone, a panel on a desk.
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { sendOfSummary, type Send } from '../analytics/index.js'
-import { DeckReaderList, ReaderCard, themeFromPageVars } from '../owner/index.js'
+import type { DeckReaderList } from '../owner/deck-reader-list.js'
+import { ReaderCard, themeFromPageVars } from '../owner/send-card.js'
 import type { DeckNumbers } from '../artifacts/deck-summary.js'
 import type { RecipientSummary } from '../artifacts/recipients-store.js'
 import { NO_ZOOM_FONT } from './no-zoom.js'
@@ -65,7 +66,7 @@ async function send<T = Record<string, unknown>>(r: Req): Promise<{ ok: true; js
 
 type Listing = { expireAt: string | null; keep: boolean; recipients: { rid: string; label: string; owner: boolean; revoked: boolean; addedAt?: string; url: string }[] }
 type Versions = { versions: { version: number; at: string; note?: string; current?: boolean }[] }
-type Loaded = { sends: Send[]; deck: DeckNumbers | null; links: Record<string, string>; expireAt: string | null; versions: Versions['versions']; errors: string[] }
+type Loaded = { sends: Send[]; deck: { numbers: DeckNumbers; List: typeof DeckReaderList } | null; links: Record<string, string>; expireAt: string | null; versions: Versions['versions']; errors: string[] }
 
 const QUIET_DAYS = 3
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -99,10 +100,13 @@ export function OwnerPanel({ view, phone, vars, onClose, onCopy, onShareSettings
     const page = { id: view.id, title: view.title, url: view.url }
     const now = new Date().toISOString()
     const sends = v.ok ? v.json.recipients.map((s) => sendOfSummary({ quietDays: QUIET_DAYS }, page, s, added.get(s.rid)?.addedAt ?? s.sentAt ?? now)) : []
+    // The screen for a deck's numbers comes only here, for this script is in every page that has a menu.
+    const numbers = v.ok && sends.length ? v.json.deck : undefined
+    const List = numbers ? await import('../owner/deck-reader-list.js').then((m) => m.DeckReaderList, () => null) : null
     setData({
-      sends, deck: v.ok && v.json.deck && sends.length ? v.json.deck : null, links: Object.fromEntries([...added].map(([rid, x]) => [rid, x.url])), expireAt: listing?.expireAt ?? null,
+      sends, deck: numbers && List ? { numbers, List } : null, links: Object.fromEntries([...added].map(([rid, x]) => [rid, x.url])), expireAt: listing?.expireAt ?? null,
       versions: h.ok ? h.json.versions : [],
-      errors: [!v.ok && view.perReader ? `Readers: ${v.error}` : '', !h.ok ? `Versions: ${h.error}` : ''].filter(Boolean),
+      errors: [!v.ok && view.perReader ? `Readers: ${v.error}` : '', !h.ok ? `Versions: ${h.error}` : '', numbers && !List ? 'The numbers for each slide did not load. Close this and open it again.' : ''].filter(Boolean),
     })
   }, [view.id, view.title, view.url, view.perReader])
 
@@ -193,7 +197,7 @@ export function OwnerPanel({ view, phone, vars, onClose, onCopy, onShareSettings
 
         <div style={section} data-owner-readers>
           <p style={legend}>{data ? `Readers (${data.sends.length})` : 'Readers'}</p>
-          {!data ? <p style={muted}>Reading the hub…</p> : deck ? <DeckReaderList deck={deck} sends={data.sends} theme={theme} level="h3" actions={actions} /> : data.sends.length ? (
+          {!data ? <p style={muted}>Reading the hub…</p> : deck ? <deck.List deck={deck.numbers} sends={data.sends} theme={theme} level="h3" actions={actions} /> : data.sends.length ? (
             <ul className="grid gap-3" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
               {data.sends.map((s) => <ReaderCard key={s.rid} s={s} theme={theme}>{actions(s)}</ReaderCard>)}
             </ul>
