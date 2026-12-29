@@ -15,7 +15,9 @@ export function bannerLines({ name, email, reason, owner }: { name: string | nul
   }
 }
 
-export function ConfidentialBanner(props: { name: string | null; email: string; reason: string; owner: string; brand: BrandPack; signOutUrl: string }) {
+type BannerProps = { name: string | null; email: string; reason: string; owner: string; signOutUrl: string }
+
+export function ConfidentialBanner(props: BannerProps & { brand: BrandPack }) {
   const l = bannerLines(props)
   return (
     <aside
@@ -29,6 +31,22 @@ export function ConfidentialBanner(props: { name: string | null; email: string; 
         {l.record} Not you? <a href={props.signOutUrl} className="underline">Use a different account</a>.
       </p>
     </aside>
+  )
+}
+
+/** The same banner on a deck: one thin line over every slide, which opens on the rest of its words. A
+ *  long name is cut, never what the line says. */
+export function ConfidentialLine(props: BannerProps) {
+  const l = bannerLines(props)
+  const says = ' is confidential.'
+  return (
+    <details data-deck-notice="" data-nospeak>
+      <summary><b>{l.lead.slice(0, -says.length)}</b><span>{says}</span></summary>
+      <div>
+        <p>{l.why} {l.rule}</p>
+        <p>{l.record} Not you? <a href={props.signOutUrl}>Use a different account</a>.</p>
+      </div>
+    </details>
   )
 }
 

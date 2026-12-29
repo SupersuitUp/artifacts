@@ -10,9 +10,26 @@ const NUMBER = 'display:inline-grid;place-items:center;font-family:var(--body);f
 
 const EVERY_DECK = `
 [data-deck]{--bg:var(--a-ground);--fg:var(--a-ink);--accent:var(--a-accent);--line:var(--a-line);--card:var(--a-surface);--soft:color-mix(in srgb,var(--a-ink) 70%,var(--a-ground));--on-accent:var(--a-on-accent);--ease:cubic-bezier(.22,.8,.24,1);background:var(--bg);color:var(--fg);font:400 17px/1.5 var(--body);overflow-wrap:break-word;-webkit-tap-highlight-color:transparent}
+[data-artifact-theme="light"] [data-deck]{--card:color-mix(in srgb,#fff 80%,var(--a-ground))}
+@media (prefers-color-scheme:light){[data-artifact-theme="system"] [data-deck]{--card:color-mix(in srgb,#fff 80%,var(--a-ground))}}
 [data-deck] *,[data-deck] ::before,[data-deck] ::after{box-sizing:border-box}
 [data-deck] :focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:6px}
 [data-deck] .s:focus{outline:none}
+[data-page-menu-button]::after{content:"";position:absolute;inset:-5px;border-radius:50%}
+[data-deck] [data-deck-notice]{margin:0;background:var(--card);border-bottom:1px solid var(--line);font-size:13px;line-height:20px;color:var(--fg)}
+[data-deck] p[data-deck-notice],[data-deck] [data-deck-notice]>summary{position:relative;height:30px;padding:5px 60px 5px clamp(12px,2vw,24px);white-space:nowrap}
+[data-deck] [data-deck-notice]>summary{display:flex;font-weight:600;cursor:pointer;list-style:none}
+[data-deck] [data-deck-notice]>summary b{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+[data-deck] [data-deck-notice]>summary span{flex:none;white-space:pre}
+[data-deck] [data-deck-notice]>summary span::after{content:"";display:inline-block;width:.42em;height:.42em;margin:0 0 .22em .6em;border:solid;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+[data-deck] [data-deck-notice][open]>summary span::after{transform:rotate(225deg);margin-bottom:0}
+[data-deck] [data-deck-notice]>summary::after,[data-deck] p[data-deck-notice] a::after{content:"";position:absolute;inset:0 0 -14px}
+[data-deck] p[data-deck-notice] a{position:relative;text-decoration:underline;text-underline-offset:2px}
+[data-deck] p[data-deck-notice] a::after{inset:-5px -8px -19px}
+[data-deck] [data-deck-notice]>div{padding:4px clamp(12px,2vw,24px) 14px;max-width:62em;font-size:14px;line-height:1.5}
+[data-deck] [data-deck-notice]>div p{margin:0}
+[data-deck] [data-deck-notice]>div p+p{margin-top:.6em;color:var(--soft)}
+[data-deck] [data-deck-notice]>div a{text-decoration:underline;text-underline-offset:2px}
 [data-deck] #stage{container-type:inline-size;background:var(--bg)}
 [data-deck] .s{position:relative;padding:clamp(24px,7cqh,80px) clamp(24px,7cqw,120px);break-inside:avoid}
 [data-deck] .s+.s{border-top:1px solid var(--line)}
@@ -80,7 +97,7 @@ const EVERY_DECK = `
 }
 
 [data-deck] a.artifact-claim{color:inherit;text-decoration:none;background:linear-gradient(var(--accent),var(--accent)) 0 94%/100% 1.5px no-repeat;-webkit-box-decoration-break:clone;box-decoration-break:clone;transition:background-size .3s,background-color .2s}
-[data-deck] a.artifact-claim:hover,[data-deck] a.artifact-claim[data-open]{background-size:100% 100%;background-image:linear-gradient(color-mix(in srgb,var(--accent) 18%,transparent),color-mix(in srgb,var(--accent) 18%,transparent))}
+[data-deck] a.artifact-claim:hover,[data-deck] a.artifact-claim[data-open]{background-size:100% 1.05em;background-image:linear-gradient(color-mix(in srgb,var(--accent) 18%,transparent),color-mix(in srgb,var(--accent) 18%,transparent))}
 [data-deck] .artifact-claim-n{${NUMBER};vertical-align:super;font-size:clamp(13px,.34em,22px);margin-left:.3em;transition:transform .25s var(--ease)}
 [data-deck] .artifact-claim-n::after{content:attr(data-run);margin:0;font-size:1em;line-height:1;vertical-align:baseline;color:inherit}
 [data-deck] a.artifact-claim:hover .artifact-claim-n{transform:scale(1.14)}
@@ -107,6 +124,11 @@ const EVERY_DECK = `
 [data-deck] [data-claim-body] .chat{font-size:1em}
 `
 
+// The line over a deck that is confidential, or seen as a reader. The page menu's button and its list
+// stand under it.
+const NOTICE = 'html[data-deck-on] [data-deck]>[data-deck-notice]'
+const NOTED = 'html[data-deck-on]:has([data-deck]>[data-deck-notice])'
+
 // The wide bar, and the bar of two rows on a phone. Every control is 44 high: on a phone the scrub bar
 // reaches up over the edge of the slide, so that its row can stay thin.
 const BAR = 'html[data-deck-on] [data-deck]>footer'
@@ -121,11 +143,18 @@ html[data-deck-on],html[data-deck-on] body{height:100%;overflow:hidden;overscrol
 html[data-deck-on] body{margin:0}
 html[data-deck-on] [data-brand-ground],html[data-deck-on] .min-h-screen{min-height:0}
 html[data-deck-on] [data-deck]{position:fixed;inset:0;z-index:1;display:flex;flex-direction:column}
-html[data-deck-on]:has([data-deck-room][data-deep]) [data-page-menu-button]{visibility:hidden}
+html[data-deck-on]:has([data-deck-room][data-deep]) [data-page-menu-button],html[data-deck-on]:has([data-deck-notice][open]) [data-page-menu-button]{visibility:hidden}
+${NOTICE}{flex:none;position:relative;z-index:6;margin-top:env(safe-area-inset-top,0px)}
+${NOTICE}>div{position:absolute;top:100%;left:0;right:0;max-width:none;max-height:60vh;overflow:hidden auto;overscroll-behavior:contain;background:var(--card);border-bottom:1px solid var(--line);box-shadow:0 20px 40px -24px #0006}
+${NOTICE}~[data-deck-room]{--top:0px}
+${NOTED} [data-page-menu-button]{top:calc(env(safe-area-inset-top,0px) + 38px)!important}
+@media (min-width:640px){
+${NOTED} [data-page-menu]{top:calc(env(safe-area-inset-top,0px) + 82px)!important}
+}
 ${ROOM}{flex:1;min-height:0;display:flex;position:relative;overflow:hidden;overflow:clip}
 ${ROOM}>.footnotes{display:none}
 html[data-deck-on] [data-deck] #stage{flex:1;min-width:0;position:relative;container-type:size;transition:transform .45s var(--ease),filter .45s}
-${SLIDE}{position:absolute;inset:0;display:none;flex-direction:column;justify-content:safe center;border:0;overflow:hidden auto;overscroll-behavior:contain;padding-top:max(calc(56px + env(safe-area-inset-top,0px)),min(7cqh,80px))}
+${SLIDE}{position:absolute;inset:0;display:none;flex-direction:column;justify-content:safe center;border:0;overflow:hidden auto;overscroll-behavior:contain;padding-top:max(calc(56px + var(--top,env(safe-area-inset-top,0px))),min(7cqh,80px))}
 ${SLIDE}.on{display:flex;animation:deck-in .5s var(--ease)}
 html[data-deck-on] [data-deck] #stage[data-back]>.s.on{animation-name:deck-in-back}
 ${SLIDE}[data-picture]{justify-content:safe flex-end}

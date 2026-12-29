@@ -76,13 +76,15 @@ const firstSlideCss = (names: string[]) =>
   `@media screen{${names.map((n) => `html[data-deck-on="${n}"] #stage:not(:has(>.s.on))>[data-slide="${n}"]`).join(',')}{display:flex}}`
 
 /** `children` is the body as `ArtifactMarkdown` draws it with its `deck` prop. Without a `player` nothing
- *  could turn a slide, so the whole deck is shown in order. */
-export function DeckView({ page, places, children, player, brand }: { page: DeckPage; places: Place[]; children: ReactNode; player: ReactNode; brand: BrandPack }) {
+ *  could turn a slide, so the whole deck is shown in order. `notice` is what a reader must see on every
+ *  slide, marked `data-deck-notice`: one thin line above the stage. */
+export function DeckView({ page, places, children, player, brand, notice }: { page: DeckPage; places: Place[]; children: ReactNode; player: ReactNode; brand: BrandPack; notice?: ReactNode }) {
   const names = places.map((p) => p.id)
   return (
     <div data-deck={page.id} lang={page.lang} style={{ '--display': brand.type.display, '--body': brand.type.body } as CSSProperties}>
       {player ? <script dangerouslySetInnerHTML={{ __html: startScript(names) }} /> : null}
       <style dangerouslySetInnerHTML={{ __html: DECK_CSS + (player ? firstSlideCss(names) : '') }} />
+      {notice}
       <div data-deck-room="">{children}</div>
       {player}
     </div>

@@ -16,6 +16,9 @@ export const COVER = 'cover'
 export const PLACE_NAME = /^[a-z][a-z0-9-]{0,47}$/
 export const PLACE = /^[a-z][a-z0-9-]{0,47}(?:\/[a-z][a-z0-9-]{0,47})?$/
 const MAX_NAME_CHARS = 48
+/** The ids a deck's page already uses. The player finds its controls by them, so no slide and no claim
+ *  may be called one: deck.js reads the first eight, and the analytics the last. */
+export const RESERVED_NAMES: readonly string[] = ['bar', 'blank', 'dots', 'next', 'no', 'prev', 'scrub', 'stage', 'artifact-narration-root']
 
 /** `n` starts at 1 on each slide; `run` runs straight through the page. `text` is the claim page's words, for search. */
 export type Claim = { id: string; n: number; run: number; words: string; title: string; text: string; asks: string[]; notes: string[] }
@@ -245,7 +248,7 @@ function findMissing(tree: Root, record: Typed) {
 function nameFrom(words: string): string {
   const slug = words.normalize('NFKD').replace(/\p{M}/gu, '').trim().toLowerCase().replace(/_/g, '-').replace(/[^a-z0-9\s-]/g, '').replace(/\s/g, '-')
   if (!/[a-z0-9]/.test(slug)) return 'section'
-  return PLACE_NAME.test(slug) ? slug : `s-${slug}`.slice(0, MAX_NAME_CHARS)
+  return PLACE_NAME.test(slug) && !RESERVED_NAMES.includes(slug) ? slug : `s-${slug}`.slice(0, MAX_NAME_CHARS)
 }
 
 function untaken(base: string, taken: ReadonlySet<string>): string {
@@ -375,14 +378,18 @@ export function deckProblems(markdown: string, page: { title: string }, offset =
     else byName.set(s.name, s)
   }
 
-  for (const h of headingsIn(tree, claimPagesIn(tree, typed))) {
+  const claimed = claimPagesIn(tree, typed)
+  for (const h of headingsIn(tree, claimed)) {
     const name = nameOf(h)
+    if (name && RESERVED_NAMES.includes(name)) out.push(`${lineOf(h)}: the name {#${name}} is one the deck uses for its own controls. Give this heading another, like {#s-${name}}.`)
     const same = name && !slides.some((s) => s.heading === h) && slides.find((s) => s.place.id === name)
     if (same) out.push(`${lineOf(h)}: the heading "${tidy(say(h, typed))}" is named {#${name}}, which is the address of ${called(same)}. Give it another name.`)
   }
 
   const opened = new Set<string>()
   const walked = new Set<string>()
+  const named = new Set<string>()
+  const plain = new Set<string>()
   for (const s of slides) {
     const said = new Set<string>()
     const check = (nodes: readonly Nodes[], onSlide: boolean) => {
@@ -393,6 +400,15 @@ export function deckProblems(markdown: string, page: { title: string }, offset =
           if (m.missing) out.push(`${called(s)}: the claim [^${m.label}] has no page behind it. Write one that starts with [^${m.label}]: at the end of the file.`)
           else if (m.noName) out.push(`${called(s)}: the claim [^${m.label}] needs a name that can be part of an address: lowercase letters, digits and dashes, starting with a letter, at most ${MAX_NAME_CHARS} characters.`)
           if (m.missing || m.noName) said.add(m.id)
+        }
+        if (m.words && !m.missing && RESERVED_NAMES.includes(m.id) && !named.has(m.id)) {
+          named.add(m.id)
+          out.push(`line ${m.line + offset}: the claim [^${m.label}] has a name the deck uses for its own controls. Give it another, like [^s-${m.id}].`)
+        }
+        // The list a plain footnote leads to is behind the slides, where nobody can read it.
+        if (!m.words && !m.missing && !m.noName && !m.holdsMark && !claimed.has(m.id) && !named.has(m.id)) {
+          named.add(m.id)
+          plain.add(`line ${m.line + offset}: the footnote [^${m.label}] would open nothing on a deck. Write it as a claim, with the words it is about in brackets and a name: [some words][^name].`)
         }
         // A claim is opened from a slide. One written inside another claim's page opens nothing there.
         if (onSlide || !m.words) opened.add(m.id)
@@ -405,7 +421,7 @@ export function deckProblems(markdown: string, page: { title: string }, offset =
     check(s.nodes, true)
   }
 
-  const claimed = claimPagesIn(tree, typed)
+  out.push(...plain)
   const firsts = new Map<string, FootnoteDefinition>()
   for (const p of pages) {
     const label = p.label ?? p.identifier

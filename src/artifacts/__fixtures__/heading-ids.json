@@ -12,5 +12,15 @@
   { "heading": "日本", "id": "section" },
   { "heading": "???", "id": "section" },
   { "heading": "Why us {#why}", "id": "why" },
+  { "heading": "Next", "id": "s-next" },
+  { "heading": "No?", "id": "s-no" },
+  { "heading": "Prev", "id": "s-prev" },
+  { "heading": "Stage", "id": "s-stage" },
+  { "heading": "Bar", "id": "s-bar" },
+  { "heading": "Dots", "id": "s-dots" },
+  { "heading": "Scrub", "id": "s-scrub" },
+  { "heading": "Blank", "id": "s-blank" },
+  { "heading": "Artifact narration root", "id": "s-artifact-narration-root" },
+  { "heading": "Next steps", "id": "next-steps" },
   { "heading": "A heading of more than forty-eight characters is cut", "id": "s-a-heading-of-more-than-forty-eight-characters-" }
 ]

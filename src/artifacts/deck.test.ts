@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { claimAt, deckProblems, headingName, placesOf, PLACE_NAME } from './deck.js'
+import { claimAt, deckProblems, headingName, placesOf, PLACE_NAME, RESERVED_NAMES } from './deck.js'
 import { headingsOf } from './widgets.js'
 
 const DECK = `Words on the cover.
@@ -215,7 +215,7 @@ describe('deckProblems', () => {
   it('refuses brackets that hold another mark', () => {
     for (const id of ['1', 'x']) {
       const r = deckProblems(`Hi.\n\n[one[^b] two][^${id}]\n\n[^${id}]: x\n\n[^b]: y\n`, page, 1)
-      expect(r).toEqual([`line 4: the words in brackets before [^${id}] hold another mark, so they would open nothing. Take the other mark out of the brackets.`])
+      expect(r).toEqual([`line 4: the words in brackets before [^${id}] hold another mark, so they would open nothing. Take the other mark out of the brackets.`, expect.stringMatching(/^line 4: the footnote \[\^b\] would open nothing/)])
     }
   })
   it.each(['{# why}', '{ #why}', '{ #why }', '{ # why }'])('refuses a name with a space in it, %s', (name) => {
@@ -241,8 +241,23 @@ describe('deckProblems', () => {
   it('leaves alone a mark shown as code or typed with a backslash', () => {
     expect(deckProblems('Type `[^x]` or \\[^y].', page)).toEqual([])
   })
-  it('counts a plain footnote as used, and says where a page nobody opens is in the file', () => {
-    expect(deckProblems('Hi.[^1]\n\n[^1]: A note.\n', page)).toEqual([])
+  it('refuses a name that one of the player\'s own controls has, on a slide, a smaller heading or a claim', () => {
+    for (const name of RESERVED_NAMES) {
+      expect(deckProblems(`Hi.\n\n## A {#${name}}`, page, 2)).toEqual([`line 5: the name {#${name}} is one the deck uses for its own controls. Give this heading another, like {#s-${name}}.`])
+      expect(deckProblems(`Hi.\n\n## A\n\n### B {#${name}}`, page)).toEqual([expect.stringMatching(/^line 5: the name \{#/)])
+      expect(deckProblems(`Hi.\n\n[w][^${name}] and [v][^${name}]\n\n[^${name}]: x\n`, page, 2)).toEqual([`line 5: the claim [^${name}] has a name the deck uses for its own controls. Give it another, like [^s-${name}].`])
+    }
+    expect(deckProblems('## Next\n\n[w][^a]\n\n[^a]:\n    ### B {#next}\n', page)).toEqual([])
+  })
+  it('refuses a plain footnote, whose words nobody could open, on a slide or in a claim\'s page', () => {
+    const says = (n: number, id = '1') => `line ${n}: the footnote [^${id}] would open nothing on a deck. Write it as a claim, with the words it is about in brackets and a name: [some words][^name].`
+    expect(deckProblems('Hi.[^1] Again.[^1]\n\n[^1]: A note.\n', page, 3)).toEqual([says(4)])
+    expect(deckProblems('Hi.\n\nA word.[^why]\n\n[^why]: A note.\n', page)).toEqual([says(3, 'why')])
+    expect(deckProblems('[w][^a]\n\n[^a]: So.[^1]\n\n[^1]: A note.\n', page)).toEqual([says(3)])
+    // With no words of its own, a mark of a page that is a claim's opens that page.
+    expect(deckProblems('[w][^a] and more.[^a]\n\n[^a]: So.\n', page)).toEqual([])
+  })
+  it('says where a page nobody opens is in the file', () => {
     expect(deckProblems('Hi.\n\n[^lost]: x\n', page, 5)).toEqual(['line 8: no slide opens the page [^lost]. Put [some words][^lost] on a slide, or take the page out.'])
   })
 })

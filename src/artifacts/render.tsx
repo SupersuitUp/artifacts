@@ -25,7 +25,7 @@ import { Checklist } from '../widgets/checklist.js'
 import { AskFence, type AskCtx } from '../widgets/ask-card.js'
 import { embedSrc, isEmbedKind, parseEmbedFence, type EmbedKind } from './simulator.js'
 import { readerMarkdown, WIDGET_FENCES } from './hidden-comments.js'
-import { placesOf, remarkNames, type Place } from './deck.js'
+import { placesOf, remarkNames, RESERVED_NAMES, type Place } from './deck.js'
 import { CLAIM_CSS, CLAIM_PAGES, remarkClaims } from './claims-remark.js'
 import { remarkSlides } from './slides-remark.js'
 import { deckComponents, type DeckPage } from './deck-view.js'
@@ -663,7 +663,7 @@ export function ArtifactMarkdown({
   const places = deck || /\]\[\^/.test(markdown) ? listed ?? placesOf(written, { title: deck?.title ?? '' }) : []
   const claims = places.some((p) => p.claims.length > 0)
   // A slide's address is its section's, so nothing else on a deck may have it.
-  const headings = headingsOf(markdown, { format }).filter((h) => !deck || !places.some((p) => p.id === h.slug))
+  const headings = headingsOf(markdown, { format }).filter((h) => !deck || !(RESERVED_NAMES.includes(h.slug) || places.some((p) => p.id === h.slug)))
   // A deck takes no comments on its blocks.
   const blocks = deck ? new Map<number, string>() : blocksOf(markdown)
   const block: BlockAttr = (node) => {

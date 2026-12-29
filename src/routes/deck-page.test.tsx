@@ -12,6 +12,8 @@ import { memoryArtifactStore, testConfig } from './test-config.js'
 import { placesOf } from '../artifacts/deck.js'
 import { memoryRecipientsStore } from '../artifacts/recipients-store.js'
 import { ridSig } from '../artifacts/recipients.js'
+import { GRANT_COOKIE, mintGrant, type Reader } from '../artifacts/reader.js'
+import type { ReadersStore } from '../artifacts/readers-store.js'
 import type { ArtifactRecord } from '../artifacts/store.js'
 
 const ID = 'dckc2345'
@@ -86,6 +88,36 @@ describe('a deck on a host that shows decks', () => {
     const secret = 's'.repeat(40)
     const html = await serve({ links: 'per-reader' }, { r: `${ana.rid}.${ridSig(secret, ID, ana.rid)}` }, { recipients, recipientSecret: () => secret, readHeader: async () => 'a browser' })
     expect(parse(html).querySelector('#cover [data-for-reader]')!.textContent).toBe('For Ana: Start with the second slide.')
+  })
+  const as = (who: Reader): Partial<ArtifactRoutesConfig> => ({
+    readerSecret: () => 'rs', ownerEmail: 'dana@example.com', owner: 'Dana', readCookie: async (n: string) => (n === GRANT_COOKIE ? mintGrant('rs', who) : undefined),
+    readers: { allowList: async () => [{ email: 'ana@example.com', name: 'Ana', reason: 'Dana shared it with you' }], acknowledged: async () => true, flag: async () => {}, touchSession: async () => {} } as unknown as ReadersStore,
+  })
+  const ana: Reader = { uid: 'u1', email: 'ana@example.com', name: 'Ana Ruiz', member: false }
+  const dana: Reader = { uid: 'u2', email: 'dana@example.com', name: 'Dana', member: true }
+  it('says a confidential one is, inside the deck, once, with everything the banner says', async () => {
+    const html = await serve({ access: 'freedom' }, {}, as(ana))
+    const d = parse(html)
+    const line = d.querySelector('[data-deck] > [data-deck-notice]')!
+    expect(line.querySelector('summary')!.textContent).toBe('Ana, this is confidential.')
+    expect(line.textContent).toMatch(/You are reading it because Dana shared it with you\..*Do not share.*recorded under ana@example\.com/)
+    expect(line.querySelector('a')!.textContent).toBe('Use a different account')
+    expect(words(html).match(/is confidential/g)).toHaveLength(1)
+    // As one page it has the banner every page has.
+    const one = parse(await serve({ access: 'freedom' }, { view: 'page' }, as(ana)))
+    expect(one.querySelector('[data-deck-notice]')).toBeNull()
+    expect(one.querySelector('aside')!.textContent).toContain('Ana, this is confidential.')
+  })
+  it('tells its owner they are viewing it as a reader, inside the deck, once', async () => {
+    for (const over of [{}, { links: 'per-reader' as const }]) {
+      const d = parse(await serve(over, { as: 'reader' }, as(dana)))
+      expect(d.querySelectorAll('[data-viewing-as-reader]')).toHaveLength(1)
+      const line = d.querySelector('[data-deck] > [data-deck-notice][data-viewing-as-reader]')!
+      expect(line.textContent).toBe('Viewing as a reader · Back to your view')
+      expect(line.className).not.toContain('fixed')
+      expect(line.querySelector('a')!.getAttribute('href')).toBe(`/${ID}`)
+      expect(parse(await serve(over, {}, as(dana))).querySelector('[data-deck-notice]')).toBeNull()
+    }
   })
   it('a past version of it is an ordinary page', async () => {
     const store = { ...memoryArtifactStore([{ ...rec, version: 2 }]), version: async () => ({ version: 1, at: '2026-10-11T00:00:00.000Z', markdown }) }

@@ -55,7 +55,7 @@ import {
 import { FLAG_KINDS, summarize, type FlagKind, type ReadersStore } from '../artifacts/readers-store.js'
 import { readSecondsFor, wordCount, type ReaderEvent } from '../artifacts/read-alerts.js'
 import type { ResolveEvent } from '../artifacts/resolve-digest.js'
-import { AckDoor, ConfidentialBanner, NO_PRINT_CSS, NotAllowedDoor, SignInDoor, Watermark, ackText } from '../artifacts/confidential.js'
+import { AckDoor, ConfidentialBanner, ConfidentialLine, NO_PRINT_CSS, NotAllowedDoor, SignInDoor, Watermark, ackText } from '../artifacts/confidential.js'
 import { ARTIFACT_ID_RE } from './ids.js'
 import { Fragment } from 'react'
 import { ogLocale } from '../artifacts/language.js'
@@ -285,6 +285,14 @@ function ViewingAsReader({ back }: { back: string }) {
     </div>
   )
 }
+
+/** The same bar on a deck: a thin line over every slide (deck-view.tsx). */
+function ViewingDeckAsReader({ back }: { back: string }) {
+  return <p data-viewing-as-reader data-deck-notice="" data-nospeak>Viewing as a reader · <a href={back}>Back to your view</a></p>
+}
+
+/** Is this drawn as slides? A deck covers the screen, so what must be seen over it goes inside it. */
+const isDeck = (a: { format?: string }) => a.format === 'deck'
 
 export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   const { store: kept, siteUrl } = config
@@ -715,7 +723,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     if (!stored) notFound()
     const a = await asAsked(stored, searchParams, n)
     const { pack, brand } = lookOf(a)
-    const render = (top: boolean, reader: Reader | null, untracked = false) => (n === null ? Body(a, { top, reader, untracked }) : VersionBody(a, n, { top, reader }))
+    const render = (top: boolean, reader: Reader | null, untracked = false, notice?: React.ReactNode) => (n === null ? Body(a, { top, reader, untracked, notice }) : VersionBody(a, n, { top, reader }))
     if (a.access) return GatedPage(a, id, render, n)
     const broadcast = kindOf(a) === 'broadcast'
     const isFile = kindOf(a) === 'file'
@@ -741,8 +749,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         const markdown = await media(a.markdown)
         const viewer = wantsReaderView(sp) ? null : me
         const page = isFile ? await FilePage(a, { reader: viewer, bot, untracked: true })
-          : broadcast ? await BroadcastCard({ ...a, markdown }, { reader: viewer, bot, untracked: true }) : await Body({ ...a, markdown }, { top: true, reader: viewer, untracked: true })
-        return <BrandGround pack={pack} mode={a.theme}>{viewer ? null : <ViewingAsReader back={pagePath(id)} />}{page}</BrandGround>
+          : broadcast ? await BroadcastCard({ ...a, markdown }, { reader: viewer, bot, untracked: true }) : await Body({ ...a, markdown }, { top: true, reader: viewer, untracked: true, notice: viewer ? null : <ViewingDeckAsReader back={pagePath(id)} /> })
+        return <BrandGround pack={pack} mode={a.theme}>{viewer || isDeck(a) ? null : <ViewingAsReader back={pagePath(id)} />}{page}</BrandGround>
       }
       const secret = usableSecret(config.recipientSecret?.())
       const g = await perReaderGate({ id, param, cookie: await readCookie(ridCookieName(id)).catch(() => undefined), secret, recipients: config.recipients })
@@ -828,7 +836,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     // rendered for no one signed in, with a bar back to their own view. Anyone else asking gets the
     // page they already get.
     const asReader = isAdmin(reader) && wantsReaderView(sp)
-    const page = await render(true, asReader ? null : reader, asReader)
+    const back = n === null ? pagePath(id) : `${pagePath(id)}/v/${n}`
+    const page = await render(true, asReader ? null : reader, asReader, asReader ? <ViewingDeckAsReader back={back} /> : null)
     // The count is readers': never the owner or an admin looking at their own page, never a link
     // preview fetching it to draw a card (the same list the per-reader page uses).
     if (n === null && !isAdmin(reader)) {
@@ -838,7 +847,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     return (
       <BrandGround pack={pack} mode={a.theme}>
         {remember ? <script dangerouslySetInnerHTML={{ __html: remember }} /> : null}
-        {asReader ? <ViewingAsReader back={n === null ? pagePath(id) : `${pagePath(id)}/v/${n}`} /> : null}
+        {asReader && !isDeck(a) ? <ViewingAsReader back={back} /> : null}
         {page}
       </BrandGround>
     )
@@ -846,7 +855,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
 
   /** A page with `access:`. The body is rendered only after the reader is known and allowed;
    *  everyone else gets the title, the summary, and a door. */
-  async function GatedPage(a: Rec, id: string, render: (top: boolean, reader: Reader | null, untracked?: boolean) => Promise<React.ReactNode>, n: number | null) {
+  async function GatedPage(a: Rec, id: string, render: (top: boolean, reader: Reader | null, untracked?: boolean, notice?: React.ReactNode) => Promise<React.ReactNode>, n: number | null) {
     const { pack, brand } = lookOf(a)
     const here = n === null ? pageUrl(id) : `${pageUrl(id)}/v/${n}`
     const readCookie = config.readCookie ?? defaultReadCookie
@@ -896,7 +905,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         </BrandGround>
       )
     }
-    const page = await render(false, r)
+    const banner = { name: firstName(r, allow), email: r.email, reason: d.reason, owner, signOutUrl: switchUrl(id) }
+    const page = await render(false, r, false, <ConfidentialLine {...banner} />)
     // Readers only: the owner and admins open every gated page and are never its audience.
     if (n === null && !isAdmin(r)) void store.bumpViews(id)
     return (
@@ -905,9 +915,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         <Watermark email={r.email} />
         {/* Padding, never a margin: a top margin here collapses through the ground and leaves a
             white strip above the page (seen live 2026-09-24). */}
-        <div className="px-6 pt-20 sm:pt-24">
-          <ConfidentialBanner name={firstName(r, allow)} email={r.email} reason={d.reason} owner={owner} brand={brand} signOutUrl={switchUrl(id)} />
-        </div>
+        {isDeck(a) ? null : <div className="px-6 pt-20 sm:pt-24"><ConfidentialBanner {...banner} brand={brand} /></div>}
         {page}
         <ReaderWatch artifactId={id} endpoint="/api/reader/track" accent={brand.accent} />
       </BrandGround>
@@ -1144,7 +1152,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
 
   /** A page that says `format: deck`, on a host that shows decks: one slide at a time. It keeps the page
    *  menu, the quiet view and the analytics, and has no contents list, no comments and no audio player. */
-  async function DeckBody(a: Rec, { reader, perReader, untracked = false }: { reader: Reader | null; untracked?: boolean; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; token: string } }) {
+  async function DeckBody(a: Rec, { reader, perReader, untracked = false, notice }: { reader: Reader | null; untracked?: boolean; notice?: React.ReactNode; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; token: string } }) {
     const { pack, brand } = lookOf(a)
     // The one list of the deck's places. It holds the presenter's notes, so it stays on the server.
     const places = placesOf(a.markdown, a)
@@ -1153,7 +1161,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
       <>
         <Menu a={a} reader={reader} perReader={perReader} history={await historyOf(a.id)} viewing={a.version ?? (a.versions?.length ?? 0) + 1}
           settings={await settingsFor(a, reader)} source={isAdmin(reader) ? sourceOf(a.id, a, a.markdown) : null} />
-        <DeckView page={page} places={places} brand={brand} player={null}>
+        <DeckView page={page} places={places} brand={brand} player={null} notice={notice}>
           <ArtifactMarkdown lang={a.lang} format={a.format}
             markdown={readerMarkdown(a.markdown)}
             places={places}
@@ -1177,9 +1185,9 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   }
 
   /** The page itself, shared by open and gated pages. */
-  async function Body(a: Rec, { top, reader, perReader, untracked = false }: { top: boolean; reader: Reader | null; untracked?: boolean; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; forwarded?: boolean; closesAt: string | null; token: string } }) {
+  async function Body(a: Rec, { top, reader, perReader, untracked = false, notice }: { top: boolean; reader: Reader | null; untracked?: boolean; notice?: React.ReactNode; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; forwarded?: boolean; closesAt: string | null; token: string } }) {
     if (kindOf(a) === 'voice-ecard' && a.voiceEcard) return VoiceEcardBody(a, { reader, perReader, untracked })
-    if (a.format === 'deck') return DeckBody(a, { reader, perReader, untracked })
+    if (isDeck(a)) return DeckBody(a, { reader, perReader, untracked, notice })
     const { pack, brand } = lookOf(a)
     let words: WordTiming[] = []
     if (a.narration && a.timings) {

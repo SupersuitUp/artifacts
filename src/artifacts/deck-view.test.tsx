@@ -4,7 +4,7 @@ import { freedomDefault } from '../brand/pack.js'
 import { ArtifactMarkdown } from './render.js'
 import { DeckView } from './deck-view.js'
 import { DECK_CSS } from './deck-css.js'
-import { placesOf } from './deck.js'
+import { placesOf, RESERVED_NAMES } from './deck.js'
 
 const page = { id: 'abcd2345', title: 'What it is', summary: 'Tap any number.', lang: 'en' }
 type Page = typeof page & { subtitle?: string; cover?: string }
@@ -142,6 +142,33 @@ describe('the deck around its slides', () => {
     const places = placesOf(md, page)
     expect(renderToStaticMarkup(<DeckView page={page} places={places} brand={freedomDefault} player={null}><p /></DeckView>)).not.toMatch(/<script/)
   })
+  it('gives nothing on it the id of one of the player\'s own controls', () => {
+    const d = dom('## Next\n\n### Scrub\n\n## Stage\n\n### No')
+    for (const name of RESERVED_NAMES) expect(d.querySelectorAll(`[id="${name}"]`)).toHaveLength(name === 'stage' ? 1 : 0)
+    expect(d.getElementById('stage')!.tagName).toBe('DIV')
+  })
+  it('puts what a reader must see on every slide over the stage, inside the deck', () => {
+    const places = placesOf(md, page)
+    const d = new DOMParser().parseFromString(renderToStaticMarkup(<DeckView page={page} places={places} brand={freedomDefault} player={<footer />} notice={<p data-deck-notice>Confidential</p>}><p /></DeckView>), 'text/html')
+    expect(d.querySelector('[data-deck] > [data-deck-notice]')!.nextElementSibling!.hasAttribute('data-deck-room')).toBe(true)
+  })
+  it('has cards nearly white on a light page, for any brand, with words that read on them', () => {
+    const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+    const mix = (a: number[], b: number[], share: number) => a.map((x, i) => x * share + b[i] * (1 - share))
+    const light = (c: number[]) => { const [r, g, b] = c.map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+    const contrast = (a: number[], b: number[]) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
+    const white = Number(/\[data-artifact-theme="light"\] \[data-deck\]\{--card:color-mix\(in srgb,#fff (\d+)%,var\(--a-ground\)\)\}/.exec(DECK_CSS)![1]) / 100
+    const soft = Number(/--soft:color-mix\(in srgb,var\(--a-ink\) (\d+)%,var\(--a-ground\)\)/.exec(DECK_CSS)![1]) / 100
+    expect(DECK_CSS).toMatch(/@media \(prefers-color-scheme:light\)\{\[data-artifact-theme="system"\] \[data-deck\]\{--card:color-mix/)
+    for (const [p, card] of [
+      [freedomDefault.light!, (g: number[]) => mix([255, 255, 255], g, white)], [freedomDefault, (g: number[], i: number[]) => mix(i, g, 0.04)],
+    ] as const) {
+      const [g, i] = [rgb(p.ground), rgb(p.ink)]
+      expect(contrast(i, card(g, i))).toBeGreaterThan(4.5)
+      expect(contrast(mix(i, g, soft), card(g, i))).toBeGreaterThan(4.5)
+    }
+    for (const c of mix([255, 255, 255], rgb(freedomDefault.light!.ground), white)) expect(c).toBeGreaterThan(245)
+  })
   it('hides a slide, hides what is behind claims and fixes itself to the screen only when it is on, and never on paper', () => {
     const screen = /@media screen\{([\s\S]*)\}\/\* screen \*\//.exec(DECK_CSS)![1]
     const always = DECK_CSS.replace(screen, '')
@@ -149,6 +176,15 @@ describe('the deck around its slides', () => {
     const selectors = screen.replace(/@keyframes [\w-]+\{(?:[^{}]*\{[^{}]*\})+\}/g, '').replace(/@(?:media|starting-style)[^{]*\{/g, '').match(/[^{}]+(?=\{)/g)!
     for (const s of selectors) for (const one of s.trim().split(/,(?![^(]*\))/)) expect(one.trim()).toMatch(/^html\[data-deck-on/)
     expect(screen).toMatch(/html\[data-deck-on\],html\[data-deck-on\] body\{height:100%;overflow:hidden;overscroll-behavior:none\}/)
+  })
+  it('tints an open claim no higher than its line, so the line over it keeps its rule', () => {
+    const lines = Number(/\.in :is\(h1,h2\)\{[^}]*line-height:([\d.]+)/.exec(DECK_CSS)![1])
+    const tint = Number(/a\.artifact-claim\[data-open\]\{background-size:100% ([\d.]+)em/.exec(DECK_CSS)![1])
+    expect(tint).toBeLessThan(lines)
+  })
+  it('gives the page menu\'s button a target of 44, and leaves its look', () => {
+    const [, out] = /\[data-page-menu-button\]::after\{content:"";position:absolute;inset:-(\d+)px/.exec(DECK_CSS)!
+    expect(36 - 2 + 2 * Number(out)).toBeGreaterThanOrEqual(44) // from inside its line of 1
   })
   it('wears the brand\'s own faces', () => {
     const style = dom(md).querySelector('[data-deck]')!.getAttribute('style')!
