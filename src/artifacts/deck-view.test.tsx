@@ -227,9 +227,12 @@ describe('the deck around its slides', () => {
   it('hides a slide, hides what is behind claims and fixes itself to the screen only when it is on, and never on paper', () => {
     const screen = /@media screen\{([\s\S]*)\}\/\* screen \*\//.exec(DECK_CSS)![1]
     const always = DECK_CSS.replace(screen, '')
-    expect(always).not.toMatch(/display:none|position:fixed|visibility:hidden|100vh/)
+    // On paper the bar and the ways to close go: nothing a reader reads.
+    const controls = '[data-deck]>footer,[data-deck] :is([data-claim-close],[data-claim-done]){display:none}'
+    expect(always).toContain(controls)
+    expect(always.replace(controls, '')).not.toMatch(/display:none|position:fixed|visibility:hidden|100vh/)
     const selectors = screen.replace(/@keyframes [\w-]+\{(?:[^{}]*\{[^{}]*\})+\}/g, '').replace(/@(?:media|starting-style)[^{]*\{/g, '').match(/[^{}]+(?=\{)/g)!
-    for (const s of selectors) for (const one of s.trim().split(/,(?![^(]*\))/)) expect(one.trim()).toMatch(/^html\[data-deck-on/)
+    for (const s of selectors) for (const one of s.trim().split(/,(?![^(]*\))/)) expect(one.trim()).toMatch(/^html(?:\[data-deck-on|:not\(\[data-deck-on\]\) \[data-deck\]>footer$)/)
     expect(screen).toMatch(/html\[data-deck-on\],html\[data-deck-on\] body\{height:100%;overflow:hidden;overscroll-behavior:none\}/)
   })
   it('keeps the accent under a number\'s white, and has a lighter tone of it for lines and the bar', () => {

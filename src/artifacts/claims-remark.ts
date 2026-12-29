@@ -116,7 +116,7 @@ export function remarkClaims({ places, format, lang }: { places: Place[]; format
     const mark = (at: At, words: Nodes[], called = at.claim.words) => {
       const a = drawn(CLAIM, 'a', {
         className: ['artifact-claim'], href: `#${addressOf(at)}`, dataClaim: at.claim.id, dataSlideOf: at.place.id, ...numbers(at),
-        ariaHasPopup: 'dialog', ariaLabel: say.name(called, format === 'deck' ? at.claim.n : at.claim.run),
+        ariaLabel: say.name(called, format === 'deck' ? at.claim.n : at.claim.run),
       }, unlinked(words)) as Nodes
       addNumber(a as unknown as Parent, drawn('artifactClaimNumber', 'span', { className: ['artifact-claim-n'], ...numbers(at), ariaHidden: 'true' }, []) as Nodes)
       return a

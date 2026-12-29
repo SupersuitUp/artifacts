@@ -45,6 +45,13 @@ describe('a deck on a host that shows decks', () => {
     expect(html).not.toMatch(/say this slowly|handbook|does it break/)
     expect(d.querySelector('[data-artifact-toc]')).toBeNull()
   })
+  it('has its player, with no button for questions until they are taken', async () => {
+    const d = parse(await serve())
+    const bar = d.querySelector('[data-deck]>footer')!
+    expect(bar.querySelector('#no')!.textContent).toBe('1 / 3')
+    expect([...bar.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Back', 'Next', 'Contents'])
+    expect(d.querySelector('[data-deck]>script')!.textContent).toContain('data-deck-on')
+  })
   it('with the setting off is an ordinary page', async () => {
     const html = await serve({}, {}, { decks: undefined })
     expect(html).not.toMatch(/data-deck|class="s"/)

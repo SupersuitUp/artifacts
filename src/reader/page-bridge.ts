@@ -32,3 +32,14 @@ export function signInBack(signIn: string): string {
 /** A voice eCard's recording reached its last word (0.74.0): the page's quiet view tells the host.
  *  Detail: { media: string } (the stored file's name, as a play names it). */
 export const LISTENED = 'artifact:listened'
+
+/** Where a reader is in a deck, dispatched on `document` for every slide change, every claim
+ *  opened and every claim closed. */
+export const PLACE_EVENT = 'artifact:place'
+/** `at` is `<slide>/<claim>` while a claim is open, else `<slide>`. `slide` is its number, from 1. */
+export type PlaceDetail = { at: string; slide: number; of: number; how: 'move' | 'tap' | 'key' | 'search' | 'link' | 'close' }
+export function announcePlace(detail: PlaceDetail): void {
+  document.dispatchEvent(new CustomEvent<PlaceDetail>(PLACE_EVENT, { detail }))
+}
+/** A deck's "Ask a question" button, dispatched on `document`. Detail: { page: string; at: string }. */
+export const ASK_EVENT = 'artifact:ask'

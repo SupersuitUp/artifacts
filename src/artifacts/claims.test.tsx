@@ -27,7 +27,7 @@ describe('a claim on a page', () => {
   it('is a link to its address, named by its words and its number, which is never in the words', () => {
     const [a, b] = marks(dom(MD))
     expect(Object.fromEntries([...a.attributes].map((x) => [x.name, x.value]))).toEqual({
-      class: 'artifact-claim', href: '#cover/knows', 'data-claim': 'knows', 'data-slide-of': 'cover', 'data-n': '1', 'data-run': '1', 'aria-haspopup': 'dialog', 'aria-label': 'knows your own work, claim 1', id: 'mark:cover/knows',
+      class: 'artifact-claim', href: '#cover/knows', 'data-claim': 'knows', 'data-slide-of': 'cover', 'data-n': '1', 'data-run': '1', 'aria-label': 'knows your own work, claim 1', id: 'mark:cover/knows',
     })
     expect(a.innerHTML).toBe('knows your <em>own</em> <span class="artifact-claim-end">work<span class="artifact-claim-n" data-n="1" data-run="1" aria-hidden="true"></span></span>')
     expect([a.textContent, b.textContent]).toEqual(['knows your own work', 'keeps it'])

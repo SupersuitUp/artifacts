@@ -149,6 +149,10 @@ A second paragraph says what happens after that. It is kept for a time that you 
 
 A third paragraph makes sure that the slide is too long for a phone, so that it has to scroll inside itself while the page behind it stays still.
 
+A fourth paragraph is here for the phones that are taller. A slide is made smaller until it is four fifths of its size, and only a slide that is still too long after that has to scroll. Nothing on it is ever cut off, and the bar under it does not move while it scrolls.
+
+A fifth paragraph ends it. When a claim on this slide is opened and closed again, the slide is where the reader left it, on every phone and with every way to close.
+
 [^own]:
     # A page that starts with the largest heading
 

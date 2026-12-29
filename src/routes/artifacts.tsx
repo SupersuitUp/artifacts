@@ -14,7 +14,7 @@ import { ARTIFACT_KINDS, parseArtifactSource, type ArtifactKind } from '../artif
 import { narrationText } from '../artifacts/narration.js'
 import { readerMarkdown } from '../artifacts/hidden-comments.js'
 import { ArtifactMarkdown, type EmbedCtx } from '../artifacts/render.js'
-import { placesOf } from '../artifacts/deck.js'
+import { outlineOf, placesOf } from '../artifacts/deck.js'
 import { DeckView } from '../artifacts/deck-view.js'
 import { CHECKLIST_SLOT } from '../artifacts/checklist.js'
 import { ArtifactDoor } from '../artifacts/door.js'
@@ -63,6 +63,7 @@ import { frameWords, kickerIn, readInLabel } from '../artifacts/frame-words.js'
 import { createStateRoutes } from './state-routes.js'
 import { createRecipientsRoutes, type CheckMinter } from './recipients-routes.js'
 import type { OutcomeThresholds } from '../artifacts/goal.js'
+import { DeckPlayer } from '../reader/deck-player.js'
 import { QuietView } from '../reader/quiet-view.js'
 import { VoiceEcard } from '../reader/voice-ecard.js'
 import { readerGreeting } from '../artifacts/voice-ecard.js'
@@ -1164,7 +1165,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
       <>
         <Menu a={a} reader={reader} perReader={perReader} history={await historyOf(a.id)} viewing={a.version ?? (a.versions?.length ?? 0) + 1}
           settings={await settingsFor(a, reader)} source={isAdmin(reader) ? sourceOf(a.id, a, a.markdown) : null} />
-        <DeckView page={page} places={places} brand={brand} player={null} notice={notice}>
+        <DeckView page={page} places={places} brand={brand} player={<DeckPlayer pageId={a.id} places={outlineOf(places)} ask={false} />} notice={notice}>
           <ArtifactMarkdown lang={a.lang} format={a.format}
             markdown={readerMarkdown(a.markdown)}
             places={places}

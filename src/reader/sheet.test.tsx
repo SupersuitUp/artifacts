@@ -55,6 +55,15 @@ describe('holdSheet', () => {
     expect(s.focus.mock.calls).toEqual([[{ preventScroll: true }]])
     expect(document.activeElement).toBe(s.opener)
   })
+  it('leaves Escape to something over it that closes another way, for as long as it is there', () => {
+    let covered = true
+    const s = open({ covered: () => covered })
+    escape()
+    expect(s.onClose).not.toHaveBeenCalled()
+    covered = false
+    escape()
+    expect(s.onClose.mock.calls).toEqual([['escape']])
+  })
   it('gives the focus back after onClose, which may be what makes the page usable again', () => {
     const order: string[] = []
     const s = open({ onClose: () => order.push('close') })

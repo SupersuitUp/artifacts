@@ -111,10 +111,11 @@ const EVERY_DECK = `
 }
 
 [data-deck] a.artifact-claim{color:inherit;text-decoration:none;background:linear-gradient(var(--tone),var(--tone)) 0 94%/100% 1.5px no-repeat;-webkit-box-decoration-break:clone;box-decoration-break:clone;transition:background-size .3s,background-color .2s}
-[data-deck] a.artifact-claim:hover,[data-deck] a.artifact-claim[data-open]{background-size:100% 1.05em;background-image:linear-gradient(color-mix(in srgb,var(--accent) 18%,transparent),color-mix(in srgb,var(--accent) 18%,transparent))}
+[data-deck] a.artifact-claim[data-open]{background-size:100% 1.05em;background-image:linear-gradient(color-mix(in srgb,var(--accent) 18%,transparent),color-mix(in srgb,var(--accent) 18%,transparent))}
+@media (hover:hover){[data-deck] a.artifact-claim:hover{background-size:100% 1.05em;background-image:linear-gradient(color-mix(in srgb,var(--accent) 18%,transparent),color-mix(in srgb,var(--accent) 18%,transparent))}}
 [data-deck] .artifact-claim-n{${NUMBER};vertical-align:super;font-size:clamp(13px,.34em,22px);margin-left:.3em;transition:transform .25s var(--ease)}
 [data-deck] .artifact-claim-n::after{content:attr(data-run);margin:0;font-size:1em;line-height:1;vertical-align:baseline;color:inherit}
-[data-deck] a.artifact-claim:hover .artifact-claim-n{transform:scale(1.14)}
+@media (hover:hover){[data-deck] a.artifact-claim:hover .artifact-claim-n{transform:scale(1.14)}}
 [data-deck] :is([data-seen] .artifact-claim-n,.artifact-claim-n[data-seen]){background:none;color:var(--accent);box-shadow:inset 0 0 0 1.5px var(--tone)}
 
 [data-deck] [data-claim-pages]{margin:0;border-top:1px solid var(--line)}
@@ -147,6 +148,7 @@ const PAGES = 'html[data-deck-on] [data-deck] [data-claim-pages]'
 const PAGE = 'html[data-deck-on] [data-deck] [data-claim-page]'
 const HEAD = 'html[data-deck-on] [data-deck] [data-claim-head]'
 const SLIDE = 'html[data-deck-on] [data-deck] .s'
+const LIST = 'html[data-deck-on] [data-deck]>dialog'
 const ROOM = 'html[data-deck-on] [data-deck] [data-deck-room]'
 
 // A picture has a shade behind the words, as wide as the slide, however high they climb: a border image's
@@ -154,6 +156,7 @@ const ROOM = 'html[data-deck-on] [data-deck] [data-deck-room]'
 const PLAYER_ON = `
 html[data-deck-on],html[data-deck-on] body{height:100%;overflow:hidden;overscroll-behavior:none}
 html[data-deck-on] body{margin:0}
+html[data-deck-on] [data-by-hand] :focus-visible:not(input,textarea){outline:none}
 html[data-deck-on] [data-brand-ground],html[data-deck-on] .min-h-screen{min-height:0}
 html[data-deck-on] [data-deck]{position:fixed;inset:0;z-index:1;display:flex;flex-direction:column}
 html[data-deck-on]:has([data-deck-room][data-deep]) [data-page-menu-button],html[data-deck-on]:has([data-deck-notice][open]) [data-page-menu-button]{visibility:hidden}
@@ -200,6 +203,25 @@ ${BAR} #scrub .thumb{position:absolute;top:13px;width:18px;height:18px;border-ra
 ${BAR} #scrub .pill{position:absolute;bottom:46px;max-width:min(70vw,420px);padding:6px 12px;border-radius:9px;background:var(--fg);color:var(--bg);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transform:translateX(-50%);opacity:0;pointer-events:none;transition:opacity .2s}
 ${BAR} #scrub.seeking .pill{opacity:1}
 
+${LIST}{border:0;border-radius:20px;padding:0;margin:auto;width:min(720px,calc(100vw - 24px));max-width:none;max-height:86vh;max-height:86dvh;overflow:hidden;background:var(--card);color:var(--fg);box-shadow:0 30px 90px #0006}
+${LIST}::backdrop{background:#1c1a1788}
+${LIST}[open]>div{display:flex;flex-direction:column;max-height:86vh;max-height:86dvh}
+${LIST} header{flex:none;display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px 24px}
+${LIST} h2{margin:0;font:400 27px/1.2 var(--display);color:inherit}
+${LIST} button{margin:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+${LIST} header button{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%;background:var(--bg);font-size:20px}
+${LIST} input{flex:none;appearance:none;-webkit-appearance:none;margin:0 24px 10px;min-height:48px;padding:10px 16px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:inherit;font:inherit;font-size:17px}
+${LIST} input::placeholder{color:var(--soft);opacity:1}
+${LIST} [data-deck-list]{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;padding:0 12px 18px}
+${LIST} [data-deck-list] button{display:flex;gap:14px;align-items:baseline;width:100%;min-height:44px;padding:9px 12px;border-radius:12px}
+${LIST} [data-deck-list] :is(button:hover,[aria-current]){background:var(--bg)}
+${LIST} [data-deck-list] span{min-width:0;flex:1}
+${LIST} [data-deck-list] b{flex:none;width:1.6em;font-weight:600;color:var(--accent);font-variant-numeric:tabular-nums}
+${LIST} [data-deck-list] [data-of-claim]{padding-left:48px;color:var(--soft)}
+${LIST} [data-deck-list] [data-of-claim] b{${NUMBER};width:auto;font-size:12px}
+${LIST} [data-deck-list] p{margin:0;padding:12px}
+${LIST} a{flex:none;display:flex;align-items:center;min-height:48px;padding:8px 24px;border-top:1px solid var(--line);color:inherit;text-decoration:underline;text-underline-offset:3px}
+
 @media (max-width:820px){
 ${BAR}{grid-template-columns:auto auto 1fr auto auto;grid-template-rows:26px 44px;gap:4px 7px;padding:7px 12px calc(7px + env(safe-area-inset-bottom,0px))}
 ${BAR} #no{grid-area:1/1/2/3;padding:0 4px;font-size:16px}
@@ -244,6 +266,7 @@ html[data-deck-on] [data-deck] *,html[data-deck-on] [data-deck] ::before,html[da
 const PAPER = `
 [data-deck]{color-scheme:light;--bg:#fff;--fg:#1c1a17;--soft:#4c4843;--card:#fff;--line:#1c1a1733;--accent:color-mix(in srgb,var(--a-accent) 40%,#1c1a17);--tone:var(--accent);--a-ink:#1c1a17;--a-strong:#1c1a17;--a-body:#1c1a17;--a-muted:#4c4843;--a-ground:#fff;--a-surface:#fff;--a-surface-strong:#fff;--a-code:#fff;--a-line:#1c1a1733;--a-line-strong:#1c1a1766}
 [data-artifact-theme] [data-deck]{--card:#fff}
+[data-deck]>footer,[data-deck] :is([data-claim-close],[data-claim-done]){display:none}
 [data-deck] [data-deck-room]{--a-accent:var(--accent)}
 [data-deck] [data-picture]{--fg:inherit;--soft:inherit;--accent:inherit;--tone:inherit;background:none}
 [data-deck] [data-deck-picture]{position:static;margin:0 0 24px}
@@ -251,8 +274,12 @@ const PAPER = `
 [data-deck] [data-deck-picture]::after{content:none}
 [data-deck] .in .chat .me{background:none;border:1.5px solid var(--accent);color:var(--fg)}
 [data-deck] .artifact-claim .artifact-claim-n,[data-deck] [data-claim-head]::before{background:none;border:1.5px solid var(--accent);box-shadow:none;color:var(--accent)}
+[data-deck] .in{width:100%!important;max-width:none!important;margin-bottom:0!important;transform:none!important}
 [data-deck] :is(.s,[data-claim-body]) div:has(>table){overflow:visible}
 [data-deck] :is(th,td){overflow-wrap:anywhere;hyphens:auto;-webkit-hyphens:auto}
 `
 
-export const DECK_CSS: string = `${EVERY_DECK}@media print{${PAPER}}@media screen{${PLAYER_ON}}/* screen */\n`
+// With no script the bar moves nothing, so it is not shown.
+const NO_SCRIPT = 'html:not([data-deck-on]) [data-deck]>footer{display:none}\n'
+
+export const DECK_CSS: string = `${EVERY_DECK}@media print{${PAPER}}@media screen{${NO_SCRIPT}${PLAYER_ON}}/* screen */\n`

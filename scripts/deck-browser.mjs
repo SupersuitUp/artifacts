@@ -3,19 +3,20 @@
 //   PLAYWRIGHT_CORE=/path/to/node_modules/playwright-core npm run test:deck
 //   ... npm run test:deck -- --browser webkit --out /tmp/deck --css /tmp/tailwind.css
 //
-// It draws scripts/fixtures/deck.md with this package's own source, as a host does, and opens it in the
-// Chromium and WebKit that playwright-core has downloaded. playwright-core is never a dependency of this
+// It draws scripts/fixtures/deck.md with this package's own source, as a host does, starts the same tree in
+// the browser (scripts/fixtures/deck-app.tsx), and opens it in the Chromium and WebKit that
+// playwright-core has downloaded. It walks every slide and opens and closes every claim. playwright-core is never a dependency of this
 // package, so say where one is. `--out` writes a picture of every slide; `--css` adds a host's
-// stylesheet and fonts to it. Exits 1 naming each failure, 2 when it cannot run.
+// stylesheet and fonts to it. `--serve <port>` only serves the pages, for a phone or a simulator. Exits 1 naming each failure, 2 when it cannot run.
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { createServer } from 'vite'
+import { build, createServer } from 'vite'
 
 const root = resolve(import.meta.dirname, '..')
 const stop = (msg) => { console.error(`deck-browser: ${msg}`); process.exit(2) }
-const { values: opts } = parseArgs({ options: { browser: { type: 'string', default: 'chromium,webkit' }, out: { type: 'string' }, css: { type: 'string', multiple: true, default: [] } } })
+const { values: opts } = parseArgs({ options: { browser: { type: 'string', default: 'chromium,webkit' }, serve: { type: 'string' }, fits: { type: 'boolean' }, out: { type: 'string' }, css: { type: 'string', multiple: true, default: [] } } })
 const where = process.env.PLAYWRIGHT_CORE
 if (!where || !existsSync(join(where, 'package.json'))) stop('set PLAYWRIGHT_CORE to an installed playwright-core folder')
 const playwright = createRequire(import.meta.url)(resolve(where))
@@ -26,27 +27,20 @@ const HOST_CSS = `*,::before,::after{box-sizing:border-box;border:0 solid}body,h
 .m-0{margin:0}.p-0{padding:0}.px-4{padding-inline:1rem}.py-3{padding-block:.75rem}.my-6{margin-block:1.5rem}.list-none{list-style:none}.list-disc{list-style:disc}.pl-6{padding-left:1.5rem}.text-\\[11px\\]{font-size:11px;line-height:1.5}.text-sm{font-size:14px}.block{display:block}.grid{display:grid}.flex{display:flex}.flex-col{flex-direction:column}.items-start{align-items:flex-start}.w-full{width:100%}.min-w-0{min-width:0}.flex-1{flex:1}.shrink-0{flex-shrink:0}.h-11{height:2.75rem}.w-11{width:2.75rem}.border{border-width:1px}.rounded-lg{border-radius:8px}`
 
 // ---- the pages ----
-const vite = await createServer({ root, configFile: false, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, watch: null, hmr: false }, optimizeDeps: { noDiscovery: true }, esbuild: { jsx: 'automatic' } })
-const load = (p) => vite.ssrLoadModule(p)
-const [{ ArtifactMarkdown }, { DeckView }, { placesOf }, { BrandGround }, { freedomDefault }, { themedPack }] = await Promise.all(
-  ['/src/artifacts/render.tsx', '/src/artifacts/deck-view.tsx', '/src/artifacts/deck.ts', '/src/brand/wrapper.tsx', '/src/brand/pack.ts', '/src/brand/theme.ts'].map(load))
-const need = createRequire(join(root, 'package.json'))
-const { createElement: h } = need('react')
-const { renderToStaticMarkup } = need('react-dom/server')
+const settings = { root, configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' } }
+// The brand pack says where its font files are on a server; in the browser nothing reads that.
+const noPath = { name: 'no-path', enforce: 'pre', resolveId: (id) => (/^(node:)?path$/.test(id) ? '\0path' : null), load: (id) => (id === '\0path' ? 'export const join = (...parts) => parts.join("/")' : null) }
+const APP = (await build({ ...settings, define: { 'process.env.NODE_ENV': '"production"', 'process.env': '{}', 'process.cwd': 'String' }, plugins: [noPath], build: { write: false, lib: { entry: join(root, 'scripts/fixtures/deck-app.tsx'), formats: ['iife'], name: 'deckApp' } } }))[0].output[0].code
+const vite = await createServer({ ...settings, appType: 'custom', server: { middlewareMode: true, watch: null, hmr: false }, optimizeDeps: { noDiscovery: true } })
+const { draw } = await vite.ssrLoadModule('/scripts/fixtures/deck-app.tsx')
 const markdown = readFileSync(join(root, 'scripts/fixtures/deck.md'), 'utf8')
-const asks = [{ id: 'headline', type: 'pick-one', question: 'Which headline?', hash: '0123456789ab', options: [{ label: 'Your own AI', because: 'It says what is different.', recommended: true }, { label: 'Less work', because: 'It names the pain.', recommended: false }] }]
-const brand = themedPack(freedomDefault)
-const bar = h('footer', null, h('button', { id: 'prev' }, '←'), h('button', { id: 'next' }, '→'), h('span', { id: 'no' }, '1 / 20'), h('div', { id: 'scrub' }, h('span', { className: 'fill', style: { width: '40%' } }), h('b', { className: 'thumb', style: { left: '40%' } })), h('button', { 'data-deck-contents': '' }, 'Contents'), h('button', { 'data-deck-ask': '' }, 'Ask', h('span', null, ' a question')))
 const css = opts.css.length ? opts.css.map((f) => readFileSync(f, 'utf8')).join('\n') : HOST_CSS
 const LONG = 'A title that is so long that it climbs all the way up a phone, over the brightest part of the picture behind it, and still has to be read by everyone in the room'
 
 function deck({ mode, player, title = 'What is it, and how can you benefit?', cover, md = markdown }) {
-  const page = { id: 'abcd2345', title, summary: 'Tap any number to see what is behind the claim.', cover, lang: 'en' }
-  const places = placesOf(md, page)
-  const over = [h('a', { key: 1, 'data-page-mark': '', href: '/' }, h('svg', { width: 96, height: 32, 'aria-label': 'Example Co' }, h('circle', { cx: 16, cy: 16, r: 16, fill: '#a8834f' }))), h('p', { key: 2, 'data-to': '' }, 'For Ana')]
-  const under = [h('p', { key: 1, 'data-for-reader': '' }, 'For Ana: Read it twice.'), h('p', { key: 2, 'data-feedback-left': '' }, 'Feedback is open: 3 days left.')]
-  const body = h(ArtifactMarkdown, { markdown: md, format: 'deck', places, deck: { ...page, over, under }, lang: 'en', definitions: [{ term: 'Margin', text: 'What is left after costs.' }], checklist: { artifactId: page.id, send: false, owner: 'Dana', accent: brand.accent }, asks: { artifactId: page.id, asks, owner: 'Dana', reader: null, requireName: false, display: brand.type.display } })
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body>${renderToStaticMarkup(h(BrandGround, { pack: freedomDefault, mode }, h(DeckView, { page, places, brand, player: player ? bar : null }, body)))}</body></html>`
+  const given = { mode, player, title, cover, md }
+  const start = player ? `<script type="application/json" id="given">${JSON.stringify(given).replaceAll('<', '\\u003c')}</script><script src="app.js"></script>` : ''
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body><div id="app">${draw(given)}</div>${start}</body></html>`
 }
 const PAGES = {}
 for (const mode of ['light', 'dark']) for (const player of [true, false]) PAGES[`${mode}-${player ? 'on' : 'off'}`] = deck({ mode, player, cover: 'room.svg' })
@@ -54,8 +48,21 @@ for (const player of [true, false]) PAGES[`white-${player ? 'on' : 'off'}`] = de
 const svg = (fill) => `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000"><rect width="1600" height="1000" fill="${fill}"/></svg>`
 await vite.close()
 
+if (opts.serve) {
+  const { createServer: listen } = await import('node:http')
+  listen((req, res) => {
+    const file = new URL(req.url, 'http://x').pathname.slice(1)
+    const found = file === 'app.js' ? ['text/javascript', APP] : PAGES[file] ? ['text/html', PAGES[file]] : file.endsWith('.svg') ? ['image/svg+xml', svg('#8a7a66')] : null
+    res.writeHead(found ? 200 : 404, { 'content-type': found?.[0] ?? 'text/plain' }).end(found?.[1])
+  }).listen(Number(opts.serve), '127.0.0.1', () => console.log(`http://127.0.0.1:${opts.serve}/light-on`))
+  await new Promise(() => {})
+}
+
 // ---- in the page ----
-const SHOW = (id) => { for (const s of document.querySelectorAll('section.s')) s.classList.toggle('on', s.id === id) }
+const SHOW = async (id) => {
+  if (document.querySelector('section.s.on')?.id !== id) location.hash = id
+  while (document.querySelector('section.s.on')?.id !== id) await new Promise(requestAnimationFrame)
+}
 
 /** What on this slide runs past its edge, and what takes focus but cannot be seen or tapped. */
 const FAULTS = (id) => {
@@ -111,6 +118,42 @@ const WORST = async ({ png, lines }) => {
 }
 const contrastOnWhite = `(color) => { const p = document.createElement('canvas').getContext('2d'); p.fillStyle = color; p.fillRect(0, 0, 1, 1); const [r, g, b] = [...p.getImageData(0, 0, 1, 1).data].map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) }`
 
+/** What is wrong with the deck as it stands: something wider or taller than the screen, a control too
+ *  small for a thumb or under something else. `sel` holds the controls to look at. */
+const STANDING = (sel) => {
+  const out = []
+  const doc = document.documentElement
+  if (doc.scrollWidth > innerWidth) out.push(`the page is ${doc.scrollWidth} wide`)
+  if (doc.scrollHeight !== doc.clientHeight) out.push(`the page is ${doc.scrollHeight} high in ${doc.clientHeight}`)
+  for (const el of document.querySelectorAll('[data-claim-page][data-open] [data-claim-body], [data-deck-list]')) if (el.scrollWidth > el.clientWidth + 1) out.push(`the open page is ${el.scrollWidth} wide in ${el.clientWidth}`)
+  for (const el of document.querySelectorAll(sel)) {
+    const r = el.getBoundingClientRect()
+    if (!r.width && !r.height) continue
+    const said = `"${(el.getAttribute('aria-label') ?? el.textContent).slice(0, 24)}"`
+    if (r.width < 43.9 || r.height < 43.9) out.push(`${said} is ${Math.round(r.width)} by ${Math.round(r.height)}`)
+    if (r.left < -1 || r.right > innerWidth + 1) out.push(`${said} runs off the side`)
+    if (el.closest('[data-deck-list]')) continue
+    if (r.bottom > innerHeight + 1) out.push(`${said} runs off the bottom`)
+    if (!el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) out.push(`${said} is under something`)
+  }
+  return out
+}
+const STATE = () => ({
+  slide: document.querySelector('section.s.on').id,
+  open: [...document.querySelectorAll('[data-claim-page][data-open]')].map((p) => p.dataset.claimPage).join(),
+  top: document.querySelector('section.s.on').scrollTop,
+  hash: location.hash,
+  focus: document.activeElement.getAttribute('href') ?? (document.activeElement.hasAttribute('data-claim-close') ? 'the X' : document.activeElement.tagName),
+})
+const SWIPE_DOWN = () => {
+  const head = document.querySelector('[data-open] [data-claim-head]')
+  for (const [type, y] of [['touchstart', 100], ['touchmove', 180], ['touchend', 180]]) {
+    const at = [{ clientX: 100, clientY: y }]
+    head.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches: type === 'touchend' ? [] : at, changedTouches: at }))
+  }
+}
+const SIZES = [[320, 568], [375, 667], [390, 844], [430, 932], [844, 390], [768, 1024], [1280, 800], [1920, 1080]]
+
 // ---- the checks ----
 const failed = []
 let done = 0
@@ -118,17 +161,19 @@ const check = (name, faults) => { done++; if (faults.length) failed.push(`${name
 
 for (const name of opts.browser.split(',')) {
   const browser = await playwright[name].launch().catch((e) => stop(`${name} does not start: ${e.message.split('\n')[0]}`))
-  const open = async (page, width, height, media = 'screen') => {
-    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' })
+  const open = async (page, width, height, media = 'screen', reducedMotion = 'reduce') => {
+    const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion })
     await ctx.route('**/*', (r) => {
       const file = new URL(r.request().url()).pathname.slice(1)
+      if (file === 'app.js') return r.fulfill({ contentType: 'text/javascript', body: APP })
       if (PAGES[file]) return r.fulfill({ contentType: 'text/html', body: PAGES[file] })
       if (file === 'white.svg' || file === 'room.svg') return r.fulfill({ contentType: 'image/svg+xml', body: svg(file === 'white.svg' ? '#fff' : '#8a7a66') })
       return r.fulfill({ status: 404, body: '' })
     })
     const tab = await ctx.newPage()
-    await tab.emulateMedia({ media, reducedMotion: 'reduce' })
+    await tab.emulateMedia({ media, reducedMotion })
     await tab.goto(`http://deck.test/${page}`)
+    if (page.includes("-on")) await tab.waitForFunction(() => window.__deckFit)
     return tab
   }
   const picture = async (tab, label, fullPage = false) => { if (opts.out) await tab.screenshot({ path: join(opts.out, `${name}-${label}.png`), fullPage }) }
@@ -179,6 +224,77 @@ for (const name of opts.browser.split(',')) {
     }
     await tab.context().close()
     await off.context().close()
+  }
+
+  for (const [w, height] of SIZES) {
+    const at = (what) => `${name} ${w}x${height}, ${what}`
+    const tab = await open('light-on', w, height)
+    const errors = []
+    tab.on('pageerror', (e) => errors.push(e.message))
+    const until = (want) => tab.waitForFunction((x) => location.hash === x.hash && [...document.querySelectorAll('[data-claim-page][data-open]')].map((p) => p.dataset.claimPage).join() === x.open, want, { timeout: 3000 }).then(() => [], async () => [`${JSON.stringify(await tab.evaluate(STATE))}, not ${JSON.stringify(want)}`])
+    const fits = await tab.evaluate(() => window.__deckFit())
+    // A slide that is too long scrolls in itself. On a big screen, only the long one may.
+    check(at('every slide fits'), fits.filter((f) => f.scale < 0.8 || (f.overflows && height >= 600 && w >= 768 && f.id !== 'long')).map((f) => JSON.stringify(f)))
+    if (opts.fits) console.log(at(fits.filter((f) => f.overflows).map((f) => f.id).join(' ')))
+    let way = 0
+    for (const { id } of fits) {
+      await tab.evaluate(SHOW, id)
+      check(at(`#${id}, the bar`), await tab.evaluate(STANDING, '[data-deck]>footer :is(button, #scrub)'))
+      const claims = await tab.$$eval('section.s.on a.artifact-claim', (all) => all.map((a) => a.getAttribute('href')))
+      for (const [i, href] of claims.entries()) {
+        const mark = tab.locator('section.s.on a.artifact-claim').nth(i)
+        await mark.scrollIntoViewIfNeeded()
+        const before = await tab.evaluate(STATE)
+        const claim = href.split('/')[1]
+        await mark.locator('.artifact-claim-n').click()
+        const faults = await until({ hash: href, open: claim })
+        faults.push(...await tab.evaluate(STANDING, '[data-open] :is([data-claim-close], [data-claim-done]), [data-deck]>footer :is(button, #scrub)'))
+        const sheet = await tab.evaluate(STATE)
+        if (sheet.focus !== 'the X') faults.push(`the focus is on ${sheet.focus}`)
+        if (opts.out && ['words', 'five'].includes(id)) await picture(tab, `${w}x${height}-${id}-${claim}`)
+        const done = await tab.locator('[data-open] [data-claim-done]').isVisible()
+        const ways = { X: () => tab.click('[data-open] [data-claim-close]'), Escape: () => tab.keyboard.press('Escape'), back: () => tab.evaluate(() => history.back()), swipe: () => tab.evaluate(SWIPE_DOWN), ...(done ? { done: () => tab.click('[data-open] [data-claim-done]') } : {}) }
+        const by = Object.keys(ways)[way++ % Object.keys(ways).length]
+        await ways[by]()
+        faults.push(...await until({ hash: `#${id}`, open: '' }))
+        await tab.waitForTimeout(20)
+        const after = await tab.evaluate(STATE)
+        if (after.slide !== before.slide || Math.abs(after.top - before.top) > 1) faults.push(`closed by ${by} it is at ${after.slide} ${after.top}, not ${before.slide} ${before.top}`)
+        if (after.focus !== href) faults.push(`closed by ${by} the focus is on ${after.focus}`)
+        check(at(`#${id}, claim ${claim}, closed by ${by}`), faults)
+      }
+    }
+    await tab.evaluate(SHOW, 'five')
+    await tab.keyboard.press('3')
+    check(at('a claim by its key'), await until({ hash: '#five/helps', open: 'helps' }))
+    await tab.click('[data-deck-contents]')
+    check(at('Contents'), await tab.evaluate(STANDING, 'dialog[open] :is(button, a, input)'))
+    await picture(tab, `${w}x${height}-contents`)
+    await tab.keyboard.press('Escape')
+    check(at('Escape closes Contents and leaves the claim'), await until({ hash: '#five/helps', open: 'helps' }))
+    await tab.click('[data-deck-contents]')
+    await tab.fill('dialog input', 'internationalisation')
+    await tab.click('dialog [data-of-claim]')
+    check(at('a claim found in Contents'), await until({ hash: '#long/own', open: 'own' }))
+    const linked = await open('light-on#five/four', w, height)
+    check(at('a claim by its link'), await linked.evaluate(STATE).then((s) => (s.slide === 'five' && s.open === 'four' ? [] : [JSON.stringify(s)])))
+    await linked.context().close()
+    check(at('nothing broke'), errors)
+    await tab.context().close()
+
+    // With motion, the slide gets its width back slowly, and must still end where it was.
+    const slow = await open('light-on', w, height, 'screen', 'no-preference')
+    await slow.evaluate(SHOW, 'long')
+    await slow.waitForTimeout(600)
+    const top = await slow.evaluate(() => { const s = document.getElementById('long'); s.scrollTop = 60; return s.scrollTop })
+    await slow.evaluate(() => document.querySelector('#long a.artifact-claim').click())
+    await slow.waitForTimeout(700)
+    await picture(slow, `${w}x${height}-long-open`)
+    await slow.keyboard.press('Escape')
+    await slow.waitForTimeout(800)
+    const end = await slow.evaluate(() => document.getElementById('long').scrollTop)
+    check(at('the long slide with motion'), Math.abs(end - top) > 1 ? [`it is at ${end}, not ${top}`] : [])
+    await slow.context().close()
   }
 
   for (const mode of ['light-on', 'dark-on']) {

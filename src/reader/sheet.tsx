@@ -18,6 +18,7 @@ type Why = 'escape' | 'swipe' | 'outside'
 type Held = {
   sheet: HTMLElement
   outside?: (target: Node) => boolean
+  covered?: () => boolean
   /** The event being handled when the sheet opened, if any. It opened the sheet, so it cannot close it. */
   openedBy: Event | undefined
   close: (why: Why) => void
@@ -37,7 +38,7 @@ const onKey = (e: KeyboardEvent) => {
   // A key held down repeats, and one press closes one sheet.
   if (e.key !== 'Escape' || e.repeat) return
   const top = topSheet()
-  if (top && top.openedBy !== e) top.close('escape')
+  if (top && top.openedBy !== e && !top.covered?.()) top.close('escape')
 }
 const onDown = (e: PointerEvent) => {
   const top = topSheet()
@@ -58,13 +59,15 @@ const SWIPE = 60
  *    way (its own X) calls what this returns, and gives the focus back itself.
  *  - After a press outside the focus goes back only when it was in the sheet: it belongs where the
  *    reader pressed. */
-export function holdSheet({ sheet, grip, opener, onClose, outside }: {
+export function holdSheet({ sheet, grip, opener, onClose, outside, covered }: {
   sheet: HTMLElement
   grip?: HTMLElement | null
   opener?: HTMLElement | null
   onClose: (why: Why) => void
   /** False for a press that must not close it, like one on the word that opened it. */
   outside?: (target: Node) => boolean
+  /** True while something that closes in its own way is over it: a menu, a dialog. Escape is that one's. */
+  covered?: () => boolean
 }): () => void {
   let from: { x: number; y: number } | null = null
   // Read when the press begins, before that same press closes a sheet that is over this one.
@@ -112,7 +115,7 @@ export function holdSheet({ sheet, grip, opener, onClose, outside }: {
     onClose(why)
     if (back) opener?.focus({ preventScroll: true })
   }
-  const me: Held = { sheet, outside, openedBy: window.event, close, release }
+  const me: Held = { sheet, outside, covered, openedBy: window.event, close, release }
 
   if (!held.length) {
     document.addEventListener('keydown', onKey)

@@ -25,6 +25,12 @@ export type Claim = { id: string; n: number; run: number; words: string; title: 
 /** `n` is the slide's number, 1 for the cover. `text` is the words under its heading, for search. */
 export type Place = { id: string; n: number; title: string; text: string; notes: string[]; claims: Claim[] }
 
+/** A place as the browser gets it: without what only the presenter reads. */
+export type DeckOutline = Omit<Place, 'notes' | 'claims'> & { claims: Omit<Claim, 'notes'>[] }
+/** The list of places to hand to the browser. */
+export const outlineOf = (places: Place[]): DeckOutline[] =>
+  places.map(({ notes: _, ...place }) => ({ ...place, claims: place.claims.map(({ notes: __, ...claim }) => claim) }))
+
 const NAME = /\s*\{#([a-z][a-z0-9-]{0,47})\}\s*$/
 
 /** A heading's words without the name written after them, `Why us {#why}`. Anything in braces that
