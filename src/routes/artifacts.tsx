@@ -40,7 +40,7 @@ import { ReaderWatch } from '../reader/reader-watch.js'
 import { UpdatedTime } from '../reader/updated-time.js'
 import { FeedbackLeft, FeedbackWindow } from '../reader/feedback-window.js'
 import { YourAnswers, type AskCtx } from '../widgets/ask-card.js'
-import { perReaderGate, signInToAct, withPrivateUrls, UNAVAILABLE } from './per-reader.js'
+import { perReaderGate, signInToAct, withPrivateUrls, UNAVAILABLE, whoWrites } from './per-reader.js'
 import { PerReaderDoor, AskForAccess, ASK_NOTE_MAX } from './per-reader-door.js'
 import { ridCookieName, mintRenderToken, usableSecret, isUnfurlAgent, RID_COOKIE_MAX_AGE } from '../artifacts/recipients.js'
 import type { RecipientsStore } from '../artifacts/recipients-store.js'
@@ -767,7 +767,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     if (n === null && isDeck(stored) && wantsNotes((await searchParams) ?? {})) return NotesPage(stored)
     const a = await asAsked(stored, searchParams, n)
     const { pack, brand } = lookOf(a)
-    const render = (top: boolean, reader: Reader | null, untracked = false, notice?: React.ReactNode) => (n === null ? Body(a, { top, reader, untracked, notice }) : VersionBody(a, n, { top, reader }))
+    const render = (top: boolean, reader: Reader | null, untracked = false, notice?: React.ReactNode, me?: Reader | null) => (n === null ? Body(a, { top, reader, me, untracked, notice }) : VersionBody(a, n, { top, reader }))
     if (a.access) return GatedPage(a, id, render, n)
     const broadcast = kindOf(a) === 'broadcast'
     const isFile = kindOf(a) === 'file'
@@ -794,7 +794,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         const markdown = await media(a.markdown)
         const viewer = wantsReaderView(sp) ? null : me
         const page = isFile ? await FilePage(a, { reader: viewer, bot, untracked: true })
-          : broadcast ? await BroadcastCard({ ...a, markdown, signed }, { reader: viewer, bot, untracked: true }) : await Body({ ...a, markdown, signed }, { top: true, reader: viewer, untracked: true, notice: viewer ? null : <ViewingDeckAsReader back={pagePath(id)} /> })
+          : broadcast ? await BroadcastCard({ ...a, markdown, signed }, { reader: viewer, bot, untracked: true }) : await Body({ ...a, markdown, signed }, { top: true, reader: viewer, me, untracked: true, notice: viewer ? null : <ViewingDeckAsReader back={pagePath(id)} /> })
         return <BrandGround pack={pack} mode={a.theme}>{viewer || isDeck(a) ? null : <ViewingAsReader back={pagePath(id)} />}{page}</BrandGround>
       }
       const secret = usableSecret(config.recipientSecret?.())
@@ -824,7 +824,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
       const markdown = await media(a.markdown)
       const body = isFile ? await FilePage(a, { reader: null, perReader, bot })
         : broadcast ? await BroadcastCard({ ...a, markdown, signed }, { reader: null, perReader, bot })
-        : await Body({ ...a, markdown, signed }, { top: true, reader: null, perReader })
+        : await Body({ ...a, markdown, signed }, { top: true, reader: null, me, perReader })
       return (
         <BrandGround pack={pack} mode={a.theme}>
           {remember ? <script dangerouslySetInnerHTML={{ __html: remember }} /> : null}
@@ -882,7 +882,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     // page they already get.
     const asReader = isAdmin(reader) && wantsReaderView(sp)
     const back = n === null ? pagePath(id) : `${pagePath(id)}/v/${n}`
-    const page = await render(true, asReader ? null : reader, asReader, asReader ? <ViewingDeckAsReader back={back} /> : null)
+    const page = await render(true, asReader ? null : reader, asReader, asReader ? <ViewingDeckAsReader back={back} /> : null, reader)
     // The count is readers': never the owner or an admin looking at their own page, never a link
     // preview fetching it to draw a card (the same list the per-reader page uses).
     if (n === null && !isAdmin(reader)) {
@@ -1199,10 +1199,11 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     return { artifactId: a.id, asks: a.asks, owner, reader: perReader && !perReader.group && !perReader.owner ? perReader.label : null, requireName: a.commentName === 'required' && perReader?.group === true, display: lookOf(a).brand.type.display }
   }
 
-  /** A page that says `format: deck`, on a host that shows decks: one slide at a time. It keeps the page
+  /** `me` is who is signed in, where the page is drawn as for somebody else: on a reader's link, or as a reader.
+   *  A page that says `format: deck`, on a host that shows decks: one slide at a time. It keeps the page
    *  menu, the quiet view and the analytics, and has no contents list, no pins for comments and no
    *  audio player. A question asked in it is a comment. */
-  async function DeckBody(a: Rec, { reader, perReader, untracked = false, notice }: { reader: Reader | null; untracked?: boolean; notice?: React.ReactNode; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; forwarded?: boolean; closesAt: string | null; token: string } }) {
+  async function DeckBody(a: Rec, { reader, me = reader, perReader, untracked = false, notice }: { reader: Reader | null; me?: Reader | null; untracked?: boolean; notice?: React.ReactNode; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; forwarded?: boolean; closesAt: string | null; token: string } }) {
     const { pack, brand } = lookOf(a)
     // The one list of the deck's places. It holds the presenter's notes, so it stays on the server.
     const places = placesOf(a.markdown, a)
@@ -1211,10 +1212,11 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     const comments: CommentsMode = config.state && a.state && a.comments && a.comments !== 'off' && a.state.slots[COMMENTS_SLOT] ? a.comments : 'off'
     const ownLink = a.links === 'per-reader' && !!perReader
     // The same doors as the comments of an ordinary page. The state route decides, and this only says it.
+    const { may, ...who } = whoWrites(a, COMMENTS_SLOT, { reader: me, admin: isAdmin(me), link: ownLink ? perReader : null })
     const ask: DeckAsk = {
       ownerName: owner, version: a.version ?? (a.versions?.length ?? 0) + 1, comments,
-      canSend: comments !== 'off' && (reader !== null || (effectiveWriters(a.state!, a.access, COMMENTS_SLOT) === 'anyone' && !(perReader && signInToAct(a, perReader)))),
-      known: reader !== null || (ownLink && !perReader.group),
+      who, canSend: comments !== 'off' && may,
+      known: who.is === 'account' || (ownLink && !perReader.group),
       requireName: a.commentName === 'required' && ownLink && perReader.group,
       own: isAdmin(reader) || (ownLink && perReader.owner),
       // Nobody on a link of their own is shown what another reader wrote.
@@ -1260,9 +1262,9 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   }
 
   /** The page itself, shared by open and gated pages. */
-  async function Body(a: Rec, { top, reader, perReader, untracked = false, notice }: { top: boolean; reader: Reader | null; untracked?: boolean; notice?: React.ReactNode; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; forwarded?: boolean; closesAt: string | null; token: string } }) {
+  async function Body(a: Rec, { top, reader, me, perReader, untracked = false, notice }: { top: boolean; reader: Reader | null; me?: Reader | null; untracked?: boolean; notice?: React.ReactNode; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; forwarded?: boolean; closesAt: string | null; token: string } }) {
     if (kindOf(a) === 'voice-ecard' && a.voiceEcard) return VoiceEcardBody(a, { reader, perReader, untracked })
-    if (isDeck(a)) return DeckBody(a, { reader, perReader, untracked, notice })
+    if (isDeck(a)) return DeckBody(a, { reader, me, perReader, untracked, notice })
     const { pack, brand } = lookOf(a)
     let words: WordTiming[] = []
     if (a.narration && a.timings) {

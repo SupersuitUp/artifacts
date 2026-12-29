@@ -79,7 +79,7 @@ export function DeckBar({ pageId, places, ask, privateFilms }: { pageId: string;
         ) : null}
       </footer>
       {player ? <player.DeckContents places={list} listed={listed} onClose={() => setListed(null)} onPick={(slide, claim) => deck.current?.visit(slide, claim)} /> : null}
-      {player && ask ? <player.DeckQuestions pageId={pageId} places={list} ask={ask} onDrawn={() => deck.current?.refit()} /> : null}
+      {player && ask ? <player.DeckQuestions pageId={pageId} places={list} ask={ask} onDrawn={() => deck.current?.refit()} onOpen={(back) => deck.current?.cover(back)} /> : null}
     </>
   )
 }

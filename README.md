@@ -897,24 +897,39 @@ place.
 
 - **Kept first, then sent.** The question is written in the reader's browser, under
   `artifact_questions:<page id>`, before anything leaves. With comments on, it is then a shared comment like any
-  other, on the version that was asked about: its quote is the slide's title, or the claim's words.
+  other, on the version that was asked about: its quote is the slide's title, or the claim's words, and its
+  `heading` is the slide's name, so on the ordinary page it sits under the right one of two with the same words.
 - **The doors are those of the page's comments** (`comments:`, `comments_visible:`, `comment_name:`, reader
   links, the feedback window, a password). The box says who gets the question, as those settings have it. With
   comments off nothing is ever sent, and the box says that. Where a sign-in is needed, the question is kept and
-  the box links to the sign-in; it is sent when the reader is back.
+  the box links to the sign-in; it is sent when the reader is back. The page and the state route ask one function
+  who may write (`whoWrites`), so the box never says that a question waits while it leaves. One that waited is not
+  sent after feedback closed.
 - **It says "Sent" only after the page said yes.** With no network, it waits and is sent when the browser is back online, when the
   reader comes back to the tab, or when the deck is opened again.
-- **Sent once.** One tab sends at a time, and when no answer came, the page is asked for the reader's own
-  comments before anything is sent again. One case is left: a reader with no sign-in and no link of their own,
-  whose first ever comment on the host arrived and whose answer was lost, sends it twice.
+- **Sent once.** One tab sends at a time. When no answer came, or the browser is too full to write down that a
+  question left, the page is asked for the reader's own comments before anything is sent. Three cases are left in
+  which one can go twice: a reader with no sign-in and no link of their own, whose first ever comment on the host
+  arrived and whose answer was lost; two tabs that send in the same moment, in a browser without `navigator.locks`;
+  and a second try while the page still works on the first.
 - **The last slide lists them**, oldest first, with one Copy for all of them. A question whose slide is gone keeps
   the title it had. The presenter's notes list the same questions.
 - **What is typed stays** when the box closes, on another slide, and after a reload
   (`artifact_question_draft:<page id>`).
-- A question has 2,000 characters at most, and a browser keeps 50 for each deck. A new one then takes the place
+- A question has 2,000 characters at most, and a browser keeps 50 of each reader for each deck. A new one then takes the place
   of the oldest that was sent; one that was not sent is never dropped.
-- They are in that browser only. On a computer that people share, the next person sees them; each can be removed
-  from the last slide, which does not take back the comment.
+- **They belong to who wrote them.** A kept question and the words not sent yet are shown and sent only where the
+  deck is opened by that same link or account, so on a shared computer the next person neither sees nor sends them.
+  The browser holds a short hash for whose they are, never the link or an email. The state route refuses a question
+  whose page was opened by somebody else (`who` in the request).
+  - What is written before a sign-in goes to whoever signs in from that same visit: the same tab, within half an
+    hour of leaving it. After that nobody is shown it and it is never sent.
+  - On a page that takes comments from anybody, all who are not signed in count as one reader, as they do to the page.
+  - The presenter's notes list all of them, whoever asked.
+- They are in that browser only. Each can be removed from the last slide, which does not take back the comment.
+- **A name is settled when the question is kept.** One kept without a name is sent without it; where the page needs
+  a name, the last slide asks for it on that question.
+- A phone's back button closes the box, and nothing under it.
 - The owner's own question is their comment on the page: under their account when they are signed in, and under
   the name of their link when they opened the deck with it.
 

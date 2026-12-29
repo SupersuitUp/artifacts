@@ -12,6 +12,9 @@ import { ArtifactMarkdown } from '../artifacts/render.js'
 import { GRANT_COOKIE, mintGrant } from '../artifacts/reader.js'
 import { createMemoryStateStore } from '../artifacts/state-store.js'
 import { freedomDefault } from '../brand/pack.js'
+import { memoryRecipientsStore, type RecipientsStore } from '../artifacts/recipients-store.js'
+import { ridCookieName, ridSig } from '../artifacts/recipients.js'
+import { askerOf } from '../routes/per-reader.js'
 import { createStateRoutes } from '../routes/state-routes.js'
 import { memoryArtifactStore } from '../routes/test-config.js'
 import { DeckBar } from './deck-bar.js'
@@ -37,7 +40,11 @@ const page = { id: 'abcd2345', title: 'What is it?', summary: 'Tap any number.',
 const places = placesOf(markdown, page)
 const KEY = `artifact_questions:${page.id}`
 const DRAFT = `artifact_question_draft:${page.id}`
-const ASK: DeckAsk = { ownerName: 'Dana', version: 3, comments: 'anyone', canSend: true, known: true, requireName: false, own: false, everyoneSees: false, signIn: 'https://accounts.example.com/sign-in?to=x', closesAt: null }
+const uidOf = (name: string) => ({ Ana: 'u1', Ben: 'u2' })[name]!
+const signedIn = (name: string) => `${GRANT_COOKIE}=${mintGrant('rs', { uid: uidOf(name), email: `${name.toLowerCase()}@example.com`, name, member: false })}`
+const account = (name: string): DeckAsk['who'] => ({ name: askerOf(page.id, { uid: uidOf(name) }), is: 'account' })
+const NOBODY: DeckAsk['who'] = { name: '', is: 'unsigned' }
+const ASK: DeckAsk = { who: account('Ana'), ownerName: 'Dana', version: 3, comments: 'anyone', canSend: true, known: true, requireName: false, own: false, everyoneSees: false, signIn: 'https://accounts.example.com/sign-in?to=x', closesAt: null }
 
 // ---- the page's own route, and what can go wrong on the way to it ----
 let state: ReturnType<typeof createMemoryStateStore>
@@ -48,10 +55,11 @@ let left: { method: string; kept: Question[] }[]
 /** What becomes of the next requests, in order. `lost`: it arrives, and its answer does not. */
 let fate: ('offline' | 'lost' | 'broken')[]
 let offline: boolean
-const serve = (comments: CommentsMode) => {
+const SECRET = 's'.repeat(40)
+const serve = (comments: CommentsMode, recipients?: RecipientsStore) => {
   const merged = mergeCommentsState(undefined, comments, 'owner') as { state?: never }
   routes = createStateRoutes({
-    store: memoryArtifactStore([{ id: page.id, comments, state: merged.state }]), state, readerSecret: () => 'rs', publishKey: () => 'k',
+    store: memoryArtifactStore([{ id: page.id, comments, state: merged.state, ...(recipients ? { links: 'per-reader' } : {}) }]), state, recipients, recipientSecret: () => SECRET, readerSecret: () => 'rs', publishKey: () => 'k',
     pageUrl: (id) => `https://artifacts.example.com/${id}`, siteUrl: 'https://artifacts.example.com', signInOrigin: 'https://accounts.example.com',
   })
 }
@@ -101,17 +109,22 @@ const open = async (hash = '#what', over: Partial<DeckAsk> = {}, all: { places: 
   await vi.waitFor(async () => { await act(async () => {}); expect('__deckFit' in window).toBe(true) }, { timeout: 20_000 })
   await settle()
 }
-const leave = async () => { await act(async () => root?.unmount()); root = null; document.body.innerHTML = '' }
+/** After the step back that a closed box takes, which would land in the next deck. */
+const leave = async () => { await settle(30); await act(async () => root?.unmount()); root = null; document.body.innerHTML = '' }
 
 /** What this browser keeps, over a reload too. */
 const disk = new Map<string, string>()
-const storage = { getItem: (k: string) => disk.get(k) ?? null, setItem: (k: string, v: string) => { disk.set(k, String(v)) }, removeItem: (k: string) => { disk.delete(k) } }
+/** What this tab keeps, over a sign-in too. */
+const tab = new Map<string, string>()
+const storing = (all: Map<string, string>) => ({ getItem: (k: string) => all.get(k) ?? null, setItem: (k: string, v: string) => { all.set(k, String(v)) }, removeItem: (k: string) => { all.delete(k) } })
 
 beforeEach(() => {
   disk.clear()
-  vi.stubGlobal('localStorage', storage)
+  tab.clear()
+  vi.stubGlobal('localStorage', storing(disk))
+  vi.stubGlobal('sessionStorage', storing(tab))
   state = createMemoryStateStore()
-  jar = `${GRANT_COOKIE}=${mintGrant('rs', { uid: 'u1', email: 'ana@example.com', name: 'Ana', member: false })}`
+  jar = signedIn('Ana')
   left = []
   fate = []
   offline = false
@@ -155,7 +168,7 @@ describe('the box', () => {
     type('Which calls?')
     await sendIt()
     expect(kept()[0]).toMatchObject({ place: 'what/knows', slide: 2, title: 'An AI that knows your work', claim: 'knows your work' })
-    expect((await comments())[0].anchor).toEqual({ kind: 'text', quote: 'knows your work', prefix: '', suffix: '' })
+    expect((await comments())[0].anchor).toEqual({ kind: 'text', quote: 'knows your work', prefix: '', suffix: '', heading: 'what' })
   })
   it('keeps every key that is typed in it from the deck', async () => {
     await open()
@@ -190,7 +203,6 @@ describe('the box', () => {
     ['nobody', { comments: 'off', canSend: false }, 'This deck sends no questions. Yours is kept on this device, and you can copy it from the last slide.'],
     ['readers who are signed in', { comments: 'signed-in', canSend: false, known: false }, 'It goes to Dana once you are signed in. Until then it is kept on this device.'],
     ['nobody any more', { closesAt: '2020-01-01T00:00:00Z' }, 'Feedback on this draft is closed. Your question is kept on this device, and you can copy it from the last slide.'],
-    ['the owner, on a link where they must sign in', { own: true, canSend: false }, 'It goes to Dana once you are signed in. Until then it is kept on this device.'],
     ['the owner', { own: true }, "It goes in this page's comments, with the slide it is about."],
   ])('says only what the page\'s setting makes true: %s', async (_who, over, words) => {
     await open('#what', over)
@@ -207,7 +219,7 @@ describe('a question', () => {
     type('  Does it break? ')
     await sendIt()
     expect(left[0]).toMatchObject({ method: 'POST', kept: [{ text: 'Does it break?', sent: false }] })
-    expect(await comments()).toEqual([{ anchor: { kind: 'text', quote: 'An AI that knows your work', prefix: '', suffix: '' }, body: 'Does it break?', version: 3 }])
+    expect(await comments()).toEqual([{ anchor: { kind: 'text', quote: 'An AI that knows your work', prefix: '', suffix: '', heading: 'what' }, body: 'Does it break?', version: 3 }])
     expect(kept()).toEqual([expect.objectContaining({ place: 'what', slide: 2, title: 'An AI that knows your work', text: 'Does it break?', sent: true })])
     expect(says()).toBe('Sent to Dana.')
     expect(field().value).toBe('')
@@ -284,7 +296,7 @@ describe('a question', () => {
     let turn: Promise<unknown> = Promise.resolve()
     vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: { request: (_: string, run: () => Promise<unknown>) => (turn = turn.then(run)) } }))
     offline = true
-    const [one, two] = [questionBook(page.id), questionBook(page.id)]
+    const [one, two] = [questionBook(page.id, { who: ASK.who }), questionBook(page.id, { who: ASK.who })]
     one.write({ place: 'what', slide: 2, title: 'An AI', text: 'Does it break?' })
     one.keep(3)
     await one.send()
@@ -295,9 +307,8 @@ describe('a question', () => {
   })
   it('is kept first where a sign-in is needed, says how to send it, and goes once they are signed in', async () => {
     serve('signed-in')
-    const signedIn = jar
     jar = ''
-    await open('#what', { comments: 'signed-in', canSend: false, known: false })
+    await open('#what', { who: NOBODY, comments: 'signed-in', canSend: false, known: false })
     await ask()
     type('Does it break?')
     await sendIt()
@@ -306,7 +317,7 @@ describe('a question', () => {
     expect(new URL($<HTMLAnchorElement>('[data-ask-send] a').href).searchParams.get('to')).toBe(location.href)
     expect(await comments()).toHaveLength(0)
     await leave()
-    jar = signedIn
+    jar = signedIn('Ana')
     await open('#what', { comments: 'signed-in' })
     expect(await comments()).toHaveLength(1)
     expect(kept()[0].sent).toBe(true)
@@ -350,7 +361,7 @@ describe('a question', () => {
     await ask()
     expect(box().querySelector('input')).toBeNull()
     await leave()
-    await open('#what', { known: false, requireName: true })
+    await open('#what', { who: NOBODY, known: false, requireName: true })
     await ask()
     type('Does it break?')
     await sendIt()
@@ -404,7 +415,7 @@ describe('words that are not sent yet', () => {
     expect($('[data-ask-about]').textContent).toBe('Slide 3, The end')
     expect(field().value).toBe('Does it')
     type('')
-    expect(localStorage.getItem(DRAFT)).toBeNull()
+    expect(disk.has(DRAFT)).toBe(false)
     expect(left).toEqual([])
   })
   it('are taken from another tab once they were sent there', async () => {
@@ -429,8 +440,322 @@ describe('words that are not sent yet', () => {
   })
 })
 
+describe('whose a question is', () => {
+  const PLACE = { place: 'what', slide: 2, title: 'An AI that knows your work' }
+  const NEEDS: Partial<DeckAsk> = { who: NOBODY, comments: 'signed-in', canSend: false, known: false }
+  const nothingOfAnas = async () => {
+    expect($('[data-deck-asked]')).toBeNull()
+    await ask()
+    expect(field().value).toBe('')
+    expect($('[data-ask-about]').textContent).toBe('Slide 3, The end')
+    await close()
+  }
+  it('one account\'s question and draft wait for that account, whoever opens the deck in between', async () => {
+    offline = true
+    await open()
+    await asks('Does it break?')
+    await ask()
+    type('And if')
+    await leave()
+    offline = false
+    left = []
+    jar = signedIn('Ben')
+    await open('#end', { who: account('Ben') })
+    await nothingOfAnas()
+    expect(left).toEqual([])
+    await asks('From Ben?')
+    expect(listed()).toEqual(['From Ben?Slide 3, The end. Sent'])
+    await leave()
+    jar = signedIn('Ana')
+    await open('#end')
+    expect(listed()).toEqual(['Does it break?Slide 2, An AI that knows your work. Sent'])
+    await ask()
+    expect(field().value).toBe('And if')
+    expect((await state.entries(page.id)).map((e) => [e.writer.name, (e.value as CommentValue).body])).toEqual([['Ben', 'From Ben?'], ['Ana', 'Does it break?']])
+  })
+  it('one link\'s question waits for that link, and neither the link nor an email is in the browser', async () => {
+    const recipients = memoryRecipientsStore()
+    const [ana, ben] = await recipients.add(page.id, [{ label: 'Ana' }, { label: 'Ben' }])
+    const by = (r: { rid: string }) => { jar = `${ridCookieName(page.id)}=${r.rid}.${ridSig(SECRET, page.id, r.rid)}`; return { who: { name: askerOf(page.id, { rid: r.rid }), is: 'link' as const } } }
+    serve('anyone', recipients)
+    offline = true
+    await open('#what', by(ana))
+    await asks('Does it break?')
+    await ask()
+    type('And if')
+    await leave()
+    const stored = JSON.stringify([...disk, ...tab])
+    for (const secret of [ana.rid, ridSig(SECRET, page.id, ana.rid), '@']) expect(stored).not.toContain(secret)
+    offline = false
+    await open('#end', by(ben))
+    await nothingOfAnas()
+    expect(await comments()).toEqual([])
+    await leave()
+    await open('#end', by(ana))
+    expect(listed()).toHaveLength(1)
+    expect((await state.entries(page.id)).map((e) => e.writer.name)).toEqual(['Ana'])
+  })
+  it('is refused by the page when somebody else came into this browser since the deck was opened', async () => {
+    await open()
+    jar = signedIn('Ben')
+    await ask()
+    type('Does it break?')
+    await sendIt()
+    expect(await comments()).toEqual([])
+    expect(says()).toContain('Kept on this device. Load this page again to send it.')
+    await leave()
+    jar = signedIn('Ana')
+    await open()
+    expect(await comments()).toHaveLength(1)
+  })
+  it('written before a sign-in goes with the draft to whom signs in on that visit, and to nobody who comes later', async () => {
+    serve('signed-in')
+    const before = async () => {
+      jar = ''
+      await open('#what', NEEDS)
+      await asks('Does it break?')
+      await ask()
+      type('And if')
+      await leave()
+      jar = signedIn('Ben')
+    }
+    const signIn = () => open('#end', { who: account('Ben'), comments: 'signed-in' })
+    await before()
+    tab.clear()
+    await signIn()
+    await nothingOfAnas()
+    expect(await comments()).toEqual([])
+    await leave()
+    jar = ''
+    await open('#end', NEEDS)
+    await nothingOfAnas()
+    await leave()
+    disk.clear()
+    await before()
+    await signIn()
+    expect(listed()).toEqual(['Does it break?Slide 2, An AI that knows your work. Sent'])
+    await ask()
+    expect(field().value).toBe('And if')
+  })
+  it('a tab that was left for half an hour is another visit', async () => {
+    serve('signed-in')
+    jar = ''
+    await open('#what', NEEDS)
+    await asks('Does it break?')
+    await leave()
+    const later = Date.now() + 31 * 60_000
+    vi.spyOn(Date, 'now').mockImplementation(() => later)
+    jar = signedIn('Ben')
+    await open('#end', { who: account('Ben'), comments: 'signed-in' })
+    expect($('[data-deck-asked]')).toBeNull()
+    expect(kept()).toHaveLength(1)
+  })
+  it('a draft from before the sign-in does not take the place of one this account had', () => {
+    const mine = questionBook(page.id, { who: account('Ana') })
+    mine.write({ ...PLACE, text: 'The old one' })
+    questionBook(page.id, { who: NOBODY, signsInFirst: true }).write({ ...PLACE, place: 'end', text: 'The new one' })
+    const now = questionBook(page.id, { who: account('Ana') })
+    now.signedIn()
+    expect(now.draftOf(now.draft())).toMatchObject({ place: 'end', text: 'The old one\n\nThe new one' })
+  })
+  it('on a page that takes comments from anybody, somebody not signed in finds their own after a reload', async () => {
+    jar = ''
+    offline = true
+    await open('#what', { who: NOBODY, known: false })
+    await asks('Does it break?')
+    await leave()
+    tab.clear()
+    offline = false
+    await open('#end', { who: NOBODY, known: false })
+    expect(listed()).toEqual(['Does it break?Slide 2, An AI that knows your work. Sent'])
+  })
+  it('with nobody\'s name on it is not sent or shown to a reader, stays, and is in the presenter\'s notes with all the others', async () => {
+    const q = { at: '', ...PLACE, sent: false, version: 3 }
+    const all = [{ ...q, id: 'a', text: 'Whose?' }, { ...q, id: 'b', text: 'From Ben?', whose: account('Ben').name }]
+    localStorage.setItem(KEY, JSON.stringify(all))
+    for (const who of [ASK.who, NOBODY]) {
+      await open('#end', { who })
+      expect($('[data-deck-asked]')).toBeNull()
+      await leave()
+    }
+    expect(left).toEqual([])
+    expect(kept()).toEqual(all)
+    root = createRoot(document.body.appendChild(document.createElement('div')))
+    await act(async () => root!.render(<DeckNotes pageId={page.id} places={places} />))
+    expect([...document.querySelectorAll('[data-notes-questions] li')].map((li) => li.firstChild!.textContent)).toEqual(['Whose?', 'From Ben?'])
+  })
+  it('the number that is kept is each reader\'s own', () => {
+    const [ana, ben] = ['Ana', 'Ben'].map((n) => questionBook(page.id, { who: account(n) }))
+    const fill = (b: typeof ana) => { b.write({ ...PLACE, text: 'Why?' }); return b.keep(3) }
+    for (let i = 0; i < MOST_KEPT; i++) expect(fill(ana)).not.toBeNull()
+    expect(fill(ana)).toBeNull()
+    expect(fill(ben)).not.toBeNull()
+    expect(kept()).toHaveLength(MOST_KEPT + 1)
+  })
+})
+
+describe('what the page would refuse, and a browser that stores little', () => {
+  const full = (refuses: (key: string) => boolean) => vi.stubGlobal('localStorage', { ...storing(disk), setItem: (k: string, v: string) => { if (refuses(k)) throw new DOMException('full', 'QuotaExceededError'); disk.set(k, v) } })
+  it('nothing leaves while the box says that it waits for a sign-in, though the page would take it', async () => {
+    await open('#what', { canSend: false })
+    await asks('Private?')
+    act(() => { window.dispatchEvent(new Event('online')) })
+    await settle(20)
+    expect(left).toEqual([])
+    expect(says()).toContain('Kept on this device. Sign in to send it.')
+  })
+  it('a question that waits does not leave once feedback is closed', async () => {
+    offline = true
+    await open()
+    await asks('Too late?')
+    await leave()
+    offline = false
+    left = []
+    await open('#end', { closesAt: '2020-01-01T00:00:00Z' })
+    expect(left).toEqual([])
+    expect($('[data-deck-asked]').textContent).toContain('Feedback on this draft is closed, so it was not sent.')
+  })
+  it('a full browser does not send the same question at each open', async () => {
+    offline = true
+    await open()
+    await asks('Does it break?')
+    await leave()
+    disk.set(KEY, JSON.stringify(kept().map((q) => ({ ...q, tried: undefined }))))
+    offline = false
+    full(() => true)
+    for (let i = 0; i < 3; i++) { await open('#end'); await settle(20); expect(await comments()).toHaveLength(1); await leave() }
+  })
+  it('the words stay on the disk when the question does not fit there, and go once it was sent', async () => {
+    offline = true
+    await open()
+    await ask()
+    type('Long words')
+    full((k) => k === KEY)
+    await sendIt()
+    expect(field().value).toBe('')
+    expect(says()).toContain('Kept until you close this page.')
+    expect(disk.get(DRAFT)).toContain('Long words')
+    offline = false
+    act(() => { window.dispatchEvent(new Event('online')) })
+    await settle(20)
+    expect(await comments()).toHaveLength(1)
+    expect(disk.has(DRAFT)).toBe(false)
+  })
+  it('the box does not say "on this device" where nothing is stored', async () => {
+    full(() => true)
+    for (const over of [{ comments: 'off', canSend: false }, { canSend: false, known: false, who: NOBODY }, { closesAt: '2020-01-01T00:00:00Z' }] as Partial<DeckAsk>[]) {
+      await open('#end', over)
+      await ask()
+      expect($('[data-ask-who]').textContent).toContain('kept until you close this page')
+      type('Why?')
+      await sendIt()
+      await close()
+      expect(document.body.textContent).not.toMatch(/on this device/i)
+      await leave()
+    }
+  })
+  it('says who reads it beside the button too, for a short phone', async () => {
+    await open('#what', { everyoneSees: true, canSend: false, known: false, who: NOBODY })
+    await ask()
+    expect($('[data-ask-send] [data-ask-short]').textContent).toBe('Goes to Dana once you sign in. Everyone who can open this deck can read it.')
+  })
+})
+
+describe('the name on a question', () => {
+  const OPEN: Partial<DeckAsk> = { who: NOBODY, known: false }
+  const named = () => box().querySelector('input')!
+  beforeEach(() => { jar = '' })
+  it('is the one it was asked with: none stays none, whoever gives a name later', async () => {
+    offline = true
+    await open('#what', OPEN)
+    await asks('From nobody')
+    offline = false
+    await ask()
+    type('Ben', named())
+    type('From Ben')
+    await sendIt()
+    expect((await comments()).map((c) => [c.by, c.body])).toEqual([[undefined, 'From nobody'], ['Ben', 'From Ben']])
+  })
+  it('is asked for on that question, where the page needs one and it has none', async () => {
+    offline = true
+    await open('#what', OPEN)
+    await asks('From nobody')
+    await leave()
+    offline = false
+    left = []
+    await open('#end', { ...OPEN, requireName: true })
+    expect(left).toEqual([])
+    const field = $<HTMLInputElement>('[data-deck-asked] li input')
+    type('Ana', field)
+    await click(button('Send it', $('[data-deck-asked]')))
+    await settle(20)
+    expect((await comments()).map((c) => [c.by, c.body])).toEqual([['Ana', 'From nobody']])
+    expect($('[data-deck-asked] li input')).toBeNull()
+  })
+  it('is not needed from somebody the page knows', async () => {
+    jar = signedIn('Ana')
+    await open('#what', { requireName: true })
+    await asks('Mine?')
+    expect(await comments()).toHaveLength(1)
+  })
+  it('is kept for the next time when the question is, not at each key', async () => {
+    await open('#what', OPEN)
+    await ask()
+    type('Be', named())
+    type('Why?')
+    expect([...disk.values()].join()).not.toContain('Be')
+    type('Ben', named())
+    await sendIt()
+    await leave()
+    await open('#what', OPEN)
+    await ask()
+    expect(named().value).toBe('Ben')
+  })
+})
+
+describe('the back button', () => {
+  const back = async () => { act(() => { history.back() }); await settle(60) }
+  const claim = () => $('[data-claim-page][data-open]')
+  it('closes the box and nothing under it, then the claim', async () => {
+    await open('#what')
+    await click($('#what a.artifact-claim'))
+    await ask()
+    type('And if')
+    await back()
+    expect(box().open).toBe(false)
+    expect(claim()).not.toBeNull()
+    expect(location.hash).toBe('#what/knows')
+    await ask()
+    expect(field().value).toBe('And if')
+    await back()
+    await back()
+    expect(claim()).toBeNull()
+    expect(location.hash).toBe('#what')
+    expect($('section.s.on').id).toBe('what')
+  })
+  it('closes the claim at once after the box was closed by hand', async () => {
+    await open('#what')
+    await click($('#what a.artifact-claim'))
+    await ask()
+    await close()
+    await settle(60)
+    expect(location.hash).toBe('#what/knows')
+    await back()
+    expect(claim()).toBeNull()
+    expect(location.hash).toBe('#what')
+  })
+  it('on a slide it leaves the slide where it is', async () => {
+    await open('#end')
+    await ask()
+    await back()
+    expect(box().open).toBe(false)
+    expect(location.hash).toBe('#end')
+    expect($('section.s.on').id).toBe('end')
+  })
+})
+
 describe('the list on the last slide', () => {
-  const old = (n: number, over: Partial<Question> = {}): Question => ({ id: `q${n}`, at: '2026-12-01T00:00:00Z', place: 'what', slide: 2, title: 'An AI that knows your work', text: `Question ${n}`, sent: true, version: 3, ...over })
+  const old = (n: number, over: Partial<Question> = {}): Question => ({ id: `q${n}`, at: '2026-12-01T00:00:00Z', place: 'what', slide: 2, title: 'An AI that knows your work', text: `Question ${n}`, sent: true, version: 3, whose: ASK.who.name, ...over })
   const keep = (all: unknown) => localStorage.setItem(KEY, JSON.stringify(all))
   it('is not there until something is asked, and then has all, oldest first, after a reload too', async () => {
     await open('#end')
@@ -484,6 +809,10 @@ describe('the list on the last slide', () => {
     expect(kept()).toHaveLength(2)
     await click(button('Remove from this device?'))
     expect(kept().map((q) => q.id)).toEqual(['q2'])
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove: Question 2')
+    await click(button('Remove: Question 2'))
+    await click(button('Remove from this device?'))
+    expect(document.activeElement).toBe($('[data-deck-ask]'))
   })
   it('keeps a set number, says so, and never lets one go that was not sent', async () => {
     keep([old(0, { sent: false }), ...Array.from({ length: MOST_KEPT - 1 }, (_, i) => old(i + 1))])

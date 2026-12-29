@@ -8,11 +8,23 @@
 //  - one tab sends at a time (`navigator.locks`), and reads what is kept again before each one;
 //  - a question is marked `tried` before it leaves. When no answer came, the page is asked for this reader's
 //    own comments first, and one that is there already is marked as sent and not sent again.
-// What is left: a reader who is not signed in, has no link of their own and never wrote on this host is known
-// by a cookie that comes with the first answer. If that very answer is lost, the page cannot say
-// which comment was theirs, and the question is sent a second time.
+//  - where that mark cannot be written down, the page is asked before anything leaves, or each load of the
+//    deck would send it again.
+// What is left, and each can send one question twice:
+//  - a reader who is not signed in and has no link of their own is known by a cookie that comes with their
+//    first answer. If that answer is lost, or the browser keeps no cookie, the page cannot say what was theirs;
+//  - a browser with no `navigator.locks`, and two tabs that send in the same moment;
+//  - the page is asked while the first send is still being worked on.
+//
+// WHOSE: one browser can have several readers. What is kept, sent or not, and the words that are not sent yet
+// hold a name that says nothing (`askerOf` in routes/per-reader.ts), and are shown and sent only where the page
+// is opened by that same link or account. What somebody wrote before they signed in is theirs who signs in on
+// that visit, in that tab. On a page that takes comments from anybody, all who are not signed in are one reader,
+// as they are to the page itself. One with no name on it is nobody's here. The presenter's notes list all.
 import { COMMENTS_SLOT, type CommentValue } from '../artifacts/comments.js'
 import { MAX_QUOTE_CHARS } from '../artifacts/anchor.js'
+import type { Whose } from '../routes/per-reader.js'
+import { tabVisit } from './tab-visit.js'
 
 export const MOST_CHARS = 2000
 /** Past this many in one deck, the oldest that was sent makes room. One that was not sent never does. */
@@ -33,11 +45,18 @@ export type Question = About & {
   tried?: boolean
   /** The comment it became. */
   entry?: string
+  /** Who wrote it, in a name that says nothing. Before a sign-in it ends with `~` and the visit. */
+  whose?: string
 }
-export type Draft = About & { text: string }
+export type Draft = About & { text: string; whose?: string }
+/** What the book knows of its reader. `signsInFirst`: nothing is taken from them until they sign in.
+ *  `needsName`: a question has to say who asks it. */
+export type Asker = { who: Whose; signsInFirst?: boolean; needsName?: boolean }
 /** Why a question waits. `away`: the page could not be reached. */
 export type Stop = 'away' | 'sign-in' | 'closed' | 'name' | 'busy' | 'full' | 'shut' | 'failed'
 
+/** Where the questions of a page are kept. */
+export const keptAt = (pageId: string) => `artifact_questions:${pageId}`
 /** Still to be sent. */
 export const waits = (q: Question) => !q.sent && !q.here
 
@@ -53,25 +72,31 @@ export function questionsIn(raw: string | null): Question[] {
   const all = parse(raw)
   return (Array.isArray(all) ? all : []).flatMap((q: unknown): Question[] => {
     const about = aboutIn(q)
-    const { id, at, text, sent, version, by, here, tried, entry } = Object(q) as Record<string, unknown>
+    const { id, at, text, sent, version, by, here, tried, entry, whose } = Object(q) as Record<string, unknown>
     if (!about || typeof id !== 'string' || typeof text !== 'string' || !text.trim()) return []
     return [{
       id, at: typeof at === 'string' ? at : '', ...about, text, sent: sent === true, version: Number.isInteger(version) ? version as number : 1,
       ...(typeof by === 'string' ? { by } : {}), ...(here === true ? { here } : {}), ...(tried === true ? { tried } : {}), ...(typeof entry === 'string' ? { entry } : {}),
+      ...(typeof whose === 'string' ? { whose } : {}),
     }]
   })
 }
-export function draftIn(raw: string | null): Draft | null {
-  const v = parse(raw)
-  const about = aboutIn(v)
-  const text = (Object(v) as { text?: unknown }).text
-  return about && typeof text === 'string' && text ? { ...about, text } : null
+/** The words that are not sent yet, one for each reader of this browser. */
+function draftsIn(raw: string | null): Draft[] {
+  const all = parse(raw)
+  return (Array.isArray(all) ? all : []).flatMap((d: unknown): Draft[] => {
+    const about = aboutIn(d)
+    const { text, whose } = Object(d) as Record<string, unknown>
+    return about && typeof text === 'string' && text && typeof whose === 'string' ? [{ ...about, text, whose }] : []
+  })
 }
 
 /** What the comment is pinned to: the slide's title, or the claim's words. */
 const quoteOf = (q: About) => (q.claim ?? q.title).trim().slice(0, MAX_QUOTE_CHARS) || `Slide ${q.slide}`
+/** The slide's name says which of two places with the same words it is (`placeAnchor`). */
+const slideOf = (q: About) => q.place.split('/')[0]
 const commentOf = (q: Question): CommentValue => ({
-  anchor: { kind: 'text', quote: quoteOf(q), prefix: '', suffix: '' }, body: q.text, version: q.version, ...(q.by ? { by: q.by } : {}),
+  anchor: { kind: 'text', quote: quoteOf(q), prefix: '', suffix: '', heading: slideOf(q) }, body: q.text, version: q.version, ...(q.by ? { by: q.by } : {}),
 })
 
 type Answer = { status: number; body: Record<string, unknown> }
@@ -81,7 +106,7 @@ function entryIn({ body }: Answer, q: Question, taken: Set<string | undefined>):
   const mine = slots?.[COMMENTS_SLOT]?.mine
   const row = (Array.isArray(mine) ? mine as { id?: unknown; value?: Partial<CommentValue> }[] : []).find(({ id, value }) =>
     typeof id === 'string' && !taken.has(id) && !value?.parent && value?.body === q.text && value.version === q.version
-    && value.anchor?.kind === 'text' && value.anchor.quote === quoteOf(q))
+    && value.anchor?.kind === 'text' && value.anchor.quote === quoteOf(q) && value.anchor.heading === slideOf(q))
   return row?.id as string | undefined
 }
 function stopOf({ status, body }: Answer): Stop {
@@ -94,13 +119,18 @@ function stopOf({ status, body }: Answer): Stop {
 }
 
 export type QuestionBook = ReturnType<typeof questionBook>
-/** This browser's questions for one page. */
-export function questionBook(pageId: string) {
-  const KEPT = `artifact_questions:${pageId}`
+/** This reader's questions for one page, in this browser. */
+export function questionBook(pageId: string, { who, signsInFirst = false, needsName = false }: Asker) {
+  const KEPT = keptAt(pageId)
   const DRAFT = `artifact_question_draft:${pageId}`
   const url = `/api/artifacts/${pageId}/state`
-  /** The name for a question that was kept without one. */
-  let name = ''
+  const visit = tabVisit(`artifact_asking:${pageId}`)
+  const before = `~${visit.session}`
+  /** The name on what is written now. */
+  const me = who.is === 'unsigned' ? `${who.name}${before}` : who.name
+  const isMine = ({ whose }: { whose?: string }) => whose !== undefined && (who.is === 'unsigned' && !signsInFirst ? whose.startsWith(`${who.name}~`) : whose === me)
+  /** A browser can refuse it all from the start, and a full one refuses what is too long. */
+  const stores = (() => { try { localStorage.setItem('artifact_try', '1'); localStorage.removeItem('artifact_try'); return true } catch { return false } })()
   /** What this browser would not store, held until the page closes. */
   const held = new Map<string, string | null>()
   const listeners = new Set<() => void>()
@@ -118,6 +148,12 @@ export function questionBook(pageId: string) {
   }
   const read = () => questionsIn(get(KEPT))
   const write = (all: Question[]) => put(KEPT, all.length ? JSON.stringify(all) : null)
+  const draftOf = (raw: string | null): Draft | null => draftsIn(raw).find(isMine) ?? null
+  /** All drafts with this one in place of the reader's own. */
+  const draftsWith = (draft: Draft | null) => {
+    const all = [...draftsIn(get(DRAFT)).filter((d) => !isMine(d)), ...(draft?.text ? [{ ...draft, whose: me }] : [])]
+    return all.length ? JSON.stringify(all) : null
+  }
   /** False when that question is gone, or was sent meanwhile. */
   const mark = (id: string, change: Partial<Question>): boolean => {
     const all = read()
@@ -132,7 +168,7 @@ export function questionBook(pageId: string) {
     try {
       const r = await fetch(url, {
         credentials: 'same-origin', cache: 'no-store', signal: ending.signal,
-        ...(value ? { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slot: COMMENTS_SLOT, op: 'append', value }) } : {}),
+        ...(value ? { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slot: COMMENTS_SLOT, op: 'append', value, who: who.name }) } : {}),
       })
       return { status: r.status, body: Object(await r.json().catch(() => ({}))) as Record<string, unknown> }
     } catch { return { status: 0, body: {} } } finally { clearTimeout(late) }
@@ -144,16 +180,21 @@ export function questionBook(pageId: string) {
     let why: Stop | null = null
     for (;;) {
       const all = read()
-      const q = all.find((x) => waits(x) && !refused.has(x.id))
+      const q = all.find((x) => waits(x) && isMine(x) && !refused.has(x.id))
       if (!q) return why
-      const landed = (a: Answer) => mark(q.id, { sent: true, tried: undefined, entry: entryIn(a, q, new Set(all.map((x) => x.entry))) })
-      if (q.tried) {
+      if (needsName && !q.by) { why = 'name'; refused.add(q.id); continue }
+      const landed = (a: Answer) => {
+        mark(q.id, { sent: true, tried: undefined, entry: entryIn(a, q, new Set(all.map((x) => x.entry))) })
+        // Its words were left on the disk because the question did not fit there.
+        if (held.has(DRAFT)) put(DRAFT, get(DRAFT))
+      }
+      if (!mark(q.id, { tried: true })) continue
+      if (q.tried || held.has(KEPT)) {
         const seen = await call()
         if (seen.status !== 200) return stopOf(seen)
         if (entryIn(seen, q, new Set(all.map((x) => x.entry)))) { landed(seen); continue }
       }
-      if (!mark(q.id, { tried: true })) continue
-      const answer = await call(commentOf({ ...q, by: q.by || name }))
+      const answer = await call(commentOf(q))
       if (answer.status >= 200 && answer.status < 300) { landed(answer); continue }
       // With no answer, or a broken one, it may be there. A refusal says that it is not.
       if (!answer.status || answer.status >= 500) return stopOf(answer)
@@ -173,32 +214,52 @@ export function questionBook(pageId: string) {
   return {
     kept: () => get(KEPT),
     draft: () => get(DRAFT),
+    /** This reader's own, of what `kept` and `draft` gave. */
+    mine: (raw: string | null): Question[] => questionsIn(raw).filter(isMine),
+    draftOf,
     /** False when what is kept goes with the page, because this browser stores nothing. */
-    stays: () => !held.has(KEPT),
+    stays: () => stores && !held.has(KEPT),
+    /** The reader has signed in: what was written before that on this visit is theirs. */
+    signedIn: () => {
+      if (who.is !== 'account') return
+      const early = ({ whose }: { whose?: string }) => !!whose?.endsWith(before)
+      const all = read()
+      if (all.some(early)) write(all.map((q) => (early(q) ? { ...q, whose: me } : q)))
+      const words = draftsIn(get(DRAFT)).filter(early)
+      if (!words.length) return
+      const old = draftOf(get(DRAFT))
+      put(DRAFT, JSON.stringify([...draftsIn(get(DRAFT)).filter((d) => !early(d) && !isMine(d)),
+        { ...words.at(-1)!, text: [...(old ? [old] : []), ...words].map((d) => d.text).join('\n\n'), whose: me }]))
+    },
     listen: (hear: () => void) => {
       const other = (e: StorageEvent) => { if (e.key === KEPT || e.key === DRAFT || e.key === null) hear() }
       listeners.add(hear)
       window.addEventListener('storage', other)
-      return () => { listeners.delete(hear); window.removeEventListener('storage', other) }
+      window.addEventListener('pagehide', visit.goesOn)
+      return () => { listeners.delete(hear); window.removeEventListener('storage', other); window.removeEventListener('pagehide', visit.goesOn) }
     },
-    write: (draft: Draft) => put(DRAFT, draft.text ? JSON.stringify(draft) : null),
+    write: (draft: Draft) => put(DRAFT, draftsWith(draft)),
     /** Keeps the draft as a question, and gives its id. Null with no words in it, or too many, or no room. */
     keep: (version: number, { by, here }: { by?: string; here?: boolean } = {}): string | null => {
-      const draft = draftIn(get(DRAFT))
+      const draft = draftOf(get(DRAFT))
       const text = draft?.text.trim()
       if (!draft || !text || text.length > MOST_CHARS) return null
       const all = read()
-      const oldest = all.findIndex((q) => q.sent)
-      if (all.length >= MOST_KEPT && oldest < 0) return null
+      const full = all.filter(isMine).length >= MOST_KEPT
+      const oldest = full ? all.findIndex((q) => isMine(q) && q.sent) : -1
+      if (full && oldest < 0) return null
       const id = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
-      const rest = all.length >= MOST_KEPT ? all.filter((_, i) => i !== oldest) : all
-      write([...rest, { id, at: new Date().toISOString(), ...draft, text, sent: false, version, ...(by ? { by } : {}), ...(here ? { here } : {}) }])
-      put(DRAFT, null)
+      const rest = all.filter((_, i) => i !== oldest)
+      write([...rest, { id, at: new Date().toISOString(), ...draft, text, whose: me, sent: false, version, ...(by ? { by } : {}), ...(here ? { here } : {}) }])
+      visit.goesOn()
+      // Where the question did not fit on the disk, its words stay there, and are gone from the box only.
+      if (held.has(KEPT) && !held.has(DRAFT)) { held.set(DRAFT, draftsWith(null)); listeners.forEach((hear) => hear()) } else put(DRAFT, draftsWith(null))
       return id
     },
     remove: (id: string) => write(read().filter((q) => q.id !== id)),
-    send: (by = ''): Promise<Stop | null> => {
-      name = by
+    /** Says who asks a question that was kept without a name. */
+    sign: (id: string, by: string) => mark(id, { by }),
+    send: (): Promise<Stop | null> => {
       if (going) { again = true; return going }
       const run = async () => {
         let why: Stop | null

@@ -5,11 +5,10 @@
 import { useEffect } from 'react'
 import type { DeckReport } from './deck-visit.js'
 import { LISTENED, playsAgain, VISIT_ASK, type Visit } from './page-bridge.js'
+import { rand, tabVisit } from './tab-visit.js'
 
 const VIEW_AFTER_MS = 2000
 const BEAT_MS = 15_000
-const ALPHA = 'abcdefghijklmnopqrstuvwxyz0123456789'
-const rand = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => ALPHA[b % 36]).join('')
 
 function deviceId(): string {
   try {
@@ -19,29 +18,14 @@ function deviceId(): string {
   } catch { return rand(16) }
 }
 
-/** A deck is loaded again when it is shown as one page, and that is the same visit. One that was away for
- *  longer than this is a new visit, as on every page. */
-const SAME_VISIT_MS = 30 * 60_000
-/** The visit that this tab has going on this deck, or a new one, and a way to say that it still goes on. */
-function deckVisit(id: string): { session: string; goesOn: () => void } {
-  const key = `artifact_visit:${id}`
-  let session = rand(16)
-  try {
-    const [kept, at] = (sessionStorage.getItem(key) ?? '').split('.')
-    if (/^[a-z0-9]{16}$/.test(kept) && Math.abs(Date.now() - Number(at)) < SAME_VISIT_MS) session = kept
-  } catch { /* the browser keeps nothing, so it is a new one */ }
-  const goesOn = () => { try { sessionStorage.setItem(key, `${session}.${Date.now()}`) } catch { /* as above */ } }
-  goesOn()
-  return { session, goesOn }
-}
-
 /** `deck` is there on a deck: its version, and `whole` where it is shown as one page. Each beat then says
  *  how long the reader was on each slide and claim (deck-visit.ts), and `whole` sends what every page sends. */
 export function QuietView({ id, rid, sig, token, endpoint, deck }: { id: string; rid: string; sig: string; token: string; endpoint?: string; deck?: { version: number; whole?: true } }) {
   const version = deck?.version, whole = deck?.whole
   useEffect(() => {
     const url = endpoint ?? `/api/artifacts/${id}/seen`
-    const visit = version === undefined ? null : deckVisit(id)
+    // A deck is loaded again when it is shown as one page, and that is the same visit.
+    const visit = version === undefined ? null : tabVisit(`artifact_visit:${id}`)
     const session = visit?.session ?? rand(16)
     const device = deviceId()
     const base = { rid, sig, session, device }

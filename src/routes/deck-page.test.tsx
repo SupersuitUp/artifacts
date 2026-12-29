@@ -14,7 +14,11 @@ import { placesOf } from '../artifacts/deck.js'
 import { mergeCommentsState } from '../artifacts/comments.js'
 import type { DeckAsk } from '../reader/deck-questions.js'
 import { memoryRecipientsStore } from '../artifacts/recipients-store.js'
-import { ridSig } from '../artifacts/recipients.js'
+import { ridCookieName, ridSig } from '../artifacts/recipients.js'
+import { createMemoryStateStore } from '../artifacts/state-store.js'
+import { NextRequest } from 'next/server'
+import { askerOf } from './per-reader.js'
+import { createStateRoutes } from './state-routes.js'
 import { GRANT_COOKIE, mintGrant, type Reader } from '../artifacts/reader.js'
 import type { ReadersStore } from '../artifacts/readers-store.js'
 import type { ArtifactRecord } from '../artifacts/store.js'
@@ -169,13 +173,13 @@ describe('a deck on a host that shows decks', () => {
     const secret = 's'.repeat(40)
     const later = new Date(Date.now() + 86_400_000).toISOString()
     const [named, thread, own, passed] = await recipients.add(ID, [{ label: 'Ana', closesAt: later }, { label: 'The board', group: true }, { label: 'Dana', owner: true }, { label: 'From Ana', group: true }])
-    const asked = async (comments: 'anyone' | 'signed-in' | 'off', over: Partial<ArtifactRecord> = {}, { who, rid, visible = 'owner' as const }: { who?: Reader; rid?: string; visible?: 'owner' | 'readers' } = {}) => {
+    const asked = async (comments: 'anyone' | 'signed-in' | 'off', over: Partial<ArtifactRecord> = {}, { who, rid, visible = 'owner' as const, query = {} }: { who?: Reader; rid?: string; visible?: 'owner' | 'readers'; query?: Query } = {}) => {
       const merged = mergeCommentsState(undefined, comments, visible) as { state?: never }
       const routes = createArtifactRoutes(testConfig({
         store: memoryArtifactStore([{ ...rec, version: 4, comments, commentsVisible: visible, state: merged.state, ...over }]), decks: true, state: {} as never, signInOrigin: 'https://accounts.example.com',
         recipients, recipientSecret: () => secret, readHeader: async () => 'a browser', ...as(who ?? ana), ...(who ? {} : { readCookie: async () => undefined }),
       }))
-      const tree = await routes.Page({ params: Promise.resolve({ id: ID }), searchParams: Promise.resolve(rid ? { r: `${rid}.${ridSig(secret, ID, rid)}` } as Query : {} as Query) })
+      const tree = await routes.Page({ params: Promise.resolve({ id: ID }), searchParams: Promise.resolve({ ...(rid ? { r: `${rid}.${ridSig(secret, ID, rid)}` } : {}), ...query } as Query) })
       const find = (n: unknown): DeckAsk | null => {
         if (Array.isArray(n)) return n.map(find).find(Boolean) ?? null
         const props = (n as { props?: { children?: unknown; player?: { props: { ask: DeckAsk } } } } | null)?.props
@@ -184,7 +188,7 @@ describe('a deck on a host that shows decks', () => {
       return find(tree)!
     }
     const PER = { links: 'per-reader' as const }
-    expect(await asked('anyone')).toEqual({ ownerName: 'Dana', version: 4, comments: 'anyone', canSend: true, known: false, requireName: false, own: false, everyoneSees: false, signIn: expect.stringContaining('accounts.example.com'), closesAt: null })
+    expect(await asked('anyone')).toEqual({ who: { name: '', is: 'unsigned' }, ownerName: 'Dana', version: 4, comments: 'anyone', canSend: true, known: false, requireName: false, own: false, everyoneSees: false, signIn: expect.stringContaining('accounts.example.com'), closesAt: null })
     expect(await asked('off')).toMatchObject({ comments: 'off', canSend: false })
     expect(await asked('signed-in')).toMatchObject({ canSend: false, known: false })
     expect(await asked('signed-in', {}, { who: ana, visible: 'readers' })).toMatchObject({ canSend: true, known: true, own: false, everyoneSees: true })
@@ -196,6 +200,53 @@ describe('a deck on a host that shows decks', () => {
     expect(await asked('anyone', { ...PER, forward: 'on' as never }, { rid: passed.rid })).toMatchObject({ canSend: false, known: false })
     // On a tracked page the state route does not know the link, so the name is asked for.
     expect(await asked('anyone', { links: 'tracked' }, { rid: named.rid })).toMatchObject({ canSend: true, known: false })
+
+    // Whose a question is, as the state route has it, in a name that says nothing.
+    const one = (o: Parameters<typeof askerOf>[1]) => askerOf(ID, o)
+    const whose = async (...a: Parameters<typeof asked>) => (await asked(...a)).who
+    expect(await whose('signed-in', {}, { who: ana })).toEqual({ name: one({ uid: 'u1' }), is: 'account' })
+    expect(await whose('anyone', PER, { rid: named.rid })).toEqual({ name: one({ rid: named.rid }), is: 'link' })
+    expect(await whose('anyone', PER, { rid: named.rid, who: ana })).toEqual({ name: one({ rid: named.rid }), is: 'link' })
+    expect(await whose('anyone', PER, { rid: named.rid, who: dana })).toEqual({ name: one({ uid: 'u2' }), is: 'account' })
+    expect(await whose('anyone', PER, { who: dana, query: { as: 'reader' } })).toEqual({ name: one({ uid: 'u2' }), is: 'account' })
+    expect(await whose('anyone', {}, { who: dana, query: { as: 'reader' } })).toEqual({ name: one({ uid: 'u2' }), is: 'account' })
+    const FORWARD = { ...PER, forward: 'on' as never }
+    expect(await whose('anyone', FORWARD, { rid: passed.rid })).toEqual({ name: one({ rid: passed.rid }), is: 'unsigned' })
+    expect(await asked('anyone', FORWARD, { rid: passed.rid, who: ana })).toMatchObject({ canSend: true, known: true, who: { name: one({ rid: passed.rid, uid: 'u1' }), is: 'account' } })
+    expect(await whose('anyone', { links: 'tracked' }, { rid: named.rid })).toEqual({ name: '', is: 'unsigned' })
+    expect(await asked('anyone', { links: 'tracked' }, { rid: named.rid, who: ana })).toMatchObject({ known: true, who: { name: one({ uid: 'u1' }), is: 'account' } })
+    for (const o of [{ uid: 'u1' }, { rid: named.rid }]) { expect(one(o)).toMatch(/^[0-9a-f]{16}$/); expect(askerOf('dckc2346', o)).not.toBe(one(o)) }
+  })
+  it('says it can take a question exactly where the state route takes it, and under the same name', async () => {
+    const secret = 's'.repeat(40)
+    const recipients = memoryRecipientsStore()
+    const [named, group, passed, own] = await recipients.add(ID, [{ label: 'Ana' }, { label: 'The board', group: true }, { label: 'From Ana', group: true }, { label: 'Dana', owner: true }])
+    let seen = 0
+    for (const comments of ['anyone', 'signed-in'] as const)
+      for (const over of [{}, { links: 'tracked' as const }, { links: 'per-reader' as const }, { links: 'per-reader' as const, forward: 'on' as never }, { links: 'per-reader' as const, commentName: 'required' as const }])
+        for (const link of over.links ? [named, group, passed, own] : [null])
+          for (const who of [null, ana, dana]) {
+            const page = { ...rec, version: 4, comments, state: (mergeCommentsState(undefined, comments, 'owner') as { state?: never }).state, ...over } as Partial<ArtifactRecord>
+            const signed = as(who ?? ana)
+            const r = link && `${link.rid}.${ridSig(secret, ID, link.rid)}`
+            const config = { recipients, recipientSecret: () => secret, signInOrigin: 'https://accounts.example.com' }
+            const routes = createArtifactRoutes(testConfig({ store: memoryArtifactStore([page]), decks: true, state: {} as never, readHeader: async () => 'a browser', ...config, ...signed, ...(who ? {} : { readCookie: async () => undefined }) }))
+            const find = (n: unknown): DeckAsk | null => {
+              if (Array.isArray(n)) return n.map(find).find(Boolean) ?? null
+              const props = (n as { props?: { children?: unknown; player?: { props: { ask: DeckAsk } } } } | null)?.props
+              return props ? props.player?.props.ask ?? find(props.children) : null
+            }
+            const says = find(await routes.Page({ params: Promise.resolve({ id: ID }), searchParams: Promise.resolve((r ? { r } : {}) as Query) }))!
+            const state = createStateRoutes({ store: memoryArtifactStore([page]), state: createMemoryStateStore(), readerSecret: () => 'rs', publishKey: () => 'k', ownerEmail: 'dana@example.com', readers: signed.readers, pageUrl: (id) => `https://artifacts.example.com/${id}`, siteUrl: 'https://artifacts.example.com', ...config } as never)
+            const cookie = [r && `${ridCookieName(ID)}=${r}`, who && `${GRANT_COOKIE}=${mintGrant('rs', who)}`].filter(Boolean).join('; ')
+            const value = { anchor: { kind: 'text', quote: 'What it is', prefix: '', suffix: '', heading: 'what' }, body: 'Why?', version: 4, ...(says.requireName && !says.known ? { by: 'Ana' } : {}) }
+            const send = (asker: string) => state.STATE_POST(new NextRequest(`https://artifacts.example.com/api/artifacts/${ID}/state`, { method: 'POST', body: JSON.stringify({ slot: 'comments', op: 'append', value, who: asker }), headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) } }), { params: Promise.resolve({ id: ID }) })
+            const which = JSON.stringify([comments, over, link?.label, who?.name])
+            expect([which, (await send(says.who.name)).status]).toEqual([which, says.canSend ? 200 : 401])
+            expect([which, (await send('somebody else')).status]).toEqual([which, 403])
+            seen++
+          }
+    expect(seen).toBe(102)
   })
   it('a past version of it is an ordinary page', async () => {
     const store = { ...memoryArtifactStore([{ ...rec, version: 2 }]), version: async () => ({ version: 1, at: '2026-10-11T00:00:00.000Z', markdown }) }

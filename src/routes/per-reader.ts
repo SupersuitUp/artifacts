@@ -1,8 +1,10 @@
 // Who is reading a `links: per-reader` page, decided before anything of the page is rendered.
 // Every refusal is the same quiet page; a revoked or expired reader learns only that it is gone.
+import { createHash } from 'node:crypto'
 import { parseRidParam, verifyRid } from '../artifacts/recipients.js'
 import type { RecipientsStore } from '../artifacts/recipients-store.js'
 import { PRIVATE_REF } from '../artifacts/assets.js'
+import { effectiveWriters, type StateConfig } from '../artifacts/state.js'
 
 export type PerReaderOpen = { state: 'open'; rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; closesAt: string | null; fromLink: boolean; forwarded: boolean }
 export type PerReaderShut = { state: 'shut'; why: 'no-link' | 'revoked' | 'expired' | 'closed' }
@@ -12,6 +14,27 @@ export type PerReaderShut = { state: 'shut'; why: 'no-link' | 'revoked' | 'expir
  *  `comment_name: required` keeps its typed name. One rule for the page and the state API. */
 export function signInToAct(page: { forward?: string; commentName?: string }, link: { group: boolean; forwarded?: boolean }): boolean {
   return link.group && page.commentName !== 'required' && (!!link.forwarded || (!!page.forward && page.forward !== 'off'))
+}
+
+/** Who a writer is, in a name that says nothing: a browser can keep it beside what they wrote. Empty for
+ *  somebody with no link and no account. */
+export function askerOf(id: string, o: { rid?: string | null; uid?: string | null }): string {
+  const who = [...(o.rid ? [`r:${o.rid}`] : []), ...(o.uid ? [`u:${o.uid}`] : [])]
+  return who.length ? createHash('sha256').update([id, ...who].join('\n')).digest('hex').slice(0, 16) : ''
+}
+/** `link`: written as the holder of a link. `account`: as who is signed in. `unsigned`: as neither yet, so a
+ *  sign-in can still say who they are. */
+export type Whose = { name: string; is: 'link' | 'account' | 'unsigned' }
+/** Under whom something written on this page goes, and whether it is taken now. One rule for the page, which
+ *  says so, and the state API, which does so. `link` is a reader's link on a `links: per-reader` page, and
+ *  nothing on any other. An owner or an admin who is signed in writes as themself (`admin`). */
+export function whoWrites(page: { id: string; state?: StateConfig; access?: string; forward?: string; commentName?: string }, slot: string,
+  o: { reader: { uid: string } | null; admin: boolean; link: { rid: string; group: boolean; forwarded?: boolean } | null }): Whose & { may: boolean } {
+  const link = o.admin ? null : o.link
+  if (link && !signInToAct(page, link)) return { name: askerOf(page.id, link), is: 'link', may: true }
+  const name = askerOf(page.id, { rid: link?.rid, uid: o.reader?.uid })
+  if (o.reader) return { name, is: 'account', may: true }
+  return { name, is: 'unsigned', may: !link && !!page.state && effectiveWriters(page.state, page.access, slot) === 'anyone' }
 }
 export const UNAVAILABLE = 'This page is no longer available.'
 /** The no-link door's headline. Until 0.62.0 it was the whole door ("This page opens from the

@@ -247,11 +247,15 @@ ${ASK} [data-ask-send] p{margin:0;min-width:0;font-size:15px;line-height:1.4}
 ${ASK} [data-ask-send] p :is(a,button){display:inline-flex;align-items:center;min-height:44px;padding:0 4px;border:0;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 ${ASK} [type=submit]{flex:none;margin-left:auto;min-height:48px;padding:0 22px;border-radius:13px;background:var(--fg);color:var(--bg);font-weight:600}
 ${ASK} [type=submit]:disabled{opacity:.4;cursor:default}
+${ASK} [data-ask-short]{display:none}
+${ASK}[data-tight] [data-ask-words]>[data-ask-who]{display:none}
+${ASK}[data-tight] [data-ask-send]>[data-ask-short]{display:block;flex:1 0 100%;color:var(--soft)}
 ${ASK}[data-tight] header{padding:6px 8px 2px 16px}
 ${ASK}[data-tight] h2{font-size:21px}
 ${ASK}[data-tight] [data-ask-words]{padding:0 16px 8px;gap:6px;font-size:15px;line-height:1.35}
 ${ASK}[data-tight] textarea{height:4.1em;padding:8px 12px}
-${ASK}[data-tight] [data-ask-send]{padding:2px 16px 8px}
+${ASK}[data-tight] [data-ask-send]{flex-wrap:wrap;gap:4px 14px;padding:2px 16px 8px}
+${ASK}[data-tight] [data-ask-send]>[role=status]{flex:1}
 ${ASK}[data-tight] [data-ask-send] p{font-size:14px;line-height:1.3}
 ${ASK}[data-tight] [type=submit]{min-height:44px}
 
@@ -267,6 +271,8 @@ ${ASKED} :is(button,a){display:inline-flex;align-items:center;justify-content:ce
 ${ASKED} li button{flex:none;text-decoration:none}
 ${ASKED} [data-asked-copy]{margin-top:.9em;padding:0 18px;border:1.5px solid var(--line);border-radius:12px;font-weight:600;text-decoration:none}
 ${ASKED} [role=status]{margin-left:12px;font-size:max(16px,.85em)}
+${ASKED} form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+${ASKED} input{flex:1 1 9em;min-width:0;min-height:55px;padding:10px 14px;border:1.5px solid var(--line);border-radius:12px;background:none;color:inherit;font:inherit}
 ${ASKED} textarea{display:block;width:100%;margin-top:10px;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;background:none;color:inherit;font:inherit;line-height:1.4;resize:none}
 
 @media (max-width:820px){

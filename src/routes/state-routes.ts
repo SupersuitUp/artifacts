@@ -2,7 +2,8 @@
 //
 //   GET  /api/artifacts/<id>/state      the reader's own answers + what the page lets them see
 //   POST /api/artifacts/<id>/state      { slot, op: set|append|remove|replace|react, value?, entry? }
-//                                       (react: comments only, value { emoji, on })
+//                                       (react: comments only, value { emoji, on }; `who`: whom the page
+//                                       was opened as, and anybody else is refused)
 //   GET  /api/artifacts/<id>/responses  publish key; every answer with who (?format=csv)
 //   DELETE /api/artifacts/<id>/responses?reader=<key>  publish key; one reader's answers
 //   GET  /api/comments?since=<ISO>      publish key; every shared comment on any page after a time
@@ -27,7 +28,7 @@ import { GRANT_COOKIE, decide, firstName, signInUrl, verifyGrant, type Reader } 
 import { isUnlocked, unlockCookieName } from '../artifacts/unlock.js'
 import { browserIdFor, ridCookieName, ridOfReaderKey, usableSecret } from '../artifacts/recipients.js'
 import type { RecipientsStore } from '../artifacts/recipients-store.js'
-import { perReaderGate, signInToAct } from './per-reader.js'
+import { perReaderGate, signInToAct, whoWrites } from './per-reader.js'
 import { ANON_WRITES_PER_MINUTE, MAX_ENTRIES_PER_SLOT, checkValue, effectiveWriters, slotVisibility } from '../artifacts/state.js'
 import { COMMENTS_SLOT, FEEDBACK_CLOSED, MAX_COMMENT_CHARS, MAX_COMMENT_NAME_CHARS, NAME_NEEDED, cleanResolveNote, resolutionOf, validateComment, type CommentResolution, type CommentValue } from '../artifacts/comments.js'
 import { ASKS_SLOT, checkAskAnswer, type AskData } from '../artifacts/asks.js'
@@ -111,7 +112,7 @@ export type StateRoutesContext = {
 type Params = { params: Promise<{ id: string }> }
 /** Whoever came through a per-reader link. `perBrowser`: a group link on a page with
  *  `comment_name: required`, where each browser is its own reader. */
-type Recipient = { rid: string; label: string; group: boolean; closesAt: string | null; perBrowser: boolean; signInToAct: boolean; secret: string }
+type Recipient = { rid: string; label: string; group: boolean; forwarded: boolean; closesAt: string | null; perBrowser: boolean; signInToAct: boolean; secret: string }
 
 export function createStateRoutes(ctx: StateRoutesContext) {
   const anonCookie = (v: string, maxAge: number) => `${ANON_COOKIE}=${v}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`
@@ -147,7 +148,7 @@ export function createStateRoutes(ctx: StateRoutesContext) {
       const g = await perReaderGate({ id, param: undefined, cookie: req.cookies.get(ridCookieName(id))?.value, secret, recipients: ctx.recipients })
       if (g.state === 'shut') return { error: json({ error: 'this page is locked' }, 403) }
       // The gate opened, so the secret is usable: it is what the browser id below is derived with.
-      recipient = { rid: g.rid, label: g.label, group: g.group, closesAt: g.closesAt, perBrowser: g.group && a.commentName === 'required',
+      recipient = { rid: g.rid, label: g.label, group: g.group, forwarded: g.forwarded, closesAt: g.closesAt, perBrowser: g.group && a.commentName === 'required',
         signInToAct: signInToAct(a, g),
         secret: secret! }
     }
@@ -288,7 +289,7 @@ export function createStateRoutes(ctx: StateRoutesContext) {
     // Measured in bytes, not JS string length: a string of multi-byte characters can sit under
     // the code-unit count and over the byte cap the limit is actually about.
     if (Buffer.byteLength(raw, 'utf8') > MAX_BODY) return json({ error: 'request over 16 KB' }, 413)
-    let b: { slot?: unknown; op?: unknown; value?: unknown; entry?: unknown }
+    let b: { slot?: unknown; op?: unknown; value?: unknown; entry?: unknown; who?: unknown }
     try {
       const parsed: unknown = JSON.parse(raw)
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return json({ error: 'body must be JSON' }, 400)
@@ -327,6 +328,9 @@ export function createStateRoutes(ctx: StateRoutesContext) {
     // A reader whose feedback window has closed can still read and still delete their own; a new
     // comment or an edit is refused in words, so what they typed is not lost silently.
     if ((isComments || isAsks) && recipient && op !== 'remove' && windowClosed(recipient)) return json({ error: FEEDBACK_CLOSED, closed: true }, 403)
+    const as = whoWrites(a, slot, { reader, admin: isOwner(reader), link: recipient })
+    // A page that is still open in one tab, while somebody else came into this browser in another.
+    if (typeof b.who === 'string' && b.who !== as.name) return json({ error: 'this page was opened by somebody else; load it again' }, 403)
     let setCookie: string | null = null
     let writer: Writer
     if (recipient?.signInToAct) {
@@ -352,7 +356,7 @@ export function createStateRoutes(ctx: StateRoutesContext) {
       writer = { key, name: recipient.label, anonymous: true }
     } else if (reader) writer = writerFor(reader)
     else {
-      if (effectiveWriters(a.state!, a.access, slot) !== 'anyone') return json({ error: 'sign in to answer', signIn }, 401)
+      if (!as.may) return json({ error: 'sign in to answer', signIn }, 401)
       // A remove adds nothing, so it is never counted and never mints a cookie: with no cookie
       // there is nothing of theirs to remove, and the answer is simply the page as it stands.
       // Comments say so instead: deleting a comment that is not yours is a refusal, not a no-op.

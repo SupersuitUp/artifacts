@@ -123,6 +123,9 @@ export type Deck = {
   /** The place on the screen: its slide, or its slide and the open claim. */
   at: () => string
   visit: (slide: string, claim?: string) => void
+  /** Something has opened over the deck: the back button closes it, with `onBack`, and moves nothing under it.
+   *  Returns what to call when it closes in another way. */
+  cover: (onBack: () => void) => () => void
   /** Fits the slide again, when what is on it has changed. */
   refit: () => void
   stop: () => void
@@ -146,6 +149,10 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
   let open: Open | null = null
   /** A step back over the entry a claim added is on its way. The address waits for it. */
   let leaving: ReturnType<typeof setTimeout> | null = null
+  /** The claim that was open under what `cover` holds. The step back over that lands on the claim's own entry. */
+  let under: Open | null = null
+  /** What closes at the next step back. */
+  let onBack: (() => void) | null = null
   /** A page in a frame has loaded a second time, so a step back could be that page's. */
   let framesMoved = false
   /** While every slide is measured, no address is written. */
@@ -196,15 +203,19 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
   const push = (at: string): boolean => {
     try { history.pushState(state(true), '', `#${at}`); framesMoved = false; return true } catch { return false }
   }
+  const isNowAt = (claim: Open) => {
+    claim.entries = history.length
+    claim.entry = steps()?.currentEntry?.key ?? null
+  }
   const landed = () => {
     if (!leaving) return
     clearTimeout(leaving)
     leaving = null
     if (open) {
-      open.pushed = push(open.at)
-      open.entries = history.length
-      open.entry = steps()?.currentEntry?.key ?? null
+      if (open !== under) open.pushed = push(open.at)
+      isNowAt(open)
     } else replace(slideNow())
+    under = null
   }
   const leave = (back: () => void) => {
     // Later, because a page in a frame can hold the event this runs in.
@@ -218,6 +229,19 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
     const { committed, finished } = steps()!.back()
     committed.catch(() => {})
     finished.catch(() => {})
+  }
+
+  const cover = (close: () => void) => {
+    // A step back that is still on its way would take this one with it.
+    if (leaving) return () => {}
+    try { history.pushState(history.state, '', location.href) } catch { return () => {} }
+    onBack = close
+    return () => {
+      if (onBack !== close) return
+      onBack = null
+      under = open
+      leave(() => history.back())
+    }
   }
 
   /** On the slide that is on, or in the claim that is open. */
@@ -496,6 +520,12 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
   byHand()
   window.addEventListener('pointerdown', byHand, { signal, capture: true })
   window.addEventListener('popstate', () => {
+    const close = onBack
+    onBack = null
+    if (close) {
+      if (open) isNowAt(open)
+      close()
+    }
     if (leaving) landed()
     else follow(location.hash)
     // After a step back a browser gives the focus to the slide that the address names.
@@ -572,6 +602,7 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
     slide: slideNow,
     at: here,
     visit: (slide, claim) => visit(slide, claim, 'search'),
+    cover,
     refit: () => shell.refit(),
     stop,
   }

@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Place } from '../artifacts/deck.js'
 import { openDeckChannel, type DeckChannel } from './deck-channel.js'
+import { keptAt, questionsIn, type Question } from './question-book.js'
 
 /** How long a move waits for the deck's answer before this window makes it alone. */
 const ANSWERS_MS = 1500
@@ -56,24 +57,14 @@ function placeAfter(places: Place[], at: string, to: string): string {
   return places[k + (to === 'next' ? 1 : -1)]?.id ?? at
 }
 
-type Question = { text: string; from: string }
-/** What was asked in this browser, as the deck keeps it. Anything else in its place is no question. */
-function questionsIn(key: string): Question[] {
-  try {
-    const kept: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
-    if (!Array.isArray(kept)) return []
-    return kept.flatMap((q: unknown) => {
-      const { text, slide, title, claim } = Object(q) as Record<string, unknown>
-      if (typeof text !== 'string' || !text.trim()) return []
-      return [{ text, from: [Number.isInteger(slide) ? `Slide ${slide}` : '', typeof title === 'string' ? title : '', typeof claim === 'string' && claim ? `“${claim}”` : ''].filter(Boolean).join(', ') }]
-    })
-  } catch { return [] }
-}
+/** Where a question was asked, as the deck keeps it. */
+const from = (q: Question) => [`Slide ${q.slide}`, q.title, q.claim ? `“${q.claim}”` : ''].filter(Boolean).join(', ')
+/** All that was asked in this browser, whoever asked it. */
 function useQuestions(pageId: string): Question[] {
   const [all, setAll] = useState<Question[]>([])
   useEffect(() => {
-    const key = `artifact_questions:${pageId}`
-    const read = () => setAll(questionsIn(key))
+    const key = keptAt(pageId)
+    const read = () => { try { setAll(questionsIn(localStorage.getItem(key))) } catch { /* this browser keeps none */ } }
     const changed = (e: StorageEvent) => { if (e.key === key || e.key === null) read() }
     read()
     window.addEventListener('storage', changed)
@@ -259,7 +250,7 @@ export function DeckNotes({ pageId, places }: { pageId: string; places: Place[] 
         <>
           <h2>Questions asked in this browser</h2>
           <ul data-notes-questions="">
-            {questions.map((q, i) => <li key={i}>{q.text}{q.from ? <small>{q.from}</small> : null}</li>)}
+            {questions.map((q) => <li key={q.id}>{q.text}<small>{from(q)}</small></li>)}
           </ul>
         </>
       ) : null}

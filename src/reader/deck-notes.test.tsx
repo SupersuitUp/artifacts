@@ -346,9 +346,9 @@ describe('the questions kept in this browser', () => {
     kept.set(KEY, JSON.stringify([q('Who keeps it?')]))
     await openNotes()
     expect(listed()).toEqual(['Who keeps it?Slide 2, It knows and helps'])
-    kept.set(KEY, JSON.stringify([q('Who keeps it?'), q('<b>And then?</b>', { slide: 'x', title: 3 })]))
+    kept.set(KEY, JSON.stringify([q('Who keeps it?'), q('<b>And then?</b>', { id: 'q2', slide: 3, title: 'The end', claim: 'so far' }), q('No title', { title: 3 })]))
     act(() => { window.dispatchEvent(new StorageEvent('storage', { key: KEY })) })
-    expect(listed()).toEqual(['Who keeps it?Slide 2, It knows and helps', '<b>And then?</b>'])
+    expect(listed()).toEqual(['Who keeps it?Slide 2, It knows and helps', '<b>And then?</b>Slide 3, The end, “so far”'])
   })
   it('are none, and nothing breaks, when what is kept is missing or broken', async () => {
     for (const value of [null, '', '{', 'null', '3', '{"0":1}', JSON.stringify([null, 4, 'x', {}, q(''), q(7)])]) {

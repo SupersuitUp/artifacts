@@ -83,14 +83,16 @@ const captions = { 'film.vtt': readFileSync(join(root, 'scripts/fixtures/film.vt
 const css = opts.css.length ? opts.css.map((f) => readFileSync(f, 'utf8')).join('\n') : HOST_CSS
 const LONG = 'A title that is so long that it climbs all the way up a phone, over the brightest part of the picture behind it, and still has to be read by everyone in the room'
 
-function deck({ mode, player, title = 'What is it, and how can you benefit?', cover, md = markdown, notes, reader, named }) {
-  const given = { mode, player, title, cover, md, captions, notes, reader, named }
+function deck({ mode, player, title = 'What is it, and how can you benefit?', cover, md = markdown, notes, reader, asks }) {
+  const given = { mode, player, title, cover, md, captions, notes, reader, asks }
   const start = player ? `<script type="application/json" id="given">${JSON.stringify(given).replaceAll('<', '\\u003c')}</script><script type="module" src="app.js"></script>` : ''
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body><div id="app">${draw(given)}</div>${start}</body></html>`
 }
 const PAGES = {}
 for (const mode of ['light', 'dark']) for (const player of [true, false]) PAGES[`${mode}-${player ? 'on' : 'off'}`] = deck({ mode, player, cover: 'room.svg' })
-PAGES['named-on'] = deck({ mode: 'light', player: true, named: true })
+// The two longest things the box can say of who reads a question.
+PAGES['named-on'] = deck({ mode: 'light', player: true, asks: { known: false, requireName: true, everyoneSees: true } })
+PAGES['signs-on'] = deck({ mode: 'light', player: true, asks: { who: { name: '', is: 'unsigned' }, comments: 'signed-in', known: false, canSend: false, everyoneSees: true, signIn: 'https://accounts.example.com/sign-in' } })
 PAGES['reader-on'] = deck({ mode: 'light', player: true, reader: true })
 for (const player of [true, false]) PAGES[`white-${player ? 'on' : 'off'}`] = deck({ mode: 'light', player, title: LONG, cover: 'white.svg', md: 'Words of its own.\n\n## Next one\n' })
 // A deck with a presenter: what they say is in the comments.
@@ -305,7 +307,10 @@ for (const name of opts.browser.split(',')) {
       const cut = document.querySelector(`${sel} [data-ask-words]`).getBoundingClientRect()
       const from = x.endsWith('textarea') ? Math.max(r.top, cut.top) : r.top, to = x.endsWith('textarea') ? Math.min(r.bottom, cut.bottom) : r.bottom
       return from < top - 1 || to > top + room + 1 || to - from < 40 ? [`${x} is in sight from ${Math.round(from)} to ${Math.round(to)}, of ${top} to ${top + room}`] : []
-    })
+    }).concat([...document.querySelectorAll(`${sel} :is([data-ask-who], [data-ask-short])`)].some((p) => {
+      const r = p.getBoundingClientRect(), cut = (p.closest('[data-ask-words]') ?? p.closest('form')).getBoundingClientRect()
+      return r.height > 0 && r.top >= Math.max(top, cut.top) - 1 && r.bottom <= Math.min(top + room, cut.bottom) + 1
+    }) ? [] : ['who reads it is not in sight'])
 
     await go('light-on#words')
     const before = await tab.evaluate(STATE)
@@ -330,6 +335,22 @@ for (const name of opts.browser.split(',')) {
     await tab.keyboard.press('Escape')
     const after = await tab.evaluate(STATE)
     check(at('Escape closes it only'), [...same('box', await tab.isVisible(BOX), false), ...same('slide', [after.hash, after.top], [before.hash, before.top])])
+
+    // A phone's back button, on a slide and over an open claim.
+    const goBack = async () => { await tab.evaluate(() => history.back()); await tab.waitForTimeout(300) }
+    await tab.click('[data-deck-ask]')
+    await goBack()
+    const backed = await tab.evaluate(STATE)
+    check(at('the back button closes it only'), [...same('box', await tab.isVisible(BOX), false), ...same('slide', [backed.hash, backed.top], [before.hash, before.top])])
+    await go('light-on#five')
+    await tab.locator('#five a.artifact-claim[href$="/helps"]').first().click()
+    await tab.click('[data-deck-ask]')
+    await goBack()
+    const claim = await tab.evaluate(STATE)
+    await goBack()
+    const closed = await tab.evaluate(STATE)
+    check(at('the back button closes it, and then the claim'), [...same('first', [claim.open, claim.hash], ['helps', '#five/helps']), ...same('then', [closed.open, closed.hash], ['', '#five'])])
+    await go('light-on#words')
 
     // Typed words stay, over a slide and a reload.
     await tab.click('#next')
@@ -402,6 +423,17 @@ for (const name of opts.browser.split(',')) {
       }, BOX))
     }
     await picture(tab, `${w}-name`)
+    for (const page of w < 600 ? ['named-on', 'signs-on'] : []) for (const words of ['', 'Who keeps it, and can Ben see what I wrote?']) {
+      await tab.evaluate(() => localStorage.clear())
+      await go(`${page}#words`)
+      await tab.click('[data-deck-ask]')
+      for (const room of [Math.round(height * 0.47), height === 568 ? 230 : 300]) {
+        await tab.evaluate((l) => window.__keyboard(l), room)
+        if (words) await tab.fill(`${BOX} textarea`, words)
+        check(at(`${page}, the keyboard leaves ${room}, ${words ? 'typed' : 'empty'}`), [...await tab.evaluate(inSight, [BOX, 0, room]), ...await tab.evaluate(STANDING, `${BOX} [data-ask-send] :is(button, a)`)])
+        await picture(tab, `${w}-${page}-keyboard-${room}-${words ? 'typed' : 'empty'}`)
+      }
+    }
 
     // An ordinary slide in each look, for the pictures.
     if (opts.out) for (const mode of ['light', 'dark']) {
@@ -410,7 +442,7 @@ for (const name of opts.browser.split(',')) {
       await picture(look, `${w}-box-${mode}`)
       await look.keyboard.press('Escape')
       await look.evaluate(() => { localStorage.setItem('artifact_questions:abcd2345', JSON.stringify([
-        { id: 'a', at: '', place: 'what', slide: 2, title: '', text: 'Does it work without the internet?', sent: true, version: 8 }, { id: 'b', at: '', place: 'what/knows', slide: 2, title: '', claim: 'AI that knows you', text: 'Who keeps the list of what was paid, and can Ben see it?', sent: true, version: 8 }, { id: 'c', at: '', place: 'stop', slide: 3, title: '', text: 'What happens when we stop?', sent: true, version: 8 }])) })
+        { id: 'a', at: '', place: 'what', slide: 2, title: '', text: 'Does it work without the internet?', sent: true, version: 8, whose: 'ana' }, { id: 'b', at: '', place: 'what/knows', slide: 2, title: '', claim: 'AI that knows you', text: 'Who keeps the list of what was paid, and can Ben see it?', sent: true, version: 8, whose: 'ana' }, { id: 'c', at: '', place: 'stop', slide: 3, title: '', text: 'What happens when we stop?', sent: true, version: 8, whose: 'ana' }])) })
       await look.goto('about:blank')
       await look.goto(`http://deck.test/talk-${mode}-on#stop`)
       await look.waitForSelector('#stop [data-deck-asked]')
