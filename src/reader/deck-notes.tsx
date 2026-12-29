@@ -112,6 +112,9 @@ function useDeck(pageId: string, places: Place[]) {
   useEffect(() => {
     let here = places[0].id
     let there: boolean | null = null
+    /** The one deck this window holds to, and moves. Empty until one answers. Kept while that one is
+     *  silent: on a busy computer it may only be slow. */
+    let held = ''
     let channel: DeckChannel | null = null
     /** Moves the deck has not answered yet. */
     let asked: string[] = []
@@ -119,10 +122,9 @@ function useDeck(pageId: string, places: Place[]) {
     let until = Infinity
 
     const show = (to: string, isMove: boolean) => {
-      if (to === here) return
+      if (isMove) setBegan((since) => since ?? Date.now())
       here = to
       setAt(to)
-      if (isMove) setBegan((since) => since ?? Date.now())
     }
     const is = (deckIsThere: boolean) => {
       if (waiting) clearTimeout(waiting)
@@ -131,9 +133,13 @@ function useDeck(pageId: string, places: Place[]) {
       there = deckIsThere
       setJoined(deckIsThere)
     }
+    const moveAlone = (to: string) => {
+      const next = placeAfter(places, here, to)
+      if (next !== here) show(next, true)
+    }
     const goAlone = () => {
       is(false)
-      for (const to of asked.splice(0)) show(placeAfter(places, here, to), true)
+      asked.splice(0).forEach(moveAlone)
     }
     /** Waits for an answer to all that was said, no longer than the shortest of these waits. */
     const wait = (ms: number) => {
@@ -147,32 +153,47 @@ function useDeck(pageId: string, places: Place[]) {
       channel?.say({ kind: 'hello' })
     }
     move.current = (to) => {
-      if (there === false) show(placeAfter(places, here, to), true)
+      if (there === false) moveAlone(to)
       else {
         asked.push(to)
         wait(ANSWERS_MS)
       }
-      // Also with no deck in sight: one on a busy computer may only be slow, and its answer settles the place.
-      channel?.say({ kind: 'go', to })
+      // Also to one that is silent, and its answer settles the place.
+      if (held) channel?.say({ kind: 'go', deck: held, to })
+    }
+    let every: ReturnType<typeof setInterval> | undefined
+    const keepAsking = () => {
+      clearInterval(every)
+      every = setInterval(ask, ASK_MS)
     }
 
     channel = openDeckChannel(pageId, (m) => {
-      if (m.kind !== 'at') return
+      if (m.kind === 'bye' && m.deck === held) {
+        // It may only be loading again, so it has a moment to come back before another tab is asked.
+        held = ''
+        there = null
+        wait(GONE_MS)
+        keepAsking()
+      }
+      // Another tab of this deck is only listened to when a person moves it, or when no deck is held.
+      if (m.kind !== 'at' || (there && m.deck !== held && !m.moved)) return
       const [slide, claim] = m.at.split('/')
       const place = places.find((p) => p.id === slide)
       if (!place) return
-      // The first answer only says where the deck already was.
-      const isMove = there === true
+      // Pressed while no deck was held, so none has heard of it.
+      const unheard = held ? [] : asked
       asked = []
+      held = m.deck
       is(true)
-      show(place.claims.some((c) => c.id === claim) ? m.at : slide, isMove)
+      show(place.claims.some((c) => c.id === claim) ? m.at : slide, m.moved)
+      unheard.forEach(move.current)
     })
     if (!channel) {
       is(false)
       return
     }
     ask()
-    const every = setInterval(ask, ASK_MS)
+    keepAsking()
     return () => {
       clearInterval(every)
       if (waiting) clearTimeout(waiting)

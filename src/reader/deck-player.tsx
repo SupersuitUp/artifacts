@@ -159,13 +159,17 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
   let over: MutationObserver | null = null
   /** The presenter's other window, which hears of every place and can move the deck. */
   let channel: DeckChannel | null = null
+  /** What this deck is called there. The same deck may be open in another tab too. */
+  const me = Math.random().toString(36).slice(2).padEnd(8, '0')
+  const tell = (moved: boolean) => channel?.say({ kind: 'at', deck: me, at: here(), moved })
 
   const isCovered = () => [...document.querySelectorAll(OVER_THE_DECK)].some(isSeen)
   const slideNow = () => places[shell.at()].id
+  const here = () => open?.at ?? slideNow()
   const sectionNow = () => shell.sections[shell.at()]
   const announce = (at: string, how: How) => {
     announcePlace({ at, slide: shell.at() + 1, of: places.length, how })
-    channel?.say({ kind: 'at', at })
+    tell(true)
   }
 
   // ---- the address ----
@@ -343,10 +347,15 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
 
   /** Moves as the other window says, each time as the deck's own control for that does. */
   const obey = (to: string) => {
-    if (to === 'next' || to === 'back') return go(shell.at() + (to === 'next' ? 1 : -1), 'move')
     const [slide, claim] = to.split('/')
     const place = places.find((p) => p.id === slide)
-    if (!place || (claim !== undefined && !place.claims.some((c) => c.id === claim))) return
+    const way = to === 'next' ? 1 : to === 'back' ? -1 : 0
+    if (!way && (!place || (claim !== undefined && !place.claims.some((c) => c.id === claim)))) return
+    // Contents would cover the move. A definition closes as it does when the bar is pressed.
+    root.querySelector<HTMLDialogElement>('dialog[open]')?.close()
+    // (On the deck itself: a browser may keep an event from a button that is switched off.)
+    root.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    if (way) return go(shell.at() + way, 'move')
     if (claim && open?.at === to) shut()
     else visit(slide, claim, claim ? 'tap' : 'move')
   }
@@ -486,8 +495,12 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
   }, { signal })
   narrow?.addEventListener('change', () => { if (open) dress(open, true); films.settle() }, { signal })
 
+  const bye = () => channel?.say({ kind: 'bye', deck: me })
+  window.addEventListener('pagehide', bye, { signal })
+
   const stop = () => {
     ending.abort()
+    bye()
     channel?.close()
     channel = null
     watch?.disconnect()
@@ -522,14 +535,13 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
   over.observe(document.body, { subtree: true, childList: true, attributeFilter: ['open', 'hidden', 'style', 'class', 'role', 'aria-modal'] })
   void document.fonts?.ready.then(() => { if (!signal.aborted) shell.refit() })
 
-  const here = () => open?.at ?? slideNow()
   channel = openDeckChannel(pageId, (m) => {
-    if (m.kind === 'at') return
-    if (m.kind === 'go') obey(m.to)
+    if (m.kind === 'go' && m.deck === me) obey(m.to)
+    else if (m.kind !== 'hello') return
     // Said after a move that led nowhere too, so that the other window knows the deck is there.
-    channel?.say({ kind: 'at', at: here() })
+    tell(false)
   })
-  channel?.say({ kind: 'at', at: here() })
+  tell(false)
 
   window.__deckFit = () => {
     const k = shell.at()

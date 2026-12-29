@@ -879,9 +879,11 @@ comes next, a clock that starts on the first move, and the questions asked in th
   browser hardly runs a tab that is behind another. The arrows, the left and right arrow keys, Page Up and
   Page Down, and a tap on a claim's number move the deck, and the notes follow it. They talk over a
   `BroadcastChannel` named `artifact-deck:<page id>`, which any page of the host can hear, so a message holds
-  only a place (`{ kind: 'at', at }`, `{ kind: 'go', to }`, `{ kind: 'hello' }`), never a note.
-- Every window of that deck in that browser joins, whoever's link opened it: a deck opened from a reader's
-  link beside the owner's notes moves with them, and is sent no note. Another browser or device never joins.
+  only a place and a random name for the deck it is about, never a note.
+- **The notes hold to one deck.** With the same deck open in two tabs they take the first that answers, and
+  only that one obeys them. They change to the other when a person moves it, or when the one they hold is
+  gone. Whoever's link opened it: a deck opened from a reader's link can be the one, and is sent no note.
+  Another browser or device never joins.
 - With no deck open the notes work on their own and say "No deck is open in this browser."
 - The page mounts no analytics. A host that records its pages from its own layout must leave `?notes=1` out.
 

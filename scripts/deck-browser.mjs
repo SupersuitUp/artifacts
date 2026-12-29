@@ -762,6 +762,18 @@ for (const name of opts.browser.split(',')) {
     await talk.locator('section.s.on a.artifact-claim .artifact-claim-n').first().click(); follows.push(...await notesAre(notes, '2 / 3', 'AI that knows you', 'a claim opened on the deck'))
     await talk.click('[data-open] [data-claim-close]'); follows.push(...await notesAre(notes, '2 / 3', '', 'and closed'))
     check(at('follow the deck'), follows)
+    if (w === 1280) {
+      // The same deck in a window that somebody forgot.
+      const forgotten = await windowOf(talk, 'talk-light-on')
+      await forgotten.waitForFunction(() => '__deckFit' in window)
+      await notes.waitForTimeout(3500)
+      const twice = await notesAre(notes, '2 / 3', '', 'beside a forgotten one')
+      await notes.keyboard.press('ArrowRight'); twice.push(...await deckIs('#stop', 'the deck they hold'), ...await until(forgotten, "document.querySelector('section.s.on').id", 'cover', 'the forgotten one'))
+      await forgotten.evaluate(() => document.querySelector('#next').click()); twice.push(...await notesAre(notes, '2 / 3', '', 'the other one was moved'))
+      await forgotten.close()
+      await talk.keyboard.press('ArrowLeft'); twice.push(...await notesAre(notes, '2 / 3', '', 'back to the first'))
+      check(at('hold to one deck of two'), twice)
+    }
     if ((await talk.content()).includes('data-notes')) check(at('are not on the deck'), ['the deck holds them'])
 
     // A question asked on the deck shows here with no reload.

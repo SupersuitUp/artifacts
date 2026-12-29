@@ -70,18 +70,31 @@ const mount = async (node: React.ReactNode) => {
   return root
 }
 const openNotes = (all = places, pageId = page.id) => mount(<DeckNotes pageId={pageId} places={all} />)
-/** A deck in another window, as far as this one can tell. */
-const deck = (at: string, answers = true) => {
+/** A deck in another window, as far as this one can tell. `say` is a person's move in it, `close` is a
+ *  window that says it goes, and `die` one that cannot. `got` is what it was told to do. */
+let decks = 0
+const deck = (at: string) => {
   const c = new Channel(NAME)
-  const got: unknown[] = []
-  const it = { got, at, say: (to: string) => act(() => { it.at = to; c.postMessage({ kind: 'at', at: to }) }), close: () => c.close() }
-  c.onmessage = ({ data }) => { got.push(data); if (answers) c.postMessage({ kind: 'at', at: it.at }) }
+  const name = `deck${++decks}`
+  const got: string[] = []
+  const it = {
+    got, at, name, answers: true,
+    say: (to: string) => act(() => { it.at = to; c.postMessage({ kind: 'at', deck: name, at: to, moved: true }) }),
+    close: () => act(() => { c.postMessage({ kind: 'bye', deck: name }); c.close() }),
+    die: () => c.close(),
+  }
+  c.onmessage = ({ data }) => {
+    const m = Object(data) as { kind: string; deck?: string; to: string }
+    if (m.kind === 'go' && m.deck !== name) return
+    if (m.kind === 'go') got.push(m.to)
+    if (m.kind === 'go' || m.kind === 'hello') { if (it.answers) c.postMessage({ kind: 'at', deck: name, at: it.at, moved: false }) }
+  }
   return it
 }
 const openDeck = async () => {
   const root = await mount(
     <DeckView page={page} places={places} brand={freedomDefault} player={<DeckBar pageId={page.id} places={outlineOf(places)} ask={false} />}>
-      <ArtifactMarkdown markdown={readerMarkdown(markdown)} format="deck" places={places} deck={page} lang="en" />
+      <ArtifactMarkdown markdown={readerMarkdown(markdown)} format="deck" places={places} deck={page} lang="en" definitions={[{ term: 'Words', text: 'What is said.' }]} />
     </DeckView>,
   )
   await vi.waitFor(async () => { await act(async () => {}); expect('__deckFit' in window).toBe(true) }, { timeout: 5000 })
@@ -96,6 +109,8 @@ beforeEach(() => {
   heard = []
   vi.stubGlobal('BroadcastChannel', Channel)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new Event('close')) }
   document.addEventListener(PLACE_EVENT, listen)
   kept.clear()
   vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null })
@@ -137,7 +152,7 @@ describe('the notes window', () => {
     d.say('what/helps')
     expect(count()).toBe('2 / 3')
     expect([...notes().querySelectorAll('[data-notes-claims] button')].map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true'])
-    for (const data of [null, 'at', { kind: 'at' }, { kind: 'at', at: 3 }, { kind: 'at', at: 'nowhere' }, { kind: 'at', at: '__proto__/x' }]) act(() => { new Channel(NAME).postMessage(data) })
+    for (const data of [null, 'at', { kind: 'at' }, { kind: 'at', at: 3 }, { kind: 'at', at: 'end' }, { kind: 'at', deck: 4, at: 'end' }, { kind: 'at', deck: d.name, at: 'nowhere' }, { kind: 'at', deck: d.name, at: '__proto__/x' }]) act(() => { new Channel(NAME).postMessage(data) })
     expect(count()).toBe('2 / 3')
     d.say('what/gone')
     expect(notes().querySelector('[aria-pressed="true"]')).toBeNull()
@@ -150,7 +165,7 @@ describe('the notes window', () => {
     click(button('Back'))
     expect(press('ArrowRight').defaultPrevented).toBe(true)
     press('ArrowLeft'); press('PageDown'); press('PageUp')
-    expect(d.got).toEqual(['next', 'back', 'next', 'back', 'next', 'back'].map((to) => ({ kind: 'go', to })))
+    expect(d.got).toEqual(['next', 'back', 'next', 'back', 'next', 'back'])
     d.got.length = 0
     expect(press('ArrowRight', { metaKey: true }).defaultPrevented).toBe(false)
     expect(press('ArrowDown').defaultPrevented).toBe(false)
@@ -161,7 +176,7 @@ describe('the notes window', () => {
     await openNotes()
     d.got.length = 0
     click(button('helps'))
-    expect(d.got).toEqual([{ kind: 'go', to: 'what/helps' }])
+    expect(d.got).toEqual(['what/helps'])
   })
   it('sends places and nothing else, under the name of its own page', async () => {
     deck('what')
@@ -170,7 +185,7 @@ describe('the notes window', () => {
     expect(new Set(Channel.said.map((m) => m.name))).toEqual(new Set([NAME]))
     expect(JSON.stringify(Channel.said)).not.toMatch(/look at Ben|wait|only when|slowly/)
     const before = count()
-    act(() => { new Channel('artifact-deck:zzzz2345').postMessage({ kind: 'at', at: 'end' }) })
+    act(() => { new Channel('artifact-deck:zzzz2345').postMessage({ kind: 'at', deck: 'other', at: 'end', moved: true }) })
     expect(count()).toBe(before)
   })
 })
@@ -228,7 +243,7 @@ describe('with no deck', () => {
     vi.useFakeTimers()
     const d = deck('cover')
     await openNotes()
-    d.close()
+    d.die()
     press('ArrowRight'); press('ArrowRight')
     await pass(1500)
     expect(count()).toBe('3 / 3')
@@ -236,14 +251,14 @@ describe('with no deck', () => {
   })
   it('still moves a deck that was too slow to answer', async () => {
     vi.useFakeTimers()
-    const d = deck('cover', false)
+    const d = deck('cover')
     await openNotes()
-    await pass(1500)
+    d.answers = false
+    await pass(7500)
     expect(alone()).toBe(true)
-    d.got.length = 0
     press('ArrowRight')
     expect(count()).toBe('2 / 3')
-    expect(d.got).toEqual([{ kind: 'go', to: 'next' }])
+    expect(d.got).toEqual(['next'])
     d.say('end')
     expect(alone()).toBe(false)
     expect(count()).toBe('3 / 3')
@@ -253,6 +268,73 @@ describe('with no deck', () => {
     await openNotes()
     expect(alone()).toBe(true)
     press('ArrowRight')
+    expect(count()).toBe('2 / 3')
+  })
+})
+
+describe('with the same deck open twice', () => {
+  const alone = () => notes().textContent!.includes('No deck is open in this browser.')
+  const clock = () => $('[data-notes-clock]').textContent
+  it('holds to the first that answers, and one that nobody touches changes nothing and is told nothing', async () => {
+    vi.useFakeTimers()
+    const talk = deck('what'), forgotten = deck('cover')
+    await openNotes()
+    for (let i = 0; i < 4; i++) {
+      await pass(3000)
+      expect([count(), clock()]).toEqual(['2 / 3', '0:00'])
+    }
+    talk.say('end')
+    for (let i = 0; i < 4; i++) {
+      await pass(3000)
+      expect(count()).toBe('3 / 3')
+    }
+    expect(clock()).toBe('0:12')
+    press('ArrowLeft')
+    expect([talk.got, forgotten.got]).toEqual([['back'], []])
+  })
+  it('changes to the other when a person moves it, and starts the clock then, also at the same place', async () => {
+    vi.useFakeTimers()
+    const forgotten = deck('what'), talk = deck('cover')
+    await openNotes()
+    expect(count()).toBe('2 / 3')
+    talk.say('what')
+    await pass(4000)
+    expect([count(), clock()]).toEqual(['2 / 3', '0:04'])
+    talk.say('end')
+    await pass(6000)
+    expect(count()).toBe('3 / 3')
+    press('ArrowLeft')
+    expect([talk.got, forgotten.got]).toEqual([['back'], []])
+  })
+  it('takes the other when the one it holds is closed, or is gone and could not say so', async () => {
+    vi.useFakeTimers()
+    const first = deck('what'), second = deck('end'), third = deck('cover')
+    await openNotes()
+    second.at = 'cover'
+    first.close()
+    expect(count()).toBe('2 / 3')
+    await pass(3500)
+    expect([count(), alone(), clock()]).toEqual(['1 / 3', false, '0:00'])
+    third.at = 'end'
+    second.die()
+    await pass(12_000)
+    expect([count(), alone(), clock()]).toEqual(['3 / 3', false, '0:00'])
+    press('ArrowLeft')
+    expect([second.got, third.got]).toEqual([[], ['back']])
+  })
+  it('goes on with the one that was loaded again, and gives it what was pressed meanwhile', async () => {
+    vi.useFakeTimers()
+    const talk = deck('what')
+    await openNotes()
+    deck('cover')
+    talk.close()
+    await pass(500)
+    press('ArrowRight')
+    const again = deck('what')
+    act(() => { new Channel(NAME).postMessage({ kind: 'at', deck: again.name, at: 'what', moved: false }) })
+    expect(again.got).toEqual(['next'])
+    expect(count()).toBe('2 / 3')
+    await pass(6000)
     expect(count()).toBe('2 / 3')
   })
 })
@@ -287,9 +369,12 @@ describe('the questions kept in this browser', () => {
 describe('the deck beside it', () => {
   it('says where it is when it opens and when asked, and says no note', async () => {
     await openDeck()
-    expect(said('at')).toEqual([{ kind: 'at', at: 'cover' }])
+    const name = (said('at')[0] as { deck: string }).deck
+    expect(name).toMatch(/^[a-z0-9]{6,}$/)
     act(() => { new Channel(NAME).postMessage({ kind: 'hello' }) })
-    expect(said('at')).toHaveLength(2)
+    expect(said('at')).toEqual([{ kind: 'at', deck: name, at: 'cover', moved: false }, { kind: 'at', deck: name, at: 'cover', moved: false }])
+    click($('#next'))
+    expect(said('at').slice(2)).toEqual([{ kind: 'at', deck: name, at: 'what', moved: true }])
     expect(JSON.stringify(Channel.said)).not.toMatch(/slowly|Ben/)
   })
   it('moves as its own controls do, with one signal for each change, and the notes with it', async () => {
@@ -313,16 +398,44 @@ describe('the deck beside it', () => {
     click($('#prev'))
     expect(count()).toBe('2 / 3')
   })
-  it('ignores a place it does not have, and what is no message', async () => {
+  it('ignores a place it does not have, what is no message, and what is for another deck', async () => {
     await openDeck()
     heard = []
+    const me = (said('at')[0] as { deck: string }).deck
     const other = new Channel(NAME)
-    for (const data of [null, 7, { kind: 'go' }, { kind: 'go', to: 5 }, { kind: 'go', to: 'nowhere' }, { kind: 'go', to: 'what/gone' }, { kind: 'go', to: 'back' }]) act(() => other.postMessage(data))
+    for (const data of [null, 7, { kind: 'go' }, { kind: 'go', deck: me, to: 5 }, { kind: 'go', deck: me, to: 'nowhere' }, { kind: 'go', deck: me, to: 'what/gone' }, { kind: 'go', deck: me, to: 'back' }, { kind: 'go', to: 'next' }, { kind: 'go', deck: 'another', to: 'next' }]) act(() => other.postMessage(data))
     expect(heard).toEqual([])
     expect(shown()).toBe('cover')
+    act(() => other.postMessage({ kind: 'go', deck: me, to: 'next' }))
+    expect(shown()).toBe('what')
   })
-  it('stops listening when it goes', async () => {
+  it('closes its own Contents, or a definition, and moves, with one signal', async () => {
+    await openDeck()
+    await openNotes()
+    click($('[data-deck-contents]'))
+    expect($('dialog').hasAttribute('open')).toBe(true)
+    heard = []
+    click(button('Next'))
+    expect($('dialog').hasAttribute('open')).toBe(false)
+    expect($('dialog').childElementCount).toBe(0)
+    expect(heard).toEqual([{ at: 'what', slide: 2, of: 3, how: 'move' }])
+    click(button('Back'))
+    click($('section.s.on [data-defined-term]'))
+    expect(document.querySelectorAll('[data-definition-sheet]')).toHaveLength(1)
+    heard = []
+    click(button('Next'))
+    expect($('[data-definition-sheet]')).toBeNull()
+    expect(document.querySelector('[data-defined-term][aria-expanded="true"]')).toBeNull()
+    expect(heard).toEqual([{ at: 'what', slide: 2, of: 3, how: 'move' }])
+    // And its keys are its own again.
+    press('ArrowRight')
+    expect(shown()).toBe('end')
+  })
+  it('says that it goes, and stops listening', async () => {
     const root = await openDeck()
+    const me = (said('at')[0] as { deck: string }).deck
+    window.dispatchEvent(new Event('pagehide'))
+    expect(said('bye')).toEqual([{ kind: 'bye', deck: me }])
     await act(async () => root.unmount())
     roots = []
     expect(Channel.all).toHaveLength(0)
