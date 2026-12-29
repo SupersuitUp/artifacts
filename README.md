@@ -254,7 +254,9 @@ Tap any image or video on a page and it fills the screen. `ArtifactMarkdown` mou
 
 ### Captions
 
-A film's title can name its captions, a WebVTT file, beside the poster and in either order: `![sound: A film](film.mp4 "poster: film.poster.jpg captions: film.vtt")`. The host takes `.vtt` uploads. The server reads the text when it draws the page (http(s) or a path on this host, ending in `.vtt`, at most 200 KB, kept for an hour), so a private file works too, and the browser shows it on the film, full screen as well, in the page's language. A file that is missing, too long or no WebVTT leaves the film playing without captions. A host that draws `ArtifactMarkdown` itself passes the text as `captions`, by address.
+A film's title can name its captions, a WebVTT file, beside the poster and in either order: `![sound: A film](film.mp4 "poster: film.poster.jpg captions: film.vtt")`. The host takes `.vtt` uploads. The server reads the text when it draws the page, so a private file works too, and the browser shows it on the film, full screen as well, in the page's language.
+
+The server reads captions from the host's own files only, over https: an address on `siteUrl`, one that begins with the asset store's `publicBase` (`createArtifactAssets` sets it; a store of your own must, or its captions are not read), and a private file that it signed for this view. `http://localhost` works while it is the `siteUrl`. It follows no redirect, and any other address is never asked for. The path must end in `.vtt`. A file is at most 200 KB and a page's captions together 1 MB; the page waits at most a second and a half. What was read is kept in memory for an hour, and a file that failed is asked for again after a minute. A film whose captions cannot be read plays without them. A host that draws `ArtifactMarkdown` itself passes the text as `captions`, by address.
 
 ## Version history
 
@@ -1297,7 +1299,7 @@ media: private
 ![a voice note, as it came](note.m4a)
 ```
 
-An address signed for private media works for an hour. A deck can be open for longer, so its player asks for a new one when a claim or a slide with an older film or recording comes on the screen, and when one stops because its address ran out: `POST /seen { event: "media", rid, sig, session, beat, media: "<stored name>" }` answers `{ url }`. It takes the reader's live link and the beat of that visit (the owner's link has no beat), and only a name that the page shows: 400 for any other, 403 for a wrong signature or beat, 410 once the link is revoked or expired. It is no visit and no play, and records nothing.
+An address signed for private media works for an hour. A deck can be open for longer, so its player asks for a new one when a claim or a slide with an older film or recording comes on the screen, and when one stops because its address ran out: `POST /seen { event: "media", rid, sig, session, beat, media: "<stored name>" }` answers `{ url }`. It takes the reader's live link and the beat of that visit (the owner's link has no beat). With no `rid` it takes the owner or an admin signed in, from this host's own pages (401 or 403 for anybody else). It gives only a name that the page shows: 400 for any other, 403 for a wrong signature or beat, 410 once the link is revoked or expired. It is no visit and no play, and records nothing.
 
 ### Tracked links (0.70.0)
 

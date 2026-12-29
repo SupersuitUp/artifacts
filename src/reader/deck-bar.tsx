@@ -18,13 +18,13 @@ function showWhole() {
   document.getElementById(location.hash.slice(1))?.scrollIntoView?.()
 }
 
-/** A direct child of `[data-deck]`. With `ask`, the button for a question is there too. `link` is the
- *  reader's own, on a page whose films are private: it gets them a fresh address when theirs is old. */
-export function DeckBar({ pageId, places, ask, link }: { pageId: string; places: DeckOutline[]; ask: boolean; link?: SignedLink }) {
+/** A direct child of `[data-deck]`. With `ask`, the button for a question is there too. `privateFilms`
+ *  is there on a page whose films are private, and says who asks for a fresh address when one is old. */
+export function DeckBar({ pageId, places, ask, privateFilms }: { pageId: string; places: DeckOutline[]; ask: boolean; privateFilms?: SignedLink }) {
   // A host's app may hand over the same places again, and that must not start the deck again.
   const said = JSON.stringify(places)
   const list = useMemo(() => places, [said])
-  const signed = useMemo(() => link, [link?.rid, link?.sig])
+  const signed = useMemo(() => privateFilms, [!!privateFilms, privateFilms?.rid, privateFilms?.sig])
   const bar = useRef<HTMLElement>(null)
   const deck = useRef<Deck | null>(null)
   const early = useRef<HTMLElement[]>([])

@@ -94,7 +94,7 @@ export function createRecipientsRoutes(given: RecipientsRoutesCtx) {
     if (!secret || !ctx.recipients || !ARTIFACT_ID_RE.test(id)) return json({ error: 'not found' }, 404)
     const b = (await req.json().catch(() => null)) as Record<string, unknown> | null
     const str = (v: unknown) => (typeof v === 'string' ? v : '')
-    if (b?.event === 'media') return freshMedia(id, secret, b)
+    if (b?.event === 'media') return freshMedia(req, id, secret, b)
     const rid = str(b?.rid), sig = str(b?.sig), session = str(b?.session), device = str(b?.device)
     if (!RID_RE.test(rid) || !SESSION.test(session) || !SESSION.test(device)) return json({ error: 'bad signal' }, 400)
     if (!verifyRid(secret, id, rid, sig)) return json({ error: 'forbidden' }, 403)
@@ -144,17 +144,24 @@ export function createRecipientsRoutes(given: RecipientsRoutesCtx) {
     return json({ error: 'event must be view, beat, play, listened, click or media' }, 400)
   }
   /** SEEN's `media`: a new address for a private file that this page shows, for a page that has been open
-   *  longer than the one it was drawn with works. It is no visit and no play, and records nothing. */
-  async function freshMedia(id: string, secret: string, b: Record<string, unknown>) {
+   *  longer than the one it was drawn with works. It is no visit and no play, and records nothing. With
+   *  no `rid` it is the owner or an admin signed in, whom the page lets in without a link. */
+  async function freshMedia(req: NextRequest, id: string, secret: string, b: Record<string, unknown>) {
     const str = (v: unknown) => (typeof v === 'string' ? v : '')
-    const rid = str(b.rid), sig = str(b.sig), media = str(b.media)
-    if (!RID_RE.test(rid)) return json({ error: 'bad signal' }, 400)
-    if (!verifyRid(secret, id, rid, sig)) return json({ error: 'forbidden' }, 403)
-    // The page's own gate, so a link that no longer opens the page gets no film from it either.
-    const link = await perReaderGate({ id, param: `${rid}.${sig}`, cookie: undefined, secret, recipients: ctx.recipients })
-    if (link.state === 'shut') return json({ error: 'gone' }, 410)
-    // The owner's visits are never counted, so they have no beat.
-    if (!link.owner && str(b.beat) !== beatKey(secret, id, rid, str(b.session))) return json({ error: 'forbidden' }, 403)
+    const media = str(b.media)
+    if (b.rid === undefined) {
+      const refused = gate(req, true)
+      if (refused) return refused
+    } else {
+      const rid = str(b.rid), sig = str(b.sig)
+      if (!RID_RE.test(rid)) return json({ error: 'bad signal' }, 400)
+      if (!verifyRid(secret, id, rid, sig)) return json({ error: 'forbidden' }, 403)
+      // The page's own gate, so a link that no longer opens the page gets no film from it either.
+      const link = await perReaderGate({ id, param: `${rid}.${sig}`, cookie: undefined, secret, recipients: ctx.recipients })
+      if (link.state === 'shut') return json({ error: 'gone' }, 410)
+      // The owner's visits are never counted, so they have no beat.
+      if (!link.owner && str(b.beat) !== beatKey(secret, id, rid, str(b.session))) return json({ error: 'forbidden' }, 403)
+    }
     const page = await ctx.store.get(id)
     if (!page?.privateMedia || !privateNamesIn(readerMarkdown(page.markdown ?? '')).includes(media)) return json({ error: 'this page carries no such file' }, 400)
     if (!ctx.assets?.privateUrl) return json({ error: 'this host keeps no private store' }, 501)

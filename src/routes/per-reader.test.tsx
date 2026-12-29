@@ -92,6 +92,11 @@ describe('withPrivateUrls', () => {
     expect(out.match(/picture: https:\/\/signed\.example\.com\/x\.webp\?sig=1$/gm)).toHaveLength(2)
     expect(out).toContain('Write picture: private:x.webp yourself.')
   })
+  it('says which file each address it signed is', async () => {
+    const signed = new Map<string, string>()
+    await withPrivateUrls('![Film](private:f.mp4 "captions: private:f.vtt")', 'abcd2345', async (_id, s) => `https://signed.example.com/${s}?sig=1`, signed)
+    expect([...signed]).toEqual([['https://signed.example.com/f.mp4?sig=1', 'abcd2345/f.mp4'], ['https://signed.example.com/f.vtt?sig=1', 'abcd2345/f.vtt']])
+  })
   it('without a signer a private ref renders as nothing playable', async () => {
     expect(await withPrivateUrls('![x](private:a-1234abcd.mp4)', 'abcd2345', undefined)).not.toContain('private:')
   })

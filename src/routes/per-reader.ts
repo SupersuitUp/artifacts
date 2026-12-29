@@ -50,8 +50,13 @@ const REF_IN_MD = /(\]\(|(?:poster|captions):\s*|^[ \t]*picture:[ \t]*)(private:
 export const privateNamesIn = (markdown: string): string[] =>
   [...new Set([...markdown.matchAll(REF_IN_MD)].flatMap((m) => PRIVATE_REF.exec(m[2])?.[1] ?? []))]
 
-export async function withPrivateUrls(markdown: string, id: string, privateUrl: ((id: string, stored: string) => Promise<string>) | undefined): Promise<string> {
+/** The page with an address signed for each private file in it. `signed` is given which file each one is. */
+export async function withPrivateUrls(markdown: string, id: string, privateUrl: ((id: string, stored: string) => Promise<string>) | undefined, signed?: Map<string, string>): Promise<string> {
   const urls = new Map<string, string>()
-  if (privateUrl) for (const stored of privateNamesIn(markdown)) urls.set(`private:${stored}`, await privateUrl(id, stored))
+  if (privateUrl) for (const stored of privateNamesIn(markdown)) {
+    const url = await privateUrl(id, stored)
+    urls.set(`private:${stored}`, url)
+    signed?.set(url, `${id}/${stored}`)
+  }
   return markdown.replace(REF_IN_MD, (_m, lead: string, ref: string) => `${lead}${urls.get(ref) ?? '#'}`)
 }

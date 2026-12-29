@@ -1,5 +1,5 @@
 // What plays in a deck. The browser here plays nothing, so playing is what the page was told.
-import { act } from 'react'
+import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { freedomDefault } from '../brand/pack.js'
@@ -7,7 +7,10 @@ import { outlineOf, placesOf } from '../artifacts/deck.js'
 import { DeckView } from '../artifacts/deck-view.js'
 import { ArtifactMarkdown } from '../artifacts/render.js'
 import { DeckBar } from './deck-bar.js'
+import type { SignedLink } from './deck-films.js'
+import { MediaViewer } from './media-viewer.js'
 import { VISIT_ASK } from './page-bridge.js'
+import { QuietView } from './quiet-view.js'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -37,8 +40,9 @@ let answer: () => Response | Promise<Response>
 let asked: { url: string; body: Record<string, unknown> }[]
 const playing = new WeakSet<HTMLMediaElement>()
 const proto = HTMLMediaElement.prototype
-const had = Object.fromEntries(['play', 'pause', 'paused', 'currentTime', 'error', 'src'].map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)]))
+const had = Object.fromEntries(['play', 'pause', 'paused', 'currentTime', 'error', 'src', 'playbackRate'].map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)]))
 const seconds = new WeakMap<HTMLMediaElement, number>()
+const speeds = new WeakMap<HTMLMediaElement, number>()
 const faults = new WeakMap<HTMLMediaElement, { code: number }>()
 let play: ReturnType<typeof vi.fn>
 
@@ -50,12 +54,13 @@ const closeClaim = () => tap($('[data-open] [data-claim-close]'))
 /** The reader starts a film, and it gets to `t`. */
 const watch = async (v: HTMLVideoElement, t: number) => { await act(async () => { await v.play() }); v.currentTime = t; play.mockClear() }
 const fail = (v: HTMLVideoElement, code = 2) => act(async () => { faults.set(v, { code }); v.dispatchEvent(new Event('error')) })
-const start = async (hash: string, signed: typeof link | null = link) => {
+const start = async (hash: string, signed: SignedLink | null = link, more: ReactNode = null) => {
   history.replaceState(null, '', `/abcd2345${hash}`)
   root = createRoot(document.body.appendChild(document.createElement('div')))
   await act(async () => root.render(
-    <DeckView page={page} places={places} brand={freedomDefault} player={<DeckBar pageId={page.id} places={outlineOf(places)} ask={false} link={signed ?? undefined} />}>
+    <DeckView page={page} places={places} brand={freedomDefault} player={<DeckBar pageId={page.id} places={outlineOf(places)} ask={false} privateFilms={signed ?? undefined} />}>
       <ArtifactMarkdown markdown={markdown} format="deck" places={places} deck={page} lang="en" />
+      {more}
     </DeckView>,
   ))
   await vi.waitFor(async () => { await act(async () => {}); expect('__deckFit' in window).toBe(true) }, { timeout: 3000 })
@@ -77,11 +82,14 @@ beforeEach(() => {
     currentTime: { configurable: true, get() { return seconds.get(this) ?? 0 }, set(t: number) { seconds.set(this, t) } },
     error: { configurable: true, get() { return faults.get(this) ?? null } },
     play: { configurable: true, value(this: HTMLMediaElement) { play(this); playing.add(this); this.dispatchEvent(new Event('play')); return Promise.resolve() } },
-    // A new address stops the film and takes it to the start, as in a browser.
-    src: { configurable: true, set(url: string) { this.setAttribute('src', url); playing.delete(this); faults.delete(this); seconds.delete(this) } },
+    playbackRate: { configurable: true, get() { return speeds.get(this) ?? 1 }, set(r: number) { speeds.set(this, r) } },
+    // A new address stops the film and takes it to the start at the usual speed, as in a browser.
+    src: { configurable: true, set(url: string) { this.setAttribute('src', url); playing.delete(this); faults.delete(this); seconds.delete(this); speeds.delete(this) } },
     pause: { configurable: true, value(this: HTMLMediaElement) { if (playing.delete(this)) this.dispatchEvent(new Event('pause')) } },
   })
   document.addEventListener(VISIT_ASK, visit)
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { if (this.open) { this.removeAttribute('open'); this.dispatchEvent(new Event('close')) } }
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -155,6 +163,12 @@ describe('a film on a slide', () => {
     await watch(film('slide'), 12)
     await openClaim('a')
     expect(film('slide').paused).toBe(true)
+    await closeClaim()
+    expect(film('slide').paused).toBe(false)
+    await openClaim('a')
+    await tap($('#next'))
+    await tap($('#prev'))
+    expect(film('slide').paused).toBe(true)
     await act(async () => root.unmount())
     narrow = false
     await start('#one')
@@ -170,7 +184,174 @@ describe('a film on a slide', () => {
   })
 })
 
+describe('a film under something that covers the deck', () => {
+  const openContents = () => tap($('[data-deck-contents]'))
+  /** Puts something over the deck, as a host or another part of the page does, and gives the way to take it off. */
+  const put = async (html: string) => {
+    const box = document.createElement('div')
+    box.innerHTML = html
+    await act(async () => { document.body.append(box) })
+    return () => act(async () => { box.remove() })
+  }
+  it('stops while Contents is open, and goes on when it closes without a pick', async () => {
+    await start('#one')
+    await watch(film('slide'), 12)
+    await openContents()
+    expect(film('slide').paused).toBe(true)
+    expect(play).not.toHaveBeenCalled()
+    await tap($('dialog [aria-label="Close"]'))
+    expect(play.mock.calls).toEqual([[film('slide')]])
+    expect(film('slide').currentTime).toBe(12)
+    film('slide').pause()
+    await openClaim('a')
+    await watch(film('a'), 7)
+    await openContents()
+    expect(film('a').paused).toBe(true)
+    await tap($('dialog [aria-label="Close"]'))
+    expect(film('a').paused).toBe(false)
+    expect(film('slide').paused).toBe(true)
+  })
+  it('stays stopped after a pick of another slide, and waits there when the reader comes back', async () => {
+    await start('#one')
+    await watch(film('slide'), 12)
+    await openContents()
+    await tap([...document.querySelectorAll('dialog button')].find((b) => b.textContent?.includes('Next'))!)
+    expect(document.querySelector('section.s.on')!.id).toBe('two')
+    await tap($('#prev'))
+    expect(film('slide').paused).toBe(true)
+  })
+  it('that the reader had stopped stays stopped', async () => {
+    await start('#one')
+    await watch(film('slide'), 12)
+    film('slide').pause()
+    await openContents()
+    await tap($('dialog [aria-label="Close"]'))
+    expect(play).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['a blank screen', '<div id="blank"></div>'],
+    ['a sheet that takes the whole page', '<div role="dialog" aria-modal="true"></div>'],
+  ])('stops under %s, on a wide screen too', async (_name, html) => {
+    await start('#one')
+    await watch(film('slide'), 12)
+    const off = await put(html)
+    expect(film('slide').paused).toBe(true)
+    await off()
+    expect(film('slide').paused).toBe(false)
+  })
+  it('stops under a menu or a side panel on a phone, and plays on beside one on a wide screen', async () => {
+    for (const phone of [true, false]) {
+      narrow = phone
+      await start('#one')
+      for (const html of ['<div role="menu"></div>', '<div role="dialog" aria-label="Comments"></div>']) {
+        await watch(film('slide'), 12)
+        const off = await put(html)
+        expect(film('slide').paused).toBe(phone)
+        await off()
+        expect(film('slide').paused).toBe(false)
+      }
+      if (phone) await act(async () => root.unmount())
+    }
+  })
+  it('takes no notice of a menu that a host keeps in its page while it is closed', async () => {
+    narrow = true
+    await start('#one')
+    await watch(film('slide'), 12)
+    await put('<div style="display:none"><div role="menu"></div></div>')
+    expect(film('slide').paused).toBe(false)
+  })
+  it('goes on when it was covered while a fresh address was on its way', async () => {
+    await start('#one')
+    now += HOUR
+    let come!: (r: Response) => void
+    answer = () => new Promise((r) => { come = r })
+    await openClaim('a')
+    await watch(film('a'), 2)
+    await openContents()
+    await tap($('dialog [aria-label="Close"]'))
+    await act(async () => { come(Response.json({ url: 'https://signed.example.com/late.mp4' })) })
+    expect(film('a').paused).toBe(false)
+  })
+  it('is tried once when the browser will not start it', async () => {
+    await start('#one')
+    await watch(film('slide'), 12)
+    const refuse = vi.spyOn(proto, 'play').mockImplementation(() => Promise.reject(new DOMException('no', 'NotAllowedError')))
+    await openContents()
+    await tap($('dialog [aria-label="Close"]'))
+    await (await put('<p></p>'))()
+    expect(refuse).toHaveBeenCalledTimes(1)
+    refuse.mockRestore()
+  })
+  it('gets its fresh address first when it was covered for an hour', async () => {
+    await start('#one')
+    await watch(film('slide'), 12)
+    await openContents()
+    now += HOUR
+    await tap($('dialog [aria-label="Close"]'))
+    expect(film('slide').getAttribute('src')).toBe('https://signed.example.com/x/new.mp4?sig=new#t=12')
+    expect(film('slide').paused).toBe(false)
+  })
+})
+
+describe('plays, for the person who sent the page', () => {
+  it('one press and two openings again is one play', async () => {
+    const quiet = <QuietView id={page.id} {...link} token="t" />
+    document.removeEventListener(VISIT_ASK, visit)
+    answer = () => Response.json({ beat: 'b'.repeat(16) })
+    await start('#one', link, quiet)
+    await vi.waitFor(() => expect(asked.map((a) => a.body.event)).toEqual(['view']), { timeout: 4000 })
+    await act(async () => {})
+    await openClaim('a')
+    await watch(film('a'), 4)
+    for (let i = 0; i < 2; i++) {
+      await closeClaim()
+      await openClaim('a')
+      expect(film('a').paused).toBe(false)
+    }
+    const plays = () => asked.filter((a) => a.body.event === 'play').length
+    expect(plays()).toBe(1)
+    film('a').pause()
+    await watch(film('a'), 4)
+    expect(plays()).toBe(2)
+  })
+})
+
 describe('the address of a private film', () => {
+  it('is asked for with no link by the owner signed in', async () => {
+    await start('#one', {})
+    now += HOUR
+    document.removeEventListener(VISIT_ASK, visit)
+    await openClaim('a')
+    expect(asked[0].body).toEqual({ event: 'media', media: 'a.mp4' })
+    expect(film('a').getAttribute('src')).toContain('new.mp4')
+  })
+  it('keeps the speed that the reader chose', async () => {
+    await start('#one')
+    await openClaim('a')
+    film('a').playbackRate = 1.5
+    await watch(film('a'), 41)
+    await closeClaim()
+    now += HOUR
+    await openClaim('a')
+    expect(film('a').getAttribute('src')).toContain('new.mp4')
+    expect(film('a').playbackRate).toBe(1.5)
+  })
+  it('is asked for in the full-screen view too, which goes on from the same second', async () => {
+    await start('#one', link, <MediaViewer />)
+    await watch(film('slide'), 100)
+    await tap($('section.s.on [data-artifact-expand]'))
+    const big = $<HTMLVideoElement>('[data-artifact-viewer] video')
+    big.dispatchEvent(new Event('loadedmetadata'))
+    expect(big.currentTime).toBe(100)
+    big.currentTime = 130
+    now += HOUR
+    await fail(big)
+    expect(asked.map((a) => a.body.media)).toEqual(['slide.mp4'])
+    expect(big.getAttribute('src')).toBe('https://signed.example.com/x/new.mp4?sig=new#t=130')
+    big.currentTime = 130
+    big.dispatchEvent(new Event('loadedmetadata'))
+    expect(big.currentTime).toBe(130)
+  })
   it('is asked for again when a claim opens after 45 minutes, and set before the film goes on', async () => {
     await start('#one')
     await openClaim('a')

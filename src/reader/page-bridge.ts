@@ -54,3 +54,7 @@ export function askVisit(): Visit {
   document.dispatchEvent(new CustomEvent<Visit>(VISIT_ASK, { detail }))
   return detail
 }
+
+/** Films and recordings that the page is starting again by itself. The quiet view counts a reader's own
+ *  press as a play, and takes each of these off as it starts. */
+export const playsAgain = new WeakSet<EventTarget>()

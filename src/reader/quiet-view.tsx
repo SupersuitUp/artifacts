@@ -3,7 +3,7 @@
 // reader (the publisher chose that). It waits until the page is actually on screen for two
 // seconds, which a link preview fetcher never does because it never runs the page.
 import { useEffect } from 'react'
-import { LISTENED, VISIT_ASK, type Visit } from './page-bridge.js'
+import { LISTENED, playsAgain, VISIT_ASK, type Visit } from './page-bridge.js'
 
 const VIEW_AFTER_MS = 2000
 const BEAT_MS = 15_000
@@ -82,7 +82,7 @@ export function QuietView({ id, rid, sig, token, endpoint }: { id: string; rid: 
     const onPlay = (e: Event) => {
       const el = e.target as HTMLElement | null
       const media = el?.getAttribute?.('data-artifact-media')
-      if (media && beat) void post({ event: 'play', beat, media })
+      if (media && !playsAgain.delete(el!) && beat) void post({ event: 'play', beat, media })
     }
     // A press of anything marked data-artifact-cta (a link titled `cta:<id>`) is the reader taking
     // that CTA. keepalive carries it through the new tab a link opens.

@@ -33,6 +33,12 @@ describe('artifact assets', () => {
     expect(makePublic).not.toHaveBeenCalled()
     expect(open.file).not.toHaveBeenCalled()
   })
+  it('says where its public files are, so that the host can tell its own address from another', async () => {
+    const file = { save: async () => {}, makePublic: async () => {} }
+    const assets = createArtifactAssets({ name: 'b', file: () => file } as unknown as import('@google-cloud/storage').Bucket, '/tenants/t/artifacts/')
+    expect(assets.publicBase).toBe('https://storage.googleapis.com/b/tenants/t/artifacts/')
+    expect((await assets.put('abc23456', 'film.vtt', Buffer.from('WEBVTT'), 'text/vtt')).startsWith(assets.publicBase!)).toBe(true)
+  })
   // `immutable` with a stable filename is the defect this replaces: a reader who loaded a page
   // once kept that version for a year while republishing silently overwrote the object, and every
   // check from the publisher's machine reported the host correct, because it was.

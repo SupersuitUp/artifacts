@@ -85,6 +85,10 @@ const COMMENT = /^#comment-[A-Za-z0-9_-]{1,128}$/
 const NARROW = '(max-width: 820px)'
 /** What can be open over the deck and takes the keys itself. A claim's page is the deck's own. */
 const OVER_THE_DECK = 'dialog[open], [role="menu"], [role="dialog"]:not([data-claim-page]), [role="alertdialog"], [data-defined-term][aria-expanded="true"]'
+/** What covers the slide and an open claim whole, on any screen. */
+const COVERS = 'dialog[open], [aria-modal="true"], #blank'
+/** What does so on a phone, where a menu or a panel at the side takes most of the screen. */
+const COVERS_A_PHONE = `${COVERS}, [role="menu"], [role="dialog"]:not([data-claim-page]), [role="alertdialog"]`
 /** What uses the arrows itself while it has the focus. */
 const KEEPS_ARROWS = 'input, textarea, select, video, [contenteditable], [role="slider"]'
 /** How far one press of an arrow scrolls. */
@@ -113,9 +117,9 @@ export type Deck = {
   stop: () => void
 }
 
-/** Starts the deck that is on the page. Null when this page's host lets no such script run. `link` is the
- *  reader's own, on a page whose films are private. */
-export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: string, link?: SignedLink): Deck | null {
+/** Starts the deck that is on the page. Null when this page's host lets no such script run. `signed` is
+ *  who asks for a fresh address, on a page whose films are private. */
+export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: string, signed?: SignedLink): Deck | null {
   const room = root.querySelector<HTMLElement>('[data-deck-room]')!
   const stage = room.querySelector<HTMLElement>('#stage')!
   const pages = [...room.querySelectorAll<HTMLElement>('[data-claim-page]')]
@@ -144,6 +148,8 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
   /** A wheel or a finger has been on the slide, so the next scroll is the reader's own. */
   let byReader = false
   let watch: ResizeObserver | null = null
+  /** Hears of all that opens over the deck and closes, whoever put it there. */
+  let over: MutationObserver | null = null
 
   const isCovered = () => [...document.querySelectorAll(OVER_THE_DECK)].some(isSeen)
   const slideNow = () => places[shell.at()].id
@@ -183,12 +189,20 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
     }, 0)
   }
 
-  // On a phone the open page covers the slide, so what plays there could not be stopped.
-  const shows = (el: Element) => {
+  /** On the slide that is on, or in the claim that is open. */
+  const isHere = (el: Element) => {
     const page = el.closest('[data-claim-page]')
-    return page ? open?.page === page : sectionNow().contains(el) && !(open && narrow?.matches)
+    return page ? open?.page === page : sectionNow().contains(el)
   }
-  const films = deckFilms({ room, pageId, link, shows, signal })
+  /** Whether the reader can get at it now, and so stop it if it plays. This is the one place that says so:
+   *  what is new over the deck needs `role="dialog"`, and `aria-modal` if it covers a wide screen too. */
+  const inReach = (el: Element) => {
+    if (!isHere(el)) return false
+    // On a phone the open claim covers the slide.
+    if (narrow?.matches && open && !el.closest('[data-claim-page]')) return false
+    return ![...document.querySelectorAll(narrow?.matches ? COVERS_A_PHONE : COVERS)].some(isSeen)
+  }
+  const films = deckFilms({ room, pageId, signed, isHere, inReach, signal })
 
   // ---- a claim ----
   const dress = ({ mark, page }: Open, on: boolean) => {
@@ -440,11 +454,12 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
     // After a step back a browser gives the focus to the slide that the address names.
     setTimeout(() => { if (!open && document.activeElement === sectionNow()) lastMark?.focus({ preventScroll: true }) }, 0)
   }, { signal })
-  narrow?.addEventListener('change', () => { if (open) { dress(open, true); films.settle() } }, { signal })
+  narrow?.addEventListener('change', () => { if (open) dress(open, true); films.settle() }, { signal })
 
   const stop = () => {
     ending.abort()
     watch?.disconnect()
+    over?.disconnect()
     if (leaving) clearTimeout(leaving)
     if (open) {
       open.release()
@@ -471,6 +486,8 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
     if (settling && performance.now() < settling.until) settling.slide.scrollTop = settling.top
   })
   watch?.observe(stage)
+  over = new MutationObserver(() => films.settle())
+  over.observe(document.body, { subtree: true, childList: true, attributeFilter: ['open', 'hidden', 'style', 'class', 'role', 'aria-modal'] })
   void document.fonts?.ready.then(() => { if (!signal.aborted) shell.refit() })
 
   window.__deckFit = () => {

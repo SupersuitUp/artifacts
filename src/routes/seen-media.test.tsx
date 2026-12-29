@@ -5,9 +5,10 @@ import { NextRequest } from 'next/server'
 import { createRecipientsRoutes } from './recipients-routes.js'
 import { memoryRecipientsStore } from '../artifacts/recipients-store.js'
 import { mintRenderToken, ridSig } from '../artifacts/recipients.js'
+import { GRANT_COOKIE, mintGrant } from '../artifacts/reader.js'
 import { memoryArtifactStore } from './test-config.js'
 
-const S = 's'.repeat(40), ID = 'abcd2345'
+const S = 's'.repeat(40), R = 'r'.repeat(40), ID = 'abcd2345'
 const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
 const markdown = [
   'It [works][^how].', '', '<!-- ![An old cut](private:old.0123abcd.mp4) -->', '',
@@ -18,9 +19,9 @@ const markdown = [
 async function setup(page: Record<string, unknown> = {}, assets: unknown = { privateUrl: async (id: string, s: string) => `https://signed.example.com/${id}/${s}?sig=${Date.now()}` }) {
   const recipients = memoryRecipientsStore()
   const [ana, owner] = await recipients.add(ID, [{ label: 'Ana' }, { label: 'Owner', owner: true }])
-  const routes = createRecipientsRoutes({ store: memoryArtifactStore([{ id: ID, links: 'per-reader', privateMedia: true, markdown, ...page } as never]), recipients, recipientSecret: () => S, publishKey: () => 'k', pageUrl: (id) => `https://artifacts.example.com/${id}`, authed: () => false, assets: assets as never })
-  const post = (body: Record<string, unknown>, ua = SAFARI) =>
-    routes.SEEN(new NextRequest(`https://artifacts.example.com/api/artifacts/${ID}/seen`, { method: 'POST', body: JSON.stringify(body), headers: { 'user-agent': ua, 'content-type': 'application/json' } }), { params: Promise.resolve({ id: ID }) })
+  const routes = createRecipientsRoutes({ store: memoryArtifactStore([{ id: ID, links: 'per-reader', privateMedia: true, markdown, ...page } as never]), recipients, recipientSecret: () => S, publishKey: () => 'k', pageUrl: (id) => `https://artifacts.example.com/${id}`, authed: () => false, assets: assets as never, readerSecret: () => R, isAdmin: (r) => r?.email === 'owner@example.com', siteUrl: 'https://artifacts.example.com' })
+  const post = (body: Record<string, unknown>, ua = SAFARI, headers: Record<string, string> = {}) =>
+    routes.SEEN(new NextRequest(`https://artifacts.example.com/api/artifacts/${ID}/seen`, { method: 'POST', body: JSON.stringify(body), headers: { 'user-agent': ua, 'content-type': 'application/json', ...headers } }), { params: Promise.resolve({ id: ID }) })
   const as = (rid: string) => ({ rid, sig: ridSig(S, ID, rid) })
   /** A visit that has counted, and what it asks with. */
   const visit = async (rid: string) => {
@@ -86,5 +87,34 @@ describe('a fresh address for a film', () => {
     expect((await open.post(await open.visit(open.ana.rid))).status).toBe(400)
     const none = await setup({}, { put: async () => '' })
     expect((await none.post(await none.visit(none.ana.rid))).status).toBe(501)
+  })
+  describe('with no link', () => {
+    const ask = { event: 'media', media: 'film.0123abcd.mp4' }
+    const signedIn = (email: string, more: Record<string, string> = {}) => ({ cookie: `${GRANT_COOKIE}=${mintGrant(R, { uid: 'u1', email, name: 'Ana' })}`, origin: 'https://artifacts.example.com', 'sec-fetch-site': 'same-origin', ...more })
+    it('is given to the owner or an admin signed in, and records nothing', async () => {
+      const { recipients, post } = await setup()
+      const write = vi.spyOn(recipients, 'recordView')
+      const res = await post(ask, SAFARI, signedIn('owner@example.com'))
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ url: expect.stringContaining('/film.0123abcd.mp4?sig=') })
+      expect(write).not.toHaveBeenCalled()
+      expect(await recipients.views(ID)).toEqual([])
+    })
+    it('is refused to anybody else, and to them from another site', async () => {
+      const { ana, post, as } = await setup()
+      expect((await post(ask)).status).toBe(401)
+      expect((await post(ask, SAFARI, signedIn('ben@example.com'))).status).toBe(403)
+      expect((await post(ask, SAFARI, signedIn('owner@example.com', { origin: 'https://evil.example' }))).status).toBe(403)
+      expect((await post(ask, SAFARI, signedIn('owner@example.com', { 'sec-fetch-site': 'cross-site' }))).status).toBe(403)
+      // A link that is sent is the one that is judged, whoever is signed in.
+      expect((await post({ ...ask, ...as(ana.rid), sig: '0'.repeat(16) }, SAFARI, signedIn('owner@example.com'))).status).toBe(403)
+      expect((await post({ ...ask, rid: '' }, SAFARI, signedIn('owner@example.com'))).status).toBe(400)
+    })
+    it('is refused to the owner too for a name the page does not carry', async () => {
+      const { post } = await setup()
+      for (const media of ['other.0123abcd.mp4', 'old.0123abcd.mp4', undefined]) expect((await post({ ...ask, media }, SAFARI, signedIn('owner@example.com'))).status).toBe(400)
+      const open = await setup({ privateMedia: undefined })
+      expect((await open.post(ask, SAFARI, signedIn('owner@example.com'))).status).toBe(400)
+    })
   })
 })

@@ -383,7 +383,8 @@ function Viewer({ items, start, onClose }: { items: Item[]; start: number; onClo
             key={at} ref={media} src={item.src} aria-label={item.alt} autoPlay playsInline
             muted={!item.controls} loop={!item.controls} controls={item.controls}
             {...(item.controls ? { 'data-artifact-media': item.src.split(/[?#]/)[0].split('/').pop() } : {})}
-            onLoadedMetadata={(e) => { if (item.controls) e.currentTarget.currentTime = (item.el as HTMLVideoElement).currentTime }}
+            // Not for an address that a deck gave it later (deck-films.ts): that one names its own second.
+            onLoadedMetadata={(e) => { if (item.controls && e.currentTarget.getAttribute('src') === item.src) e.currentTarget.currentTime = (item.el as HTMLVideoElement).currentTime }}
             style={mediaStyle}
           >
             {captions ? <track kind="captions" srcLang={captions.srclang} src={captions.src} default /> : null}

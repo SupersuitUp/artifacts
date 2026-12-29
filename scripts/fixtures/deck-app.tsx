@@ -25,7 +25,7 @@ function App({ mode, player, title, cover, md, captions }: Given) {
   const under = <><p data-for-reader="">For Ana: Read it twice.</p><p data-feedback-left="">Feedback is open: 3 days left.</p></>
   return (
     <BrandGround pack={freedomDefault} mode={mode}>
-      <DeckView page={page} places={places} brand={brand} player={player ? <DeckBar pageId={page.id} places={outlineOf(places)} ask link={{ rid: 'r0r0r0r0r0r0', sig: '0'.repeat(16) }} /> : null}>
+      <DeckView page={page} places={places} brand={brand} player={player ? <DeckBar pageId={page.id} places={outlineOf(places)} ask privateFilms={{ rid: 'r0r0r0r0r0r0', sig: '0'.repeat(16) }} /> : null}>
         <ArtifactMarkdown markdown={md} format="deck" places={places} deck={{ ...page, over, under }} lang="en" captions={captions}
           definitions={[{ term: 'Margin', text: 'What is left after costs.' }, { term: 'Ledger', text: 'The list of what was paid.' }]}
           checklist={{ artifactId: page.id, send: false, owner: 'Dana', accent: brand.accent }}

@@ -193,7 +193,8 @@ for (const name of opts.browser.split(',')) {
     const tab = await ctx.newPage()
     await tab.emulateMedia({ media, reducedMotion })
     if (before) await tab.goto(`http://deck.test/${before}`)
-    await tab.goto(`http://deck.test/${page}`)
+    // WebKit can count a player that is held back as part of the page, and `load` would wait for it for ever.
+    await tab.goto(`http://deck.test/${page}`, { waitUntil: player ? 'domcontentloaded' : 'load' })
     if (page.includes('-on') && !player) await tab.waitForFunction(() => window.__deckFit)
     return tab
   }
@@ -408,13 +409,27 @@ for (const name of opts.browser.split(',')) {
     if (asked.length) goes.push('it asked for an address that still worked')
     check(at('a film stops with its claim, and goes on'), goes)
 
+    const under = []
+    await tab.click('[data-deck-contents]')
+    await until('v.paused', 'it plays on', under)
+    // WebKit says the second it stopped at a moment after it says that it stopped.
+    await tab.waitForTimeout(400)
+    const hid = await film()
+    await tab.waitForTimeout(400)
+    if (!hid.paused || (await film()).at !== hid.at) under.push(`under Contents it is ${JSON.stringify(await film())}, and it was at ${hid.at}`)
+    await tab.click('dialog[open] [aria-label="Close"]')
+    await until(`!v.paused && v.currentTime > ${hid.at}`, 'it does not go on after Contents', under)
+    check(at('a film stops under Contents, and goes on'), under)
+
     const old = []
     await close()
     const kept = (await film()).at
+    await tab.evaluate(() => { document.querySelector('[data-claim-page="four"] video').playbackRate = 1.25 })
     await tab.evaluate(() => { const real = Date.now; Date.now = () => real() + 3_600_000 })
     await tapMark()
     await until(`!v.paused && v.src.includes('film-new.mp4?sig=new') && v.currentTime > ${kept} - 0.1 && v.currentTime < ${kept} + 4`, `with a fresh address it does not go on from ${kept}`, old)
     await until(`v.textTracks[0].mode === 'showing' && v.textTracks[0].activeCues.length === 1`, 'the captions did not stay', old)
+    await until('v.playbackRate === 1.25', 'it lost its speed', old)
     if (asked.length !== 1 || asked[0].media !== 'film.mp4' || asked[0].event !== 'media') old.push(`it asked ${JSON.stringify(asked)}`)
     check(at('a film whose address is old'), old)
 
@@ -424,6 +439,15 @@ for (const name of opts.browser.split(',')) {
     await until(`!v.paused && v.currentTime > 0.3 && v.src.includes('film-new.mp4')`, 'it does not come back', lost)
     if (asked.length !== 2) lost.push(`it asked ${asked.length} times`)
     check(at('a film whose address no longer works'), lost)
+
+    const big = []
+    const whole = (test, says) => tab.waitForFunction(`(() => { const v = document.querySelector('[data-artifact-viewer] video'); return v && ${test} })()`, null, { timeout: 6000 }).catch(async () => { big.push(`${says}: ${await tab.evaluate(() => { const v = document.querySelector('[data-artifact-viewer] video'); return v ? JSON.stringify([v.src, v.currentTime, v.paused, v.error?.code, v.textTracks[0]?.mode]) : 'it is not open' })}`) })
+    await tab.click('[data-open] [data-artifact-expand]')
+    await whole(`!v.paused && v.currentTime > 0.3 && v.textTracks[0].mode === 'showing'`, 'it does not play with its captions')
+    await tab.evaluate(() => { const v = document.querySelector('[data-artifact-viewer] video'); v.src = 'gone.mp4' })
+    await whole(`!v.paused && v.currentTime > 0.3 && v.src.includes('film-new.mp4')`, 'it does not come back')
+    if (asked.length !== 3) big.push(`it asked ${asked.length} times`)
+    check(at('the same film on the full screen'), big)
     await tab.context().close()
   }
 

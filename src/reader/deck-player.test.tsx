@@ -449,7 +449,9 @@ describe('a claim', () => {
     key('Escape')
     click(mark('what/helps'))
     await address('#what/helps')
-    expect(opened()).toEqual(['helps'])
+    // A step back that comes late must not take it away again.
+    await wait()
+    expect([opened(), location.hash]).toEqual([['helps'], '#what/helps'])
   })
   it('never steps back when a page inside it has moved on', async () => {
     await start('#what')
