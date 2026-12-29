@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { claimAt, deckProblems, headingName, outlineOf, placesOf, PLACE_NAME, RESERVED_NAMES } from './deck.js'
+import { parseArtifactSource } from './front-matter.js'
 import { headingsOf } from './widgets.js'
 
 const DECK = `Words on the cover.
@@ -269,5 +270,17 @@ describe('deckProblems', () => {
   })
   it('says where a page nobody opens is in the file', () => {
     expect(deckProblems('Hi.\n\n[^lost]: x\n', page, 5)).toEqual(['line 8: no slide opens the page [^lost]. Put [some words][^lost] on a slide, or take the page out.'])
+  })
+})
+
+describe("the README's first deck", () => {
+  it('is right as it is written, so a person can start from it', async () => {
+    const readme = readFileSync(join(import.meta.dirname, '../../README.md'), 'utf8')
+    const source = /### Write your first one\n\n````markdown\n([\s\S]*?)\n````/.exec(readme)![1]
+    const parsed = parseArtifactSource(source)
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.meta.format).toBe('deck')
+    expect(deckProblems(parsed.body, parsed.meta)).toEqual([])
+    expect(placesOf(parsed.body, parsed.meta).map((p) => [p.id, p.claims.map((c) => c.id)])).toEqual([['cover', []], ['what', ['knows', 'asks']], ['sees', ['numbers']]])
   })
 })

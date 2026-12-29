@@ -389,7 +389,7 @@ summary: Three bets, what each costs, and what we stop doing to afford them.
 | `access` | `freedom`, `invite` or `public`: a confidential page (below) |
 | `theme` | `light`, `dark` or `system` (follow the reader's device). Overrides the brand pack's mode for this page |
 | `pack` | A brand pack the host registered by name (`packs` in the routes config). An unknown name renders in the host's default pack; a republish without the line goes back to it |
-| `format` | `deck`: the page is a deck, one slide for each of its largest headings, on a host with `decks: true` in its routes config. A host without it refuses the publish. Only on a `document`; a republish without the line makes it an ordinary page again. On any page, `## Why us {#why}` gives a heading its own address, `#why`, and the braces are never shown. A deck takes no plain footnote (`word[^1]`), and no slide or claim named after one of its own controls (`next`, `stage`; `RESERVED_NAMES`). In the browser it is one slide at a time with one bar; `#why` is a slide, `#why/how` opens the claim `how` on it, and Contents has a search and "Show as one page" (`?view=page`) |
+| `format` | `deck`: the page is a deck, one slide for each of its largest headings, on a host with `decks: true` in its routes config. A host without it refuses the publish. Only on a `document`; a republish without the line makes it an ordinary page again. On any page, `## Why us {#why}` gives a heading its own address, `#why`, and the braces are never shown. See [Decks](#decks-format-deck). A deck takes no plain footnote (`word[^1]`), and no slide or claim named after one of its own controls (`next`, `stage`; `RESERVED_NAMES`). In the browser it is one slide at a time with one bar; `#why` is a slide, `#why/how` opens the claim `how` on it, and Contents has a search and "Show as one page" (`?view=page`) |
 | `toc` | The table of contents. Absent, it appears once the page has four `##` sections; `false` never; `true` from one |
 | `shelf` | A short lowercase name (`proposals`, `board-papers`): the shelf a signed-in reader's home lists this page on when it is shared with them by name. It never shares the page. A republish without it moves the page to "Other pages" |
 | `definitions` | Terms defined inline (below). A republish without it removes them |
@@ -842,6 +842,117 @@ visibility: shared   # optional: private | shared
 - On a gated page (`access:`) only signed-in readers the page is open to, after the agreement,
   can leave or read notes; the banner, watermark and print refusal are unchanged. On a public
   page with `writers: signed-in`, the control offers sign-in through `signInOrigin`.
+
+## Decks (`format: deck`)
+
+A deck is a page shown one slide at a time. It is the same markdown file as any other page, with one line more, at
+the same kind of link. Take the line away and publish again, and it is an ordinary page.
+
+**A host turns decks on with `decks: true`** in `createArtifactRoutes`. It is off by default: then publishing a deck is
+refused, and one that is already stored is shown as an ordinary page. What else a host needs is at the end of this part.
+
+### Write your first one
+
+````markdown
+---
+title: What changes when the office answers itself?
+summary: Three slides. Tap any number to see what is behind the claim.
+format: deck
+cover: https://example.com/room.webp
+links: per-reader
+media: private
+comments: anyone
+---
+
+<!-- Let them read the title first. -->
+
+## The office [knows your work][^knows] and [asks before it sends][^asks]. {#what}
+*So, what is it?*
+
+It reads what you give it, and it writes the first draft.
+
+## Ana's team answers in [four minutes][^numbers] {#sees}
+
+Before, it was a day.
+
+[^knows]:
+    <!-- ask: does it read my texts, catch me up -->
+    <!-- Only when somebody asks, tell them about the first week. -->
+    ### It learns from what you already have
+
+    ![sound: One morning at the office](morning.mp4)
+
+[^asks]: Nothing goes out before you say so.
+
+[^numbers]:
+    ```page
+    url: https://example.com/numbers
+    caption: Ana's numbers
+    live: yes
+    ```
+````
+
+- **Slides.** The title, the summary and the cover are the first slide, `#cover`. Each of the page's largest headings
+  starts the next one. A smaller heading stays on its slide.
+- **Names.** `{#what}` at the end of a heading is the slide's address, `#what`. It is never shown. Keep it when you reword or
+  move the slide, and the links you sent and the numbers of who read it stay right. With no name, the address is made
+  from the heading's words, and changes with them.
+- **The small line** above the large words is a line in italics right under the heading.
+- **The shape comes from what is on the slide.** There is nothing to choose:
+
+| The slide holds | It is drawn as |
+|---|---|
+| a heading, with a sentence or without | large words |
+| words and one picture or film | side by side on a laptop, one above the other on a phone |
+| a quotation whose last line is `— Ana, who runs a repair company` | a large quote, and the heading becomes the small line above it |
+| any other quotation | a sheet of paper, for a letter or an email |
+| a table or a list | a table (its rows become blocks on a phone), or a list |
+| a `chat` block | speech bubbles: up to 8 lines, `me: words` or `them: words` |
+
+Type gets smaller to fit, down to a size that can still be read. A slide that is still too long scrolls inside itself.
+
+### What goes behind a slide
+
+- **Claims.** `[words][^name]` draws the words with a number, and the footnote `[^name]:` is the page that the number
+  opens. The numbers start at 1 on each slide. `#what/knows` opens that claim on that slide, so one link can answer a
+  question. See [Claims](#claims-wordsname).
+- **Films.** `![sound: What it shows](film.mp4)`, on a slide or in a claim. With `media: private` a film plays only for a
+  reader whose link works, and still plays in the second hour of a meeting. A film can have [captions](#captions).
+- **A web page.** A `page` block in a claim shows somebody else's page, live or as a dated picture. Look at it in a frame
+  before you write `live: yes`: many sites refuse one, and a browser does not say so. See
+  [A web page behind a claim](#a-web-page-behind-a-claim-page).
+- **Notes.** A hidden comment, `<!-- Say this slowly. -->`, is a note for the presenter and is never sent to a reader. The
+  owner opens the notes from the page's menu, in a second window that moves with the deck. See
+  [A deck's presenter's notes](#a-decks-presenters-notes).
+- **Search words.** `<!-- ask: price, what does it cost -->` in a claim's page lists words that people use for it. Contents
+  finds the claim by them. They are not shown, but they travel with the page, so write only what a reader may see.
+- **Sources.** `<!-- source: where you checked it -->` is for the file alone. No page and no notes window shows it.
+
+### What the reader and the owner can do
+
+- **Move:** arrows on screen and on the keyboard, a swipe, the bar, or a presentation clicker. Keys 1 to 9 open that claim,
+  and a number and then Enter goes to that slide. An open claim closes with the X, "Back to the slide", a swipe down, Escape
+  or the phone's back button, always to the same slide.
+- **Contents** lists every slide and claim, with a search. "Show as one page" (`?view=page`) draws it as one page to scroll, with
+  the claims numbered straight through. With no scripts, and on paper, it can be read whole.
+- **Ask a question** from any slide or claim. With `comments:` on it reaches the owner as a comment, and the reader's last slide lists
+  what they asked. See [Asking a question in a deck](#asking-a-question-in-a-deck).
+- **Who read it.** With `links: per-reader` or `tracked`, "Owner view" in the page's menu says who opened the deck, how far they got, how long
+  they were on each slide and which claims they opened. See
+  [Who read a deck](#who-read-a-deck-by-slide-and-by-claim). Nothing on the page tells a reader that it is counted, so
+  say it to them where you owe them that.
+
+### What the host must do
+
+1. Set `decks: true`. `GET /api/health` then has `decks` in `can`, so a publisher can ask before it sends one.
+2. Let Tailwind read the package ([build config](#three-things-your-build-config-must-know)). The deck's own styles come with
+   the page.
+3. Mount the routes of what the deck uses. Without `state` no question is sent; without `recipients`, `views` and `seen` there are no reader links and nobody is counted;
+   without a private bucket `media: private` is refused. See [Reader answers](#reader-answers-state) and
+   [Per-reader links](#per-reader-links).
+4. Keep the owner's sign-in (`readers`, `readerSecret`, `signInOrigin`) for the presenter's notes and Owner view.
+5. If the host sends a `Content-Security-Policy`, let `frame-src` hold the sites whose live pages it shows. If its own layout
+   records what people do, leave out `?notes=1`.
 
 ## Claims (`[words][^name]`)
 

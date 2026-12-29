@@ -7,7 +7,9 @@
 // the browser (scripts/fixtures/deck-app.tsx), and opens it in the Chromium and WebKit that
 // playwright-core has downloaded. It walks every slide and opens and closes every claim. playwright-core is never a dependency of this
 // package, so say where one is. `--out` writes a picture of every slide; `--css` adds a host's
-// stylesheet and fonts to it. `--web` looks only at the web page behind a claim, `--notes` only at the presenter's notes, `--visit` only at what a reader's own link reports, and `--ask` only at asking a question. On a busy computer the whole takes long: `--walk 320,390` takes every slide and claim at those widths and nothing else, and `--rest` all but that. `--serve <port>` only serves the pages, for a phone or a simulator. Exits 1 naming each failure, 2 when it cannot run.
+// stylesheet and fonts to it. `--web` looks only at the web page behind a claim, `--notes` only at the presenter's notes, `--visit` only at what a reader's own link reports, and `--ask` only at asking a question. On a busy computer the whole takes long: `--walk 320,390` takes every slide and claim at those widths and nothing else, and `--rest` all but that and the hub.
+// `--hub` is the deck on a hub that is really served (deck-hub.mjs): a Next app is built from this package and started, and
+// people visit it. It needs `openssl` for a certificate, installs nothing, calls nobody outside this computer, and stops all it started. `--serve <port>` only serves the pages, for a phone or a simulator. Exits 1 naming each failure, 2 when it cannot run.
 //
 // The web page behind a claim is of another site, `framed.test`, which this script answers for. With `--serve` nobody does, so
 // the claim holds https://example.com there.
@@ -16,10 +18,12 @@ import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { build, createServer } from 'vite'
+import { startHub } from './deck-hub.mjs'
+import { walkHub } from './deck-hub-walk.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const stop = (msg) => { console.error(`deck-browser: ${msg}`); process.exit(2) }
-const { values: opts } = parseArgs({ options: { browser: { type: 'string', default: 'chromium,webkit' }, serve: { type: 'string' }, fits: { type: 'boolean' }, web: { type: 'boolean' }, notes: { type: 'boolean' }, visit: { type: 'boolean' }, ask: { type: 'boolean' }, walk: { type: 'string' }, rest: { type: 'boolean' }, out: { type: 'string' }, css: { type: 'string', multiple: true, default: [] } } })
+const { values: opts } = parseArgs({ options: { browser: { type: 'string', default: 'chromium,webkit' }, serve: { type: 'string' }, fits: { type: 'boolean' }, web: { type: 'boolean' }, notes: { type: 'boolean' }, visit: { type: 'boolean' }, ask: { type: 'boolean' }, walk: { type: 'string' }, rest: { type: 'boolean' }, hub: { type: 'boolean' }, out: { type: 'string' }, css: { type: 'string', multiple: true, default: [] } } })
 const where = process.env.PLAYWRIGHT_CORE
 if (!where || !existsSync(join(where, 'package.json'))) stop('set PLAYWRIGHT_CORE to an installed playwright-core folder')
 const playwright = createRequire(import.meta.url)(resolve(where))
@@ -61,7 +65,7 @@ const theirs = (path) => {
 }
 
 /** One part was asked for, so the rest is left out. */
-const ONE_PART = opts.web || opts.notes || opts.visit || opts.ask || opts.walk
+const ONE_PART = opts.web || opts.notes || opts.visit || opts.ask || opts.walk || opts.hub
 
 // ---- the pages ----
 const settings = { root, configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' } }
@@ -251,7 +255,23 @@ const failed = []
 let done = 0
 const check = (name, faults) => { done++; if (faults.length) failed.push(`${name}: ${faults.join('; ')}`) }
 
-for (const name of opts.browser.split(',')) {
+if (opts.hub || (!ONE_PART && !opts.rest)) {
+  const hub = await startHub(css).catch((e) => stop(e.message))
+  try {
+    await Promise.all(opts.browser.split(',').map(async (name) => {
+      const browser = await playwright[name].launch({ ...(name === 'chromium' ? CHROMIUM : {}), proxy: hub.proxy })
+      const picture = async (tab, label, fullPage = false) => { if (opts.out) await tab.screenshot({ path: join(opts.out, `${name}-hub-${label}.png`), fullPage }) }
+      await walkHub({ hub, browser, name, check, picture, hears, swipeDown: SWIPE_DOWN, note: (said) => console.log(`note: ${said}`) }).catch((e) => check(`${name}, a served hub, the walk ends`, [e.message.split('\n').slice(0, 3).join(' ')]))
+      await browser.close()
+    }))
+    check('the served hub calls nobody outside', [...new Set(hub.refusedByHub())])
+    // What a browser asks its own maker is no part of any page. It was refused too.
+    const own = [...new Set(hub.refused.map((h) => (h.startsWith('http') ? new URL(h).host : h)))].sort()
+    console.log(`note: refused to the browsers themselves: ${own.join(', ') || 'nothing'}`)
+  } finally { hub.stop() }
+}
+
+for (const name of opts.hub ? [] : opts.browser.split(',')) {
   const browser = await playwright[name].launch(name === 'chromium' ? CHROMIUM : {}).catch((e) => stop(`${name} does not start: ${e.message.split('\n')[0]}`))
   // As people have it: a window opens after a tap, and not before.
   const open = async (page, width, height, media = 'screen', reducedMotion = 'reduce', { before, player } = {}) => {
@@ -1074,7 +1094,7 @@ for (const name of opts.browser.split(',')) {
 
   for (const [w, height] of SIZES) {
     const at = (what) => `${name} ${w}x${height}, ${what}`
-    if (opts.notes || opts.visit || opts.ask || opts.rest || (opts.walk && !opts.walk.split(',').includes(String(w)))) continue
+    if (opts.notes || opts.visit || opts.ask || opts.rest || opts.hub || (opts.walk && !opts.walk.split(',').includes(String(w)))) continue
     if (opts.web) {
       if (FRAMED.includes(w)) await inAFrame(at, w, height)
       continue
