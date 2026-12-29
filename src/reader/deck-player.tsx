@@ -16,6 +16,8 @@ import { announcePlace, PLACE_ASK, type PlaceDetail } from './page-bridge.js'
 import { NO_ZOOM_FONT } from './no-zoom.js'
 import { holdSheet } from './sheet.js'
 
+export { DeckQuestions } from './deck-questions.js'
+
 type How = PlaceDetail['how']
 export type DeckFit = { id: string; scale: number; overflows: boolean }
 declare global {
@@ -121,6 +123,8 @@ export type Deck = {
   /** The place on the screen: its slide, or its slide and the open claim. */
   at: () => string
   visit: (slide: string, claim?: string) => void
+  /** Fits the slide again, when what is on it has changed. */
+  refit: () => void
   stop: () => void
 }
 
@@ -568,6 +572,7 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
     slide: slideNow,
     at: here,
     visit: (slide, claim) => visit(slide, claim, 'search'),
+    refit: () => shell.refit(),
     stop,
   }
 }

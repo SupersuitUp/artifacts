@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DeckOutline } from '../artifacts/deck.js'
 import type { SignedLink } from './deck-films.js'
 import type { Deck } from './deck-player.js'
+import type { DeckAsk } from './deck-questions.js'
 import { ASK_EVENT } from './page-bridge.js'
 
 type Player = typeof import('./deck-player.js')
@@ -18,9 +19,9 @@ function showWhole() {
   document.getElementById(location.hash.slice(1))?.scrollIntoView?.()
 }
 
-/** A direct child of `[data-deck]`. With `ask`, the button for a question is there too. `privateFilms`
+/** A direct child of `[data-deck]`. With `ask`, a question can be asked, and it says who gets it. `privateFilms`
  *  is there on a page whose films are private, and says who asks for a fresh address when one is old. */
-export function DeckBar({ pageId, places, ask, privateFilms }: { pageId: string; places: DeckOutline[]; ask: boolean; privateFilms?: SignedLink }) {
+export function DeckBar({ pageId, places, ask, privateFilms }: { pageId: string; places: DeckOutline[]; ask: DeckAsk | false; privateFilms?: SignedLink }) {
   // A host's app may hand over the same places again, and that must not start the deck again.
   const said = JSON.stringify(places)
   const list = useMemo(() => places, [said])
@@ -78,6 +79,7 @@ export function DeckBar({ pageId, places, ask, privateFilms }: { pageId: string;
         ) : null}
       </footer>
       {player ? <player.DeckContents places={list} listed={listed} onClose={() => setListed(null)} onPick={(slide, claim) => deck.current?.visit(slide, claim)} /> : null}
+      {player && ask ? <player.DeckQuestions pageId={pageId} places={list} ask={ask} onDrawn={() => deck.current?.refit()} /> : null}
     </>
   )
 }

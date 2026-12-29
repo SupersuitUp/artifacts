@@ -149,8 +149,13 @@ const PAGE = 'html[data-deck-on] [data-deck] [data-claim-page]'
 const HEAD = 'html[data-deck-on] [data-deck] [data-claim-head]'
 const SLIDE = 'html[data-deck-on] [data-deck] .s'
 const LIST = 'html[data-deck-on] [data-deck]>dialog'
+const ASK = `${LIST}[data-deck-question]`
+// A slide that is full is drawn at 0.8 of its size at the least, so 55 px in this list is 44 on the screen.
+const ASKED = 'html[data-deck-on] [data-deck] [data-deck-asked]'
 const ROOM = 'html[data-deck-on] [data-deck] [data-deck-room]'
 
+// On a phone the box is at the top, and as high as what the keyboard leaves in sight (deck-questions.tsx sets
+// both numbers), so that nothing has to move when the keyboard comes.
 // A picture has a shade behind the words, as wide as the slide, however high they climb: a border image's
 // outset, because that never makes a slide scroll.
 const PLAYER_ON = `
@@ -226,7 +231,48 @@ ${LIST} [data-deck-list] [data-of-claim] b{${NUMBER};width:auto;font-size:12px}
 ${LIST} [data-deck-list] p{margin:0;padding:12px}
 ${LIST} a{flex:none;display:flex;align-items:center;min-height:48px;padding:8px 24px;border-top:1px solid var(--line);color:inherit;text-decoration:underline;text-underline-offset:3px}
 
+${ASK}{top:var(--ask-top,0px);bottom:calc(100% - var(--ask-top,0px) - var(--ask-room,100%));height:fit-content}
+${ASK},${ASK}>form{max-height:min(86vh,calc(var(--ask-room,100vh) - 24px))}
+${ASK}[open]>form{display:flex;flex-direction:column}
+${ASK} [data-ask-words]{flex:0 1 auto;min-height:0;overflow:hidden auto;overscroll-behavior:contain;padding:0 24px 8px;display:flex;flex-direction:column;gap:12px}
+${ASK} [data-ask-words]>*{flex:none;margin:0}
+${ASK} [data-ask-who]{color:var(--soft)}
+${ASK} [data-ask-about] b{font-weight:600}
+${ASK} [data-ask-move]{align-self:flex-start;min-height:44px;text-decoration:underline;text-underline-offset:3px}
+${ASK} :is(textarea,input){display:block;width:100%;margin:0;padding:12px 16px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:inherit;font:inherit;line-height:1.45;resize:none}
+${ASK} textarea{height:7.4em}
+${ASK} :is(textarea,input)::placeholder{color:var(--soft);opacity:1}
+${ASK} [data-ask-send]{flex:none;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 24px 22px}
+${ASK} [data-ask-send] p{margin:0;min-width:0;font-size:15px;line-height:1.4}
+${ASK} [data-ask-send] p :is(a,button){display:inline-flex;align-items:center;min-height:44px;padding:0 4px;border:0;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+${ASK} [type=submit]{flex:none;margin-left:auto;min-height:48px;padding:0 22px;border-radius:13px;background:var(--fg);color:var(--bg);font-weight:600}
+${ASK} [type=submit]:disabled{opacity:.4;cursor:default}
+${ASK}[data-tight] header{padding:6px 8px 2px 16px}
+${ASK}[data-tight] h2{font-size:21px}
+${ASK}[data-tight] [data-ask-words]{padding:0 16px 8px;gap:6px;font-size:15px;line-height:1.35}
+${ASK}[data-tight] textarea{height:4.1em;padding:8px 12px}
+${ASK}[data-tight] [data-ask-send]{padding:2px 16px 8px}
+${ASK}[data-tight] [data-ask-send] p{font-size:14px;line-height:1.3}
+${ASK}[data-tight] [type=submit]{min-height:44px}
+
+${ASKED}{grid-column:1/-1;margin-top:clamp(24px,4cqh,48px);max-width:44em;font-size:clamp(17px,1.7cqw,25px);line-height:1.4;color:var(--fg)}
+${ASKED} :is(h3,p,ol,li){margin:0;padding:0;list-style:none}
+${ASKED} h3{font:600 1em/1.4 var(--body);color:var(--accent)}
+${ASKED} li{display:flex;align-items:flex-start;gap:10px;padding:.6em 0;border-bottom:1px solid var(--line)}
+${ASKED} li>div{flex:1;min-width:0}
+${ASKED} li p{white-space:pre-line}
+${ASKED} small{display:block;margin-top:.15em;font-size:max(16px,.85em);color:var(--soft)}
+${ASKED}>p{margin-top:.7em;font-size:max(16px,.85em);color:var(--soft)}
+${ASKED} :is(button,a){display:inline-flex;align-items:center;justify-content:center;min-width:55px;min-height:55px;margin:0;padding:0 6px;border:0;background:none;color:inherit;font:inherit;font-size:max(17px,.85em);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+${ASKED} li button{flex:none;text-decoration:none}
+${ASKED} [data-asked-copy]{margin-top:.9em;padding:0 18px;border:1.5px solid var(--line);border-radius:12px;font-weight:600;text-decoration:none}
+${ASKED} [role=status]{margin-left:12px;font-size:max(16px,.85em)}
+${ASKED} textarea{display:block;width:100%;margin-top:10px;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;background:none;color:inherit;font:inherit;line-height:1.4;resize:none}
+
 @media (max-width:820px){
+${ASK}{margin:max(12px,env(safe-area-inset-top,0px)) auto auto}
+${ASK}[data-tight]{margin-top:8px}
+${ASK}[data-tight],${ASK}[data-tight]>form{max-height:calc(var(--ask-room,100vh) - 16px)}
 ${BAR}{grid-template-columns:auto auto 1fr auto auto;grid-template-rows:26px 44px;gap:4px 7px;padding:7px 12px calc(7px + env(safe-area-inset-bottom,0px))}
 ${BAR} #no{grid-area:1/1/2/3;padding:0 4px;font-size:16px}
 ${BAR} #scrub{grid-area:1/3/2/-1;align-self:end;margin:0 9px 0 0}
@@ -272,6 +318,7 @@ const PAPER = `
 [data-deck]{color-scheme:light;--bg:#fff;--fg:#1c1a17;--soft:#4c4843;--card:#fff;--line:#1c1a1733;--accent:color-mix(in srgb,var(--a-accent) 40%,#1c1a17);--tone:var(--accent);--a-ink:#1c1a17;--a-strong:#1c1a17;--a-body:#1c1a17;--a-muted:#4c4843;--a-ground:#fff;--a-surface:#fff;--a-surface-strong:#fff;--a-code:#fff;--a-line:#1c1a1733;--a-line-strong:#1c1a1766}
 [data-artifact-theme] [data-deck]{--card:#fff}
 [data-deck]>footer,[data-deck] :is([data-claim-close],[data-claim-done]){display:none}
+[data-deck] [data-deck-asked] :is(button,textarea,a,[role=status]){display:none}
 [data-deck] [data-deck-room]{--a-accent:var(--accent)}
 [data-deck] [data-picture]{--fg:inherit;--soft:inherit;--accent:inherit;--tone:inherit;background:none}
 [data-deck] [data-deck-picture]{position:static;margin:0 0 24px}

@@ -7,7 +7,7 @@
 // the browser (scripts/fixtures/deck-app.tsx), and opens it in the Chromium and WebKit that
 // playwright-core has downloaded. It walks every slide and opens and closes every claim. playwright-core is never a dependency of this
 // package, so say where one is. `--out` writes a picture of every slide; `--css` adds a host's
-// stylesheet and fonts to it. `--web` looks only at the web page behind a claim, `--notes` only at the presenter's notes, and `--visit` only at what a reader's own link reports. `--serve <port>` only serves the pages, for a phone or a simulator. Exits 1 naming each failure, 2 when it cannot run.
+// stylesheet and fonts to it. `--web` looks only at the web page behind a claim, `--notes` only at the presenter's notes, `--visit` only at what a reader's own link reports, and `--ask` only at asking a question. On a busy computer the whole takes long: `--walk 320,390` takes every slide and claim at those widths and nothing else, and `--rest` all but that. `--serve <port>` only serves the pages, for a phone or a simulator. Exits 1 naming each failure, 2 when it cannot run.
 //
 // The web page behind a claim is of another site, `framed.test`, which this script answers for. With `--serve` nobody does, so
 // the claim holds https://example.com there.
@@ -19,7 +19,7 @@ import { build, createServer } from 'vite'
 
 const root = resolve(import.meta.dirname, '..')
 const stop = (msg) => { console.error(`deck-browser: ${msg}`); process.exit(2) }
-const { values: opts } = parseArgs({ options: { browser: { type: 'string', default: 'chromium,webkit' }, serve: { type: 'string' }, fits: { type: 'boolean' }, web: { type: 'boolean' }, notes: { type: 'boolean' }, visit: { type: 'boolean' }, out: { type: 'string' }, css: { type: 'string', multiple: true, default: [] } } })
+const { values: opts } = parseArgs({ options: { browser: { type: 'string', default: 'chromium,webkit' }, serve: { type: 'string' }, fits: { type: 'boolean' }, web: { type: 'boolean' }, notes: { type: 'boolean' }, visit: { type: 'boolean' }, ask: { type: 'boolean' }, walk: { type: 'string' }, rest: { type: 'boolean' }, out: { type: 'string' }, css: { type: 'string', multiple: true, default: [] } } })
 const where = process.env.PLAYWRIGHT_CORE
 if (!where || !existsSync(join(where, 'package.json'))) stop('set PLAYWRIGHT_CORE to an installed playwright-core folder')
 const playwright = createRequire(import.meta.url)(resolve(where))
@@ -61,7 +61,7 @@ const theirs = (path) => {
 }
 
 /** One part was asked for, so the rest is left out. */
-const ONE_PART = opts.web || opts.notes || opts.visit
+const ONE_PART = opts.web || opts.notes || opts.visit || opts.ask || opts.walk
 
 // ---- the pages ----
 const settings = { root, configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' } }
@@ -83,13 +83,14 @@ const captions = { 'film.vtt': readFileSync(join(root, 'scripts/fixtures/film.vt
 const css = opts.css.length ? opts.css.map((f) => readFileSync(f, 'utf8')).join('\n') : HOST_CSS
 const LONG = 'A title that is so long that it climbs all the way up a phone, over the brightest part of the picture behind it, and still has to be read by everyone in the room'
 
-function deck({ mode, player, title = 'What is it, and how can you benefit?', cover, md = markdown, notes, reader }) {
-  const given = { mode, player, title, cover, md, captions, notes, reader }
+function deck({ mode, player, title = 'What is it, and how can you benefit?', cover, md = markdown, notes, reader, named }) {
+  const given = { mode, player, title, cover, md, captions, notes, reader, named }
   const start = player ? `<script type="application/json" id="given">${JSON.stringify(given).replaceAll('<', '\\u003c')}</script><script type="module" src="app.js"></script>` : ''
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body><div id="app">${draw(given)}</div>${start}</body></html>`
 }
 const PAGES = {}
 for (const mode of ['light', 'dark']) for (const player of [true, false]) PAGES[`${mode}-${player ? 'on' : 'off'}`] = deck({ mode, player, cover: 'room.svg' })
+PAGES['named-on'] = deck({ mode: 'light', player: true, named: true })
 PAGES['reader-on'] = deck({ mode: 'light', player: true, reader: true })
 for (const player of [true, false]) PAGES[`white-${player ? 'on' : 'off'}`] = deck({ mode: 'light', player, title: LONG, cover: 'white.svg', md: 'Words of its own.\n\n## Next one\n' })
 // A deck with a presenter: what they say is in the comments.
@@ -274,6 +275,153 @@ for (const name of opts.browser.split(',')) {
   }
   const picture = async (tab, label, fullPage = false) => { if (opts.out) await tab.screenshot({ path: join(opts.out, `${name}-${label}.png`), fullPage }) }
 
+  const asking = async (w, height) => {
+    const at = (what) => `${name} ${w}x${height}, a question, ${what}`
+    const same = (what, got, want) => (JSON.stringify(got) === JSON.stringify(want) ? [] : [`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`])
+    const errors = [], rows = []
+    let online = false
+    const tab = await open('light-off', w, height)
+    tab.on('pageerror', hears(errors))
+    await tab.context().route('**/api/artifacts/abcd2345/state', (r) => {
+      if (!online) return r.abort()
+      if (r.request().method() === 'POST') rows.push({ id: `row${rows.length}`, at: '2026-12-29T10:00:00.000Z', value: r.request().postDataJSON().value })
+      return r.fulfill({ json: { slots: { comments: { mine: rows } } } })
+    })
+    // A window whose part in sight can be made smaller, as a phone's keyboard does.
+    await tab.addInitScript(() => {
+      const seen = Object.assign(new EventTarget(), { scale: 1, offsetTop: 0, height: innerHeight })
+      Object.defineProperty(window, 'visualViewport', { value: seen })
+      window.__keyboard = (left, top = 0) => { Object.assign(seen, { height: left, offsetTop: top }); seen.dispatchEvent(new Event('resize')) }
+    })
+    const go = async (page) => { await tab.goto('about:blank'); await tab.goto(`http://deck.test/${page}`); await tab.waitForFunction(() => window.__deckFit) }
+    const BOX = '[data-deck-question]'
+    const words = () => tab.inputValue(`${BOX} textarea`)
+    const said = () => tab.textContent(`${BOX} [role=status]`)
+    const controls = `${BOX} :is(button, textarea, input)`
+    const kept = () => tab.evaluate(() => JSON.parse(localStorage.getItem('artifact_questions:abcd2345') ?? '[]'))
+    /** What of the box is not in the part in sight, between `top` and `top + room`. */
+    const inSight = ([sel, top, room]) => [`${sel} header`, `${sel} textarea`, `${sel} [type=submit]`].flatMap((x) => {
+      const r = document.querySelector(x).getBoundingClientRect()
+      const cut = document.querySelector(`${sel} [data-ask-words]`).getBoundingClientRect()
+      const from = x.endsWith('textarea') ? Math.max(r.top, cut.top) : r.top, to = x.endsWith('textarea') ? Math.min(r.bottom, cut.bottom) : r.bottom
+      return from < top - 1 || to > top + room + 1 || to - from < 40 ? [`${x} is in sight from ${Math.round(from)} to ${Math.round(to)}, of ${top} to ${top + room}`] : []
+    })
+
+    await go('light-on#words')
+    const before = await tab.evaluate(STATE)
+    await tab.click('[data-deck-ask]')
+    check(at('the box stands right'), [...await tab.evaluate(STANDING, controls), ...await tab.evaluate(inSight, [BOX, 0, height]),
+      ...await tab.evaluate((sel) => { const t = document.querySelector(`${sel} textarea`); return [...(document.activeElement === t ? [] : ['the field has no focus']), ...(parseFloat(getComputedStyle(t).fontSize) >= 17 ? [] : ['the field is under 17 px'])] }, BOX)])
+    await tab.keyboard.type('Does it 1 b n ? ')
+    for (const k of ['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', 'Home', 'End']) await tab.keyboard.press(k)
+    await tab.waitForTimeout(700)
+    check(at('its keys stay in it'), [...same('words', await words(), 'Does it 1 b n ? '), ...same('slide', (await tab.evaluate(STATE)).hash, '#words')])
+    // A phone's keyboard: the box and its button stay over it, and the deck does not move.
+    if (w < 600) {
+      const deckAt = () => tab.evaluate(() => JSON.stringify([scrollX, scrollY, document.querySelector('section.s.on').scrollTop, document.querySelector('section.s.on').getBoundingClientRect(), document.querySelector('section.s.on h2').getBoundingClientRect()]))
+      const was = await deckAt()
+      for (const [top, room] of [[0, Math.round(height * 0.47)], [0, height === 568 ? 230 : 300], [30, 300]]) {
+        await tab.evaluate(([l, t]) => window.__keyboard(l, t), [room, top])
+        check(at(`the keyboard leaves ${room} from ${top}`), [...await tab.evaluate(inSight, [BOX, top, room]), ...same('the deck', await deckAt(), was)])
+        await picture(tab, `${w}-keyboard-${room}-${top}`)
+      }
+      await tab.evaluate((h) => window.__keyboard(h), height)
+    }
+    await tab.keyboard.press('Escape')
+    const after = await tab.evaluate(STATE)
+    check(at('Escape closes it only'), [...same('box', await tab.isVisible(BOX), false), ...same('slide', [after.hash, after.top], [before.hash, before.top])])
+
+    // Typed words stay, over a slide and a reload.
+    await tab.click('#next')
+    await tab.click('[data-deck-ask]')
+    check(at('its words stay'), [...same('words', await words(), 'Does it 1 b n ? '), ...(/^Slide 2, /.test(await tab.textContent('[data-ask-about]')) ? [] : [await tab.textContent('[data-ask-about]')]), ...await tab.evaluate(STANDING, controls)])
+    await picture(tab, `${w}-other-slide`)
+    await tab.mouse.click(4, height - 4)
+    if (w > 600) check(at('a click beside it closes it'), same('box', await tab.isVisible(BOX), false))
+    await go('light-on#words')
+    await tab.click('[data-deck-ask]')
+    check(at('its words stay over a reload'), same('words', await words(), 'Does it 1 b n ? '))
+
+    // Not online: kept, and said so.
+    await tab.fill(`${BOX} textarea`, 'Does it work without the internet?')
+    await tab.click(`${BOX} [type=submit]`)
+    await tab.waitForFunction((sel) => /back online/.test(document.querySelector(`${sel} [role=status]`).textContent), BOX, { timeout: 5000 }).catch(() => {})
+    check(at('waits with no network'), [...(/^Kept on this device\. It will be sent when you are back online\./.test(await said()) ? [] : [await said()]), ...same('kept', (await kept()).map((q) => [q.text, q.sent]), [['Does it work without the internet?', false]]), ...await tab.evaluate(STANDING, controls)])
+    await picture(tab, `${w}-offline`)
+    online = true
+    await tab.click(`${BOX} [role=status] button`)
+    await tab.waitForFunction((sel) => /^Sent to Dana/.test(document.querySelector(`${sel} [role=status]`).textContent), BOX, { timeout: 5000 }).catch(() => {})
+    check(at('is sent once'), [...same('said', await said(), 'Sent to Dana.'), ...same('rows', rows.map((r) => [r.value.body, r.value.version, r.value.anchor.kind]), [['Does it work without the internet?', 8, 'text']])])
+
+    // From a claim, and back to it.
+    await go('light-on#five/helps')
+    await tab.click('[data-deck-ask]')
+    await tab.keyboard.type('Who does it help?')
+    const about = await tab.textContent('[data-ask-about]')
+    await tab.evaluate((sel) => { const b = document.querySelector(`${sel} [type=submit]`); b.click(); b.click() }, BOX)
+    await tab.waitForFunction((sel) => /^Sent/.test(document.querySelector(`${sel} [role=status]`).textContent), BOX, { timeout: 5000 }).catch(() => {})
+    await picture(tab, `${w}-sent`)
+    await tab.keyboard.press('Escape')
+    const back = await tab.evaluate(STATE)
+    check(at('from a claim'), [...(about.startsWith('“') ? [] : [about]), ...same('open', [back.open, back.hash], ['helps', '#five/helps']), ...same('rows', rows.length, 2), ...same('place', (await kept()).at(-1).place, 'five/helps')])
+
+    // The last slide has them all, oldest first.
+    const last = await tab.evaluate(() => [...document.querySelectorAll('section.s')].at(-1).id)
+    await go(`light-on#${last}`)
+    const list = `#${last} [data-deck-asked]`
+    await tab.waitForSelector(list)
+    check(at('the last slide lists them'), [...same('list', await tab.$$eval(`${list} li p`, (all) => all.map((p) => p.textContent)), ['Does it work without the internet?', 'Who does it help?']), ...await tab.evaluate(FAULTS, last),
+      ...await tab.evaluate((sel) => [...document.querySelectorAll(`${sel} button`)].flatMap((b) => { const r = b.getBoundingClientRect(); return r.width < 43.9 || r.height < 43.9 ? [`"${b.textContent}" is ${r.width} by ${r.height}`] : [] }), list)])
+    // The clipboard is refused here, as it is on a page with no https: the text is there to select.
+    await tab.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('refused')) } }) })
+    await tab.click(`${list} [data-asked-copy]`)
+    await tab.waitForSelector(`${list} textarea`)
+    check(at('Copy, refused'), [...await tab.evaluate((sel) => { const t = document.querySelector(`${sel} textarea`); return document.activeElement === t && t.selectionStart === 0 && t.selectionEnd === t.value.length && t.value.includes('Who does it help?') ? [] : ['its text is not selected'] }, list), ...await tab.evaluate(FAULTS, last)])
+    await tab.evaluate((sel) => document.querySelector(`${sel} textarea`).scrollIntoView({ block: 'center' }), list)
+    await picture(tab, `${w}-copy-refused`)
+    await tab.reload()
+    await tab.waitForSelector(list)
+    await tab.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied = t } } }) })
+    await tab.click(`${list} [data-asked-copy]`)
+    await tab.waitForFunction(() => window.__copied)
+    check(at('Copy'), (await tab.evaluate(() => window.__copied)).split('\n\n').length === 2 ? [] : ['not both'])
+
+    // It asks for a name where the page does, with room for it over a keyboard.
+    await tab.evaluate(() => localStorage.clear())
+    await go('named-on#words')
+    await tab.click('[data-deck-ask]')
+    await tab.keyboard.type('Who keeps it?')
+    await tab.click(`${BOX} [type=submit]`)
+    check(at('a name'), [...same('said', await said(), 'Add your first name first.'), ...await tab.evaluate(STANDING, controls)])
+    if (w < 600) {
+      await tab.evaluate((l) => window.__keyboard(l), height === 568 ? 230 : 300)
+      await tab.focus(`${BOX} input`)
+      check(at('a name over a keyboard'), await tab.evaluate((sel) => {
+        const r = document.querySelector(`${sel} input`).getBoundingClientRect(), b = document.querySelector(`${sel} [type=submit]`).getBoundingClientRect(), cut = document.querySelector(`${sel} [data-ask-words]`).getBoundingClientRect()
+        return Math.min(r.bottom, cut.bottom) - Math.max(r.top, cut.top) < 40 || b.bottom > visualViewport.height + 1 ? [`the field ends at ${r.bottom} in ${cut.bottom}, the button at ${b.bottom}`] : []
+      }, BOX))
+    }
+    await picture(tab, `${w}-name`)
+
+    // An ordinary slide in each look, for the pictures.
+    if (opts.out) for (const mode of ['light', 'dark']) {
+      const look = await open(`talk-${mode}-on#what`, w, height)
+      await look.click('[data-deck-ask]')
+      await picture(look, `${w}-box-${mode}`)
+      await look.keyboard.press('Escape')
+      await look.evaluate(() => { localStorage.setItem('artifact_questions:abcd2345', JSON.stringify([
+        { id: 'a', at: '', place: 'what', slide: 2, title: '', text: 'Does it work without the internet?', sent: true, version: 8 }, { id: 'b', at: '', place: 'what/knows', slide: 2, title: '', claim: 'AI that knows you', text: 'Who keeps the list of what was paid, and can Ben see it?', sent: true, version: 8 }, { id: 'c', at: '', place: 'stop', slide: 3, title: '', text: 'What happens when we stop?', sent: true, version: 8 }])) })
+      await look.goto('about:blank')
+      await look.goto(`http://deck.test/talk-${mode}-on#stop`)
+      await look.waitForSelector('#stop [data-deck-asked]')
+      await look.waitForTimeout(500)
+      await picture(look, `${w}-last-${mode}`)
+      await look.context().close()
+    }
+    check(at('nothing broke'), errors)
+    await tab.context().close()
+  }
+
   for (const [w, height] of ONE_PART ? [] : [[320, 568], [375, 667], [390, 660], [1280, 800]]) {
     const at = (what) => `${name} ${w}, ${what}`
     const tab = await open('light-on', w, height)
@@ -420,7 +568,8 @@ for (const name of opts.browser.split(',')) {
     await tab.waitForTimeout(150)
     const seen = await tab.evaluate(() => ['#words', '[data-deck]>footer'].filter((s) => !document.querySelector(s).getBoundingClientRect().height))
     const faults = seen.map((s) => `${s} is not on the screen`)
-    await tab.locator('#words a.artifact-claim .artifact-claim-n').first().click()
+    // Forced: WebKit, with a script held back, does not always tell playwright that the page stands still.
+    await tab.locator('#words a.artifact-claim .artifact-claim-n').first().click({ force: true })
     await tab.waitForTimeout(100)
     if (await tab.evaluate(() => Boolean(window.__deckFit))) faults.push('the player was not late')
     faults.push(...await tab.evaluate(() => ['[data-deck-room]', '#stage', '#words', 'html', 'body'].filter((s) => document.querySelector(s).scrollTop || document.querySelector(s).scrollLeft).map((s) => `the tap scrolled ${s}`)))
@@ -703,7 +852,7 @@ for (const name of opts.browser.split(',')) {
   }
 
   /** The head of a web page, in a panel that is narrower than the screen: its caption can be read, and its link is whole. */
-  for (const [w, height] of opts.notes || opts.visit ? [] : [[280, 653], [320, 568], [834, 1194], [844, 390], [932, 430], [1024, 768]]) {
+  for (const [w, height] of ONE_PART && !opts.web ? [] : [[280, 653], [320, 568], [834, 1194], [844, 390], [932, 430], [1024, 768]]) {
     const tab = await open('light-on#web', w, height)
     await tab.locator('#web a[href$="/live"] .artifact-claim-n').click()
     for (const shown of ['live', 'saved']) {
@@ -725,7 +874,7 @@ for (const name of opts.browser.split(',')) {
   }
 
   /** The presenter's notes in a second window: the two find each other, and each moves the other. */
-  for (const [w, height] of opts.web || opts.visit ? [] : [[320, 568], [390, 844], [1280, 800]]) {
+  for (const [w, height] of ONE_PART && !opts.notes ? [] : [[320, 568], [390, 844], [1280, 800]]) {
     const at = (what) => `${name} ${w}x${height}, the presenter's notes, ${what}`
     const errors = []
     const talk = await open('talk-light-on#what', w, height)
@@ -820,7 +969,7 @@ for (const name of opts.browser.split(',')) {
   }
 
   /** What a deck opened by a reader's own link reports of a walk through it. The host is this script. */
-  for (const [w, height] of opts.web || opts.notes ? [] : [[390, 844], [1280, 800]]) {
+  for (const [w, height] of ONE_PART && !opts.visit ? [] : [[390, 844], [1280, 800]]) {
     const at = (what) => `${name} ${w}x${height}, a reader's visit, ${what}`
     const visitOf = async (page) => {
       const tab = await open('light-off', w, height)
@@ -888,9 +1037,12 @@ for (const name of opts.browser.split(',')) {
     await Promise.all([walk(), arrival()])
   }
 
+  /** A question asked from a slide and from a claim. The page it goes to is this script. */
+  for (const [w, height] of ONE_PART && !opts.ask ? [] : [[320, 568], [390, 844], [1280, 800]]) await asking(w, height)
+
   for (const [w, height] of SIZES) {
     const at = (what) => `${name} ${w}x${height}, ${what}`
-    if (opts.notes || opts.visit) continue
+    if (opts.notes || opts.visit || opts.ask || opts.rest || (opts.walk && !opts.walk.split(',').includes(String(w)))) continue
     if (opts.web) {
       if (FRAMED.includes(w)) await inAFrame(at, w, height)
       continue

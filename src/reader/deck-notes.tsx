@@ -63,9 +63,9 @@ function questionsIn(key: string): Question[] {
     const kept: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
     if (!Array.isArray(kept)) return []
     return kept.flatMap((q: unknown) => {
-      const { text, slide, title } = Object(q) as Record<string, unknown>
+      const { text, slide, title, claim } = Object(q) as Record<string, unknown>
       if (typeof text !== 'string' || !text.trim()) return []
-      return [{ text, from: [Number.isInteger(slide) ? `Slide ${slide}` : '', typeof title === 'string' ? title : ''].filter(Boolean).join(', ') }]
+      return [{ text, from: [Number.isInteger(slide) ? `Slide ${slide}` : '', typeof title === 'string' ? title : '', typeof claim === 'string' && claim ? `“${claim}”` : ''].filter(Boolean).join(', ') }]
     })
   } catch { return [] }
 }

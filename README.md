@@ -889,6 +889,35 @@ comes next, a clock that starts on the first move, and the questions asked in th
 - With no deck open the notes work on their own and say "No deck is open in this browser."
 - The page mounts no analytics. A host that records its pages from its own layout must leave `?notes=1` out.
 
+## Asking a question in a deck
+
+A deck's bar has "Ask a question". It opens a box that names the slide, or the open claim, that the question is
+about. A deck has no comment pins, so this is how its reader writes back. Closing the box returns to the same
+place.
+
+- **Kept first, then sent.** The question is written in the reader's browser, under
+  `artifact_questions:<page id>`, before anything leaves. With comments on, it is then a shared comment like any
+  other, on the version that was asked about: its quote is the slide's title, or the claim's words.
+- **The doors are those of the page's comments** (`comments:`, `comments_visible:`, `comment_name:`, reader
+  links, the feedback window, a password). The box says who gets the question, as those settings have it. With
+  comments off nothing is ever sent, and the box says that. Where a sign-in is needed, the question is kept and
+  the box links to the sign-in; it is sent when the reader is back.
+- **It says "Sent" only after the page said yes.** With no network, it waits and is sent when the browser is back online, when the
+  reader comes back to the tab, or when the deck is opened again.
+- **Sent once.** One tab sends at a time, and when no answer came, the page is asked for the reader's own
+  comments before anything is sent again. One case is left: a reader with no sign-in and no link of their own,
+  whose first ever comment on the host arrived and whose answer was lost, sends it twice.
+- **The last slide lists them**, oldest first, with one Copy for all of them. A question whose slide is gone keeps
+  the title it had. The presenter's notes list the same questions.
+- **What is typed stays** when the box closes, on another slide, and after a reload
+  (`artifact_question_draft:<page id>`).
+- A question has 2,000 characters at most, and a browser keeps 50 for each deck. A new one then takes the place
+  of the oldest that was sent; one that was not sent is never dropped.
+- They are in that browser only. On a computer that people share, the next person sees them; each can be removed
+  from the last slide, which does not take back the comment.
+- The owner's own question is their comment on the page: under their account when they are signed in, and under
+  the name of their link when they opened the deck with it.
+
 ## Voice notes with their words (`transcript`)
 
 An audio line in a page (`![caption](note.m4a)`, or `.mp3`) plays as a clip with the native

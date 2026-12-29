@@ -11,6 +11,8 @@ import { createArtifactRoutes, type ArtifactRoutesConfig } from './artifacts.js'
 import { memoryArtifactStore, testConfig } from './test-config.js'
 import { freedomDefault } from '../brand/pack.js'
 import { placesOf } from '../artifacts/deck.js'
+import { mergeCommentsState } from '../artifacts/comments.js'
+import type { DeckAsk } from '../reader/deck-questions.js'
 import { memoryRecipientsStore } from '../artifacts/recipients-store.js'
 import { ridSig } from '../artifacts/recipients.js'
 import { GRANT_COOKIE, mintGrant, type Reader } from '../artifacts/reader.js'
@@ -45,11 +47,11 @@ describe('a deck on a host that shows decks', () => {
     expect(html).not.toMatch(/say this slowly|handbook|does it break/)
     expect(d.querySelector('[data-artifact-toc]')).toBeNull()
   })
-  it('has its player, with no button for questions until they are taken', async () => {
+  it('has its player, with the way to ask', async () => {
     const d = parse(await serve())
     const bar = d.querySelector('[data-deck]>footer')!
     expect(bar.querySelector('#no')!.textContent).toBe('1 / 3')
-    expect([...bar.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Back', 'Next', 'Contents'])
+    expect([...bar.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Back', 'Next', 'Contents', 'Ask a question'])
     expect(d.querySelector('[data-deck]>script')!.textContent).toContain('data-deck-on')
   })
   it('with the setting off is an ordinary page', async () => {
@@ -161,6 +163,39 @@ describe('a deck on a host that shows decks', () => {
       expect(line.querySelector('a')!.getAttribute('href')).toBe(`/${ID}`)
       expect(parse(await serve(over, {}, as(dana))).querySelector('[data-deck-notice]')).toBeNull()
     }
+  })
+  it('asks its questions through the doors of the page\'s comments', async () => {
+    const recipients = memoryRecipientsStore()
+    const secret = 's'.repeat(40)
+    const later = new Date(Date.now() + 86_400_000).toISOString()
+    const [named, thread, own, passed] = await recipients.add(ID, [{ label: 'Ana', closesAt: later }, { label: 'The board', group: true }, { label: 'Dana', owner: true }, { label: 'From Ana', group: true }])
+    const asked = async (comments: 'anyone' | 'signed-in' | 'off', over: Partial<ArtifactRecord> = {}, { who, rid, visible = 'owner' as const }: { who?: Reader; rid?: string; visible?: 'owner' | 'readers' } = {}) => {
+      const merged = mergeCommentsState(undefined, comments, visible) as { state?: never }
+      const routes = createArtifactRoutes(testConfig({
+        store: memoryArtifactStore([{ ...rec, version: 4, comments, commentsVisible: visible, state: merged.state, ...over }]), decks: true, state: {} as never, signInOrigin: 'https://accounts.example.com',
+        recipients, recipientSecret: () => secret, readHeader: async () => 'a browser', ...as(who ?? ana), ...(who ? {} : { readCookie: async () => undefined }),
+      }))
+      const tree = await routes.Page({ params: Promise.resolve({ id: ID }), searchParams: Promise.resolve(rid ? { r: `${rid}.${ridSig(secret, ID, rid)}` } as Query : {} as Query) })
+      const find = (n: unknown): DeckAsk | null => {
+        if (Array.isArray(n)) return n.map(find).find(Boolean) ?? null
+        const props = (n as { props?: { children?: unknown; player?: { props: { ask: DeckAsk } } } } | null)?.props
+        return props ? props.player?.props.ask ?? find(props.children) : null
+      }
+      return find(tree)!
+    }
+    const PER = { links: 'per-reader' as const }
+    expect(await asked('anyone')).toEqual({ ownerName: 'Dana', version: 4, comments: 'anyone', canSend: true, known: false, requireName: false, own: false, everyoneSees: false, signIn: expect.stringContaining('accounts.example.com'), closesAt: null })
+    expect(await asked('off')).toMatchObject({ comments: 'off', canSend: false })
+    expect(await asked('signed-in')).toMatchObject({ canSend: false, known: false })
+    expect(await asked('signed-in', {}, { who: ana, visible: 'readers' })).toMatchObject({ canSend: true, known: true, own: false, everyoneSees: true })
+    expect(await asked('signed-in', {}, { who: dana })).toMatchObject({ canSend: true, known: true, own: true })
+    expect(await asked('anyone', { access: 'freedom' }, { who: ana })).toMatchObject({ canSend: true, known: true })
+    expect(await asked('anyone', PER, { rid: named.rid, visible: 'readers' })).toMatchObject({ canSend: true, known: true, own: false, everyoneSees: false, closesAt: later })
+    expect(await asked('anyone', PER, { rid: own.rid })).toMatchObject({ canSend: true, known: true, own: true, closesAt: null })
+    expect(await asked('anyone', { ...PER, commentName: 'required' }, { rid: thread.rid })).toMatchObject({ canSend: true, known: false, requireName: true })
+    expect(await asked('anyone', { ...PER, forward: 'on' as never }, { rid: passed.rid })).toMatchObject({ canSend: false, known: false })
+    // On a tracked page the state route does not know the link, so the name is asked for.
+    expect(await asked('anyone', { links: 'tracked' }, { rid: named.rid })).toMatchObject({ canSend: true, known: false })
   })
   it('a past version of it is an ordinary page', async () => {
     const store = { ...memoryArtifactStore([{ ...rec, version: 2 }]), version: async () => ({ version: 1, at: '2026-10-11T00:00:00.000Z', markdown }) }

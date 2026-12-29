@@ -65,6 +65,7 @@ import { createStateRoutes } from './state-routes.js'
 import { createRecipientsRoutes, type CheckMinter } from './recipients-routes.js'
 import type { OutcomeThresholds } from '../artifacts/goal.js'
 import { DeckBar } from '../reader/deck-bar.js'
+import type { DeckAsk } from '../reader/deck-questions.js'
 import { DeckNotesWindow } from '../reader/deck-notes-window.js'
 import { QuietView } from '../reader/quiet-view.js'
 import { VoiceEcard } from '../reader/voice-ecard.js'
@@ -1199,20 +1200,35 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   }
 
   /** A page that says `format: deck`, on a host that shows decks: one slide at a time. It keeps the page
-   *  menu, the quiet view and the analytics, and has no contents list, no comments and no audio player. */
-  async function DeckBody(a: Rec, { reader, perReader, untracked = false, notice }: { reader: Reader | null; untracked?: boolean; notice?: React.ReactNode; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; closesAt: string | null; token: string } }) {
+   *  menu, the quiet view and the analytics, and has no contents list, no pins for comments and no
+   *  audio player. A question asked in it is a comment. */
+  async function DeckBody(a: Rec, { reader, perReader, untracked = false, notice }: { reader: Reader | null; untracked?: boolean; notice?: React.ReactNode; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; forwarded?: boolean; closesAt: string | null; token: string } }) {
     const { pack, brand } = lookOf(a)
     // The one list of the deck's places. It holds the presenter's notes, so it stays on the server.
     const places = placesOf(a.markdown, a)
     const drawn = readerMarkdown(a.markdown)
     const page = { id: a.id, title: a.title, subtitle: a.subtitle, summary: a.summary, cover: a.cover, lang: a.lang }
+    const comments: CommentsMode = config.state && a.state && a.comments && a.comments !== 'off' && a.state.slots[COMMENTS_SLOT] ? a.comments : 'off'
+    const ownLink = a.links === 'per-reader' && !!perReader
+    // The same doors as the comments of an ordinary page. The state route decides, and this only says it.
+    const ask: DeckAsk = {
+      ownerName: owner, version: a.version ?? (a.versions?.length ?? 0) + 1, comments,
+      canSend: comments !== 'off' && (reader !== null || (effectiveWriters(a.state!, a.access, COMMENTS_SLOT) === 'anyone' && !(perReader && signInToAct(a, perReader)))),
+      known: reader !== null || (ownLink && !perReader.group),
+      requireName: a.commentName === 'required' && ownLink && perReader.group,
+      own: isAdmin(reader) || (ownLink && perReader.owner),
+      // Nobody on a link of their own is shown what another reader wrote.
+      everyoneSees: comments !== 'off' && a.commentsVisible === 'readers' && a.links !== 'per-reader',
+      signIn: signInOrigin ? signInUrl(signInOrigin, pageUrl(a.id)) : null,
+      closesAt: perReader && !perReader.owner ? perReader.closesAt : null,
+    }
     // `untracked` is the owner or an admin signed in, who asks for a fresh address with no link.
     const privateFilms = !a.privateMedia ? undefined : perReader ? { rid: perReader.rid, sig: perReader.sig } : untracked ? {} : undefined
     return (
       <>
         <Menu a={a} reader={reader} perReader={perReader} history={await historyOf(a.id)} viewing={a.version ?? (a.versions?.length ?? 0) + 1}
           settings={await settingsFor(a, reader)} source={isAdmin(reader) ? sourceOf(a.id, a, a.markdown) : null} />
-        <DeckView page={page} places={places} brand={brand} player={<DeckBar pageId={a.id} places={outlineOf(places)} ask={false} privateFilms={privateFilms} />} notice={notice}>
+        <DeckView page={page} places={places} brand={brand} player={<DeckBar pageId={a.id} places={outlineOf(places)} ask={ask} privateFilms={privateFilms} />} notice={notice}>
           <ArtifactMarkdown ownHost={ownHost} lang={a.lang} format={a.format}
             markdown={drawn}
             captions={await captionsOf(a, drawn)}

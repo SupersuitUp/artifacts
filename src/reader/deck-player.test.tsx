@@ -62,7 +62,7 @@ const address = (hash: string) => act(() => vi.waitFor(() => expect(location.has
 const body = <ArtifactMarkdown markdown={markdown} format="deck" places={places} deck={page} lang="en" />
 const draw = async (ask = false) => {
   await act(async () => root.render(
-    <DeckView page={page} places={places} brand={freedomDefault} player={<DeckBar pageId={page.id} places={outlineOf(places)} ask={ask} />}>
+    <DeckView page={page} places={places} brand={freedomDefault} player={<DeckBar pageId={page.id} places={outlineOf(places)} ask={ask && { ownerName: 'Dana', version: 1, comments: 'off', canSend: false, known: false, requireName: false, own: false, everyoneSees: false, signIn: null, closesAt: null }} />}>
       {body}
     </DeckView>,
   ))
