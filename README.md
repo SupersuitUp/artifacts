@@ -980,6 +980,28 @@ Type gets smaller to fit, down to a size that can still be read. A slide that is
 4. Keep the owner's sign-in (`readers`, `readerSecret`, `signInOrigin`) for the presenter's notes and Owner view.
 5. If the host sends a `Content-Security-Policy`, let `frame-src` hold the sites whose live pages it shows. If its own layout
    records what people do, leave out `?notes=1`.
+6. Let no page of the host be shown in a frame of the host. A page in a frame has no power over the deck because it is on
+   another site; one of the host's own pages in there would have it, with the reader's cookies. The package never frames such an
+   address, and takes the frame off when it leads to one, but by then that page has loaded. So send this with every page:
+
+   ```
+   Content-Security-Policy: frame-ancestors 'none'
+   ```
+
+   `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN` do not help: the page around the frame is the host itself,
+   so both let it in. Some addresses must stay framable. One is a sign-in helper that the host serves under its own name and its
+   sign-in opens in a hidden frame, like Firebase's `/__/auth/`: leave the header out there. Another is a page that you
+   want shown inside some other site: name that site, `frame-ancestors https://www.example.com`, and never `'self'`. In a Next.js host:
+
+   ```js
+   // next.config.mjs
+   headers: async () => [{
+     source: '/((?!__/auth/).*)',
+     headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }],
+   }]
+   ```
+
+   A host that sends a `Content-Security-Policy` already adds `frame-ancestors` to that one.
 
 ## Claims (`[words][^name]`)
 
@@ -1204,6 +1226,9 @@ taken: 2026-12-28         # optional, the day of the picture
   do: it cannot move the page, opens a window only after a tap, and learns the origin of the page
   around it and never the reader's own link. A page of the host itself (`siteUrl`, or `ownHost` on
   `ArtifactMarkdown`) is never live, and neither is one on a private network or on the reader's own computer.
+  When the page in the frame leads to one of the host, by itself or by a link the reader follows, the frame is taken
+  off as soon as that page is there. Before that only the host's own header can stop it: see 6 in
+  [What the host must do](#what-the-host-must-do).
 - **It cannot take the keyboard as it loads.** When the framed page takes the focus in the ten seconds after its
   load, or again within two seconds, and the reader did not press in it or come to it by Tab, the focus goes back
   to where it was. For a finger, or a mouse that went over the page, that can take five seconds. An arrow pressed

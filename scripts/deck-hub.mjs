@@ -23,7 +23,7 @@ import { pathToFileURL } from 'node:url'
 const root = resolve(import.meta.dirname, '..')
 const fixture = join(root, 'scripts/fixtures/hub')
 const HUB = 'https://hub.test', OFF = 'https://off.test', MEDIA = 'https://media.test'
-const SITES = ['allows.test', 'refuses.test', 'moves.test', 'member.test']
+const SITES = ['allows.test', 'refuses.test', 'moves.test', 'member.test', 'loops.test']
 const NAMES = ['hub.test', 'off.test', 'media.test', ...SITES]
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -118,6 +118,10 @@ export async function startHub(css) {
         : html(page('The second page', '<p>You are somewhere else</p>', `const take = () => { try { top.location.href = 'https://moves.test/taken' } catch {} }
           take()
           addEventListener('click', () => { navigator.sendBeacon('/pressed'); take() })`))
+      // Both lead to a page of the hub: one by itself, and one by a link that the reader follows in the frame.
+      if (host === 'loops.test') return url.pathname.startsWith('/to/')
+        ? res.writeHead(302, { location: `${HUB}/${url.pathname.slice(4)}` }).end()
+        : html(page('A page with a way back', `<p><a href="${HUB}/${url.pathname.slice(6)}" style="display:block;height:900px">Go to the hub</a></p>`))
       if (host === 'member.test') {
         if (url.pathname === '/sign-in') return html(page('Signed in', ''), { 'set-cookie': 'member=ana; Path=/; Secure; HttpOnly; SameSite=None' })
         return html(page(/member=ana/.test(req.headers.cookie ?? '') ? 'Welcome back, Ana' : 'Everybody sees this', ''))

@@ -111,6 +111,37 @@ describe('a live page behind a claim', () => {
   })
 })
 
+describe('a frame that was led to a page of this very host', () => {
+  /** A page has come into the frame. Its address can be read only when it is of this host. */
+  const comes = (url: string | null) => act(() => {
+    const [f] = frames()
+    Object.defineProperty(f, 'contentDocument', { configurable: true, get: () => (url === null ? null : { URL: url }) })
+    f.dispatchEvent(new Event('load'))
+  })
+  it('is taken off at once, for the saved copy, and is not offered again', () => {
+    draw(LIVE)
+    claim(true)
+    comes(null)
+    comes('about:blank')
+    expect(frames()).toHaveLength(1)
+    comes(`${location.origin}/abcd2345`)
+    expect(frames()).toEqual([])
+    expect($<HTMLImageElement>('figure img')!.src).toBe(LIVE.picture)
+    expect(host.querySelectorAll('button')).toHaveLength(0)
+    claim(false)
+    claim(true)
+    expect(frames()).toEqual([])
+  })
+  it('leaves "Open the page" where there is no saved copy, on an ordinary page too', () => {
+    draw({ ...LIVE, picture: null, taken: null }, ORDINARY)
+    press('See the live page')
+    comes(`${location.origin}/abcd2345`)
+    expect(frames()).toEqual([])
+    expect(host.querySelectorAll('button')).toHaveLength(0)
+    expect($<HTMLAnchorElement>('[data-web-head] a')!.textContent).toBe('Open the page')
+  })
+})
+
 describe('the keys, while a live page is on the screen', () => {
   let active = false
   let clock = 0

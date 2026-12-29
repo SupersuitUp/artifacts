@@ -25,7 +25,7 @@ export function WebPage({ block }: { block: PageBlock }) {
   const [opened, setOpened] = useState(false)
   /** What the reader chose, until the claim closes or the slide is left. */
   const [chosen, setChosen] = useState<'live' | 'saved' | null>(null)
-  // The server knows this too, unless the host has a second name.
+  // The server knows this too, unless the host has a second name, or the frame went on to a page of the host.
   const [isOurs, setIsOurs] = useState(false)
   const can = block.live && !isOurs
   const [isLost, setIsLost] = useState(false)
@@ -59,7 +59,16 @@ export function WebPage({ block }: { block: PageBlock }) {
   useEffect(() => (block.live ? watchReader() : undefined), [block.live])
   useEffect(() => {
     const frame = box.current!.querySelector<HTMLIFrameElement>(':scope > iframe')
-    return live && frame ? keepFocus(frame) : undefined
+    if (!live || !frame) return
+    // It can be led to a page of this very host, by its own address or by a link the reader follows in it.
+    // Such a page could reach the page around it, so it is taken off. Only its document can be read from here.
+    const look = () => {
+      const at = frame.contentDocument?.URL
+      if (at && at !== 'about:blank') setIsOurs(true)
+    }
+    frame.addEventListener('load', look)
+    const release = keepFocus(frame)
+    return () => { frame.removeEventListener('load', look); release() }
   }, [live])
   // For whoever counts the time a reader spends here: a page in a frame says nothing of being read.
   useEffect(() => {

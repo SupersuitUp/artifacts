@@ -243,8 +243,10 @@ const SWIPE_DOWN = () => {
 }
 const SIZES = [[320, 568], [375, 667], [390, 844], [430, 932], [844, 390], [768, 1024], [1280, 800], [1920, 1080]]
 
-/** Keeps what broke. What WebKit says as it stops the page in a frame is no fault of the deck. */
-const hears = (errors) => (e) => { if (!/'allow-top-navigation(?:-by-user-activation)?' flag is not set/.test(e.message)) errors.push(e.message) }
+/** Keeps what broke. WebKit writes down each time that a rule between two sites held: as it stops the page in a
+ *  frame, and as the deck asks whether the page in there is one of its own (web-page.tsx). That is no fault. */
+const HELD = /'allow-top-navigation(?:-by-user-activation)?' flag is not set|from accessing a (?:cross-origin )?frame/
+const hears = (errors) => (e) => { if (!HELD.test(e.message)) errors.push(e.message) }
 /** Windows are blocked as people have it, which the smaller headless shell cannot do. */
 const CHROMIUM = { channel: 'chromium', ignoreDefaultArgs: ['--disable-popup-blocking'] }
 /** Where a web page behind a claim is looked at. */

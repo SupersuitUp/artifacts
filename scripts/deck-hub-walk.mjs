@@ -272,6 +272,26 @@ export async function walkHub({ hub, browser, name, check, picture, hears, swipe
     check(name, [...faults, ...await closed(tab), ...same('then', await place(tab), 'others/'), ...await frames(0)])
   }
 
+  // A page of the hub itself has power over the deck around it, however it came into the frame.
+  const loops = await publish(`---\ntitle: Round trip\nsummary: Two claims.\nformat: deck\n---\n\n## It [comes back][^back], or [has a way back][^way] {#trip}\n\n[^back]:\n    \`\`\`page\n    url: https://loops.test/to/${page}\n    caption: It goes to the hub\n    live: yes\n    picture: https://media.test/numbers.svg\n    taken: 2026-12-28\n    \`\`\`\n\n[^way]:\n    \`\`\`page\n    url: https://loops.test/link/${page}\n    caption: It links to the hub\n    live: yes\n    \`\`\`\n`)
+  const round = await go(ben, `${HUB}/${loops}#trip`)
+  for (const [claim, how] of [['back', 'an outside page that sends its reader to the hub'], ['way', 'a link to the hub that is followed in the frame']]) {
+    const first = heardOf('loops.test', from).length
+    await openClaim(round, claim)
+    await until(() => heardOf('loops.test', from).length > first)
+    if (claim === 'way') {
+      await round.waitForTimeout(500)
+      const r = await round.locator('[data-open] iframe').boundingBox()
+      await round.mouse.click(r.x + r.width / 2, r.y + Math.min(200, r.height / 2))
+    }
+    const off = await until(async () => (await round.locator('iframe').count()) === 0, 12_000)
+    await round.waitForTimeout(300)
+    await picture(round, `loops-${claim}`)
+    const left = await round.evaluate(() => { const box = document.querySelector('[data-open] [data-web-page]'); return { picture: !!box?.querySelector('figure img'), live: !!box?.querySelector('[data-web-head] button'), out: box?.querySelector('[data-web-head] a')?.hostname, keys: document.activeElement?.tagName !== 'IFRAME' } })
+    await round.keyboard.press('Escape')
+    check(at(`${how} is taken off at once`), [...(off ? [] : ['a page of the hub stays in the frame']), ...same('what is left', left, { picture: claim === 'back', live: false, out: 'loops.test', keys: true }), ...await closed(round), ...same('the deck', new URL(round.url()).pathname, `/${loops}`)])
+  }
+
   await openClaim(tab, 'member')
   const inFrame = await until(framed)
   await tab.getByRole('button', { name: 'See the saved copy' }).click()
