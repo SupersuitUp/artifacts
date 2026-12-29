@@ -9,7 +9,11 @@
 // (`navigator.userActivation`), and it tells that before it moves the focus. So a press is known by that,
 // once the reader's last press or key out here is older than that. Before then nobody can have pressed there
 // whose mouse never went into the frame. One whose mouse did, or who has a finger and no mouse, is left alone
-// until the five seconds are over.
+// until the five seconds are over. If they press an arrow meanwhile, it falls in the frame, the browser counts
+// it as a press there, and the keys stay in the frame until they click the deck or the X.
+//
+// A screen reader goes into the frame with neither. So only a page that tries as it loads is answered, and one
+// that tries again soon after it was answered.
 
 /** How long the browser remembers a press: five seconds, and a little for its messages. */
 const REMEMBERED_MS = 5200
@@ -19,6 +23,11 @@ const APART_MS = 100
 const TOO_SOON_MS = 1000
 /** From the Tab key to the focus it moves, on a slow computer. */
 const TAB_MS = 1000
+/** A page takes the focus of itself within this time of its load, or soon after it was last given back. */
+const LOADED_MS = 10_000
+const AGAIN_MS = 2000
+/** One that has not loaded by now counts as loaded. */
+const LOADING_MS = 30_000
 
 const memory = () => (navigator as { userActivation?: { isActive: boolean } }).userActivation
 
@@ -38,9 +47,10 @@ export function watchReader(): () => void {
   return () => ending.abort()
 }
 
-/** Gives the focus back each time the page in `frame` takes it by itself. */
+/** Gives the focus back when the page in `frame` takes it by itself. */
 export function keepFocus(frame: HTMLIFrameElement): () => void {
   const begun = performance.now()
+  let suspectUntil = begun + LOADING_MS
   let timer: ReturnType<typeof setTimeout> | undefined
   /** The mouse went into the frame, and has not been seen out here since. Not `:hover`, which Safari does
    *  not set for a frame. */
@@ -49,6 +59,7 @@ export function keepFocus(frame: HTMLIFrameElement): () => void {
   const on = { signal: ending.signal, capture: true, passive: true }
   frame.addEventListener('pointerover', () => { inside = true }, on)
   document.addEventListener('pointermove', (e) => { inside = e.target === frame }, on)
+  frame.addEventListener('load', () => { suspectUntil = performance.now() + LOADED_MS }, on)
   let gaveBack = -Infinity
   /** `pressed`: the reader had done something, here or in the frame, when the focus went. */
   const decide = (from: Element | null, pressed: boolean) => {
@@ -74,7 +85,7 @@ export function keepFocus(frame: HTMLIFrameElement): () => void {
   const onBlur = () => {
     const now = performance.now()
     clearTimeout(timer)
-    if (now - last.tab < TAB_MS) return
+    if (now - last.tab < TAB_MS || (now > suspectUntil && now - gaveBack > AGAIN_MS)) return
     // Asked now: a presenter's next key may fall in the page before this is decided, and it is no press.
     timer = setTimeout(decide, Math.max(0, gaveBack + APART_MS - now), now - last.left < 50 ? last.focus : null, memory()?.isActive !== false)
   }

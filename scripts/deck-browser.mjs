@@ -516,7 +516,8 @@ for (const name of opts.browser.split(',')) {
     // As a presenter opens it, with the mouse at rest elsewhere.
     await tab.mouse.move(2, 2)
     await tab.keyboard.press('4')
-    await tab.waitForTimeout(7000)
+    // Longer than the ten seconds in which a first try is answered.
+    await tab.waitForTimeout(13_000)
     // It tries again every 400 ms, and each time the keys are gone for a tenth of a second at most. A key can fall
     // in that time. The next one does not.
     for (let i = 0; i < 4; i++) { await tab.keyboard.press('Escape'); await tab.waitForTimeout(150) }
@@ -668,6 +669,28 @@ for (const name of opts.browser.split(',')) {
       await picture(look, `${w}x${height}-web-${mode}-${claim}`)
       await look.context().close()
     }
+  }
+
+  /** The head of a web page, in a panel that is narrower than the screen: its caption can be read, and its link is whole. */
+  for (const [w, height] of [[280, 653], [320, 568], [834, 1194], [844, 390], [932, 430], [1024, 768]]) {
+    const tab = await open('light-on#web', w, height)
+    await tab.locator('#web a[href$="/live"] .artifact-claim-n').click()
+    for (const shown of ['live', 'saved']) {
+      if (shown === 'saved') await tab.locator('[data-open] [data-web-head] button').click()
+      await tab.waitForTimeout(900)
+      const [caption, over, tall] = await tab.evaluate(() => {
+        const box = (sel) => document.querySelector(`[data-open] ${sel}`).getBoundingClientRect(), head = box('[data-web-head]')
+        return [box('[data-web-head] b').width, box('[data-web-head] a').right - head.right, head.height + box('[data-web-page] > :is(iframe, figure)').height - box('[data-claim-body]').height]
+      })
+      const faults = []
+      if (opts.fits) console.log(`${name} ${w}x${height} ${shown}`, caption, over, tall)
+      if (caption < 120) faults.push(`its caption has ${caption}`)
+      if (over > 0) faults.push(`"Open the page" is cut off by ${over}`)
+      if (tall > 0 && height > 500) faults.push(`it is ${tall} higher than the claim`)
+      check(`${name} ${w}x${height}, the head of a web page, ${shown}`, faults)
+      if (opts.out) await picture(tab, `${w}x${height}-head-${shown}`)
+    }
+    await tab.context().close()
   }
 
   for (const [w, height] of SIZES) {

@@ -977,16 +977,20 @@ taken: 2026-12-28         # optional, the day of the picture
 - **In a deck, a live page loads when its claim opens and is taken off the page when it closes**, so
   its sound stops with it. Anywhere else a reader sees the picture first, and the page after a tap.
 - **"Open the page" opens the address in a new tab.** With a picture, "See the saved copy" stays in
-  sight above a live page, for the day it comes up blank. On a phone the two say "Open" and "Saved copy". A reader sees the caption, the host's name
-  and the picture's day, and no other line of the block.
+  sight above a live page, for the day it comes up blank. On a phone, and in a narrow panel, the
+  two say "Open" and "Saved copy". A reader sees the caption, the host's name and the picture's day, and no
+  other line of the block.
 - **A block with no `url:`** (it says `live: no` or `saved: only`) shows the picture alone, for a page
   whose address no reader may have. A block with no picture shows its caption and the button.
 - **The page in the frame has no power over the one around it.** `FRAME_RULES` (exported) is what it may
   do: it cannot move the page, opens a window only after a tap, and learns the origin of the page
   around it and never the reader's own link. A page of the host itself (`siteUrl`, or `ownHost` on
   `ArtifactMarkdown`) is never live, and neither is one on a private network or on the reader's own computer.
-- **It cannot keep the keyboard.** When the framed page takes the focus and the reader did not press in it or
-  come to it by Tab, the focus goes back to where it was.
+- **It cannot take the keyboard as it loads.** When the framed page takes the focus in the ten seconds after its
+  load, or again within two seconds, and the reader did not press in it or come to it by Tab, the focus goes back
+  to where it was. For a finger, or a mouse that went over the page, that can take five seconds. An arrow pressed
+  meanwhile counts as the reader's own press in the page: the keys then stay there until they click the deck or
+  the X. Later than those ten seconds the focus stays, for a screen reader goes into the page with no press.
 - **A private picture stays readable.** In a deck, one whose hour is over gets a fresh address, as a film does.
   On an ordinary page a picture that does not load says to load the page again.
 - **Publish refuses** an address that does not start with `https://`, holds a sign-in or is one reader's own link

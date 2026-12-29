@@ -93,11 +93,19 @@ export function parsePageFence(value: string, line: number, ownHost?: string): {
 
 // The head stays in sight while the page under it is read, and the page is never taller than what is left
 // of an open claim (`cqh`; outside a deck that is the screen). A page with no ground of its own is drawn on
-// white, as in a tab. On a phone the head is one row of 48px, and its controls say less (`data-short`): the page then
-// takes the 28px under a claim's last line too.
+// white, as in a tab. In a narrow place the head is one row of 48px, and its controls say less
+// (`data-short`). Narrow is the screen's width, or the claim's own: beside a slide that is half a tablet. The
+// page then takes the space under a claim's last line too. Where even that leaves the caption no room
+// (`TINY`), it has a row of its own.
 const BOX = '[data-web-page]'
 const HEAD = `${BOX}>[data-web-head]`
 const CONTROL = `${HEAD}>:is(a,button)`
+const SHORT =
+  `${HEAD}{gap:6px;padding:2px 4px 2px 8px;line-height:1.25}${HEAD} b{display:block;white-space:nowrap;text-overflow:ellipsis}${HEAD} span{font-size:13px}${HEAD}>a{padding:0 11px}` +
+  `${HEAD} i{font-size:0}${HEAD} i::after{content:attr(data-short);content:attr(data-short)/"";font-size:13px}${CONTROL}[data-short]{font-size:0}${CONTROL}[data-short]::after{content:attr(data-short);font-size:14px;text-decoration:inherit}`
+/** How high the page is, when this much of its place is the head's. */
+const high = (head: number) => `${BOX}>iframe{height:max(200px,min(72vh,680px,100cqh - ${head}px))}${BOX}>figure{height:max(200px,min(62vh,560px,100cqh - ${head}px))}`
+const TINY = `${HEAD}{flex-wrap:wrap}${HEAD}>div{flex:1 0 100%}${high(70)}`
 export const WEB_PAGE_CSS: string =
   `${BOX}{margin:1.5rem 0;border:1px solid var(--a-line);border-radius:14px;overflow:hidden;overflow:clip;background:var(--a-ground);color:var(--a-ink);font-size:15px;line-height:1.35}` +
   `${HEAD}{position:sticky;top:0;z-index:1;display:flex;gap:14px;align-items:center;padding:8px 8px 8px 14px;background:var(--a-ground)}` +
@@ -115,7 +123,6 @@ export const WEB_PAGE_CSS: string =
   `[data-deck] ${BOX}>figure{overscroll-behavior:contain}` +
   // Twice more than it needs, to stand over a deck's own rule for the pictures of a claim.
   `${BOX}${BOX}${BOX}>figure img{display:block;width:100%;height:auto;max-width:none;margin:0;border:0;border-radius:0}` +
-  `@media (max-width:480px){${HEAD}{gap:8px;padding:2px 4px 2px 10px;line-height:1.25}${HEAD} b{display:block;white-space:nowrap;text-overflow:ellipsis}${HEAD} span{font-size:13px}` +
-  `${HEAD} i{font-size:0}${HEAD} i::after{content:attr(data-short);content:attr(data-short)/"";font-size:13px}${CONTROL}[data-short]{font-size:0}${CONTROL}[data-short]::after{content:attr(data-short);font-size:14px;text-decoration:inherit}` +
-  `${BOX}>iframe{height:max(200px,min(72vh,680px,100cqh - 22px))}${BOX}>figure{height:max(200px,min(62vh,560px,100cqh - 22px))}}` +
+  `@container (max-width:480px){${SHORT}${high(22)}}@media (max-width:480px){${SHORT}${high(22)}}` +
+  `@container (max-width:270px){${TINY}}@media (max-width:300px){${TINY}}` +
   `@media print{${BOX}{overflow:visible}${BOX}>figure{height:auto;overflow:visible}${CONTROL}{display:none}}`

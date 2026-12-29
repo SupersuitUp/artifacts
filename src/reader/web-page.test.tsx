@@ -206,6 +206,34 @@ describe('the keys, while a live page is on the screen', () => {
     expect(back.mock.calls.length).toBeGreaterThan(2)
     expect(back.mock.calls.length).toBeLessThan(8)
   })
+  it('stay where they went when nothing had taken them for long: a screen reader goes in with no press', () => {
+    begin()
+    frame().dispatchEvent(new Event('load'))
+    active = false
+    later(12_000)
+    enter()
+    later(9000)
+    expect(document.activeElement).toBe(frame())
+  })
+  it('come back each time from a page that tries every 400 ms, however long', () => {
+    begin()
+    frame().dispatchEvent(new Event('load'))
+    for (let i = 0; i < 80; i++) {
+      if (i === 10) active = false
+      enter()
+      later(150)
+      expect(document.activeElement).toBe($('#x'))
+      later(250)
+    }
+  })
+  it('come back from a page that takes them while it still loads', () => {
+    begin()
+    active = false
+    later(20_000)
+    enter()
+    later(150)
+    expect(document.activeElement).toBe($('#x'))
+  })
   it('stay with one who comes by Tab just after the page had tried', () => {
     begin()
     enter()
