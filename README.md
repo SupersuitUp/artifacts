@@ -933,6 +933,9 @@ What the file says:
 | a table or a list | a table (its rows become blocks on a phone), or a list |
 | a `chat` block | speech bubbles: up to 8 lines, `me: words` or `them: words` |
 
+On an ordinary page a `chat` or `page` fence that is not such a block, like a log of some other chat, stays the code it was. In a
+deck it is refused, with its line.
+
 Type gets smaller to fit, down to a size that can still be read. A slide that is still too long scrolls inside itself.
 
 ### What goes behind a slide
@@ -1208,9 +1211,9 @@ taken: 2026-12-28         # optional, the day of the picture
   the X. Later than those ten seconds the focus stays, for a screen reader goes into the page with no press.
 - **A private picture stays readable.** In a deck, one whose hour is over gets a fresh address, as a film does.
   On an ordinary page a picture that does not load says to load the page again.
-- **Publish refuses** an address that does not start with `https://`, holds a sign-in or is one reader's own link
+- **Publish refuses**, in a deck, an address that does not start with `https://`, holds a sign-in or is one reader's own link
   (`?r=`), a block with no caption, a picture that is no address or not https, a day that is not `YYYY-MM-DD`, and
-  an unknown key, naming the line in the file.
+  an unknown key, naming the line in the file. On any other page such a block stays code.
 - **For your own measuring**, a claim's page has `data-live` while a live page is on the screen.
 - **Keys typed in the framed page stay in it**, Escape too. The X and "Back to the slide" stay in sight.
   A step back first undoes a link the reader followed in the page, then closes the claim. After such a link

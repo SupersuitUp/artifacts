@@ -103,8 +103,10 @@ export function headingsOf(markdown: string, page: { format?: 'deck' } = {}): He
 }
 
 /** Finds the widget fences in a body. `offset` is how many lines of the file sit above the body
- *  (the front matter), so every error names the line the author sees in their editor. */
-export function scanWidgets(body: string, offset: number):
+ *  (the front matter), so every error names the line the author sees in their editor. A `chat` or `page`
+ *  fence that is not the block of that name is refused in a deck, by its line. On any other page it is
+ *  code, as it was before the blocks were there, and that page can still be published. */
+export function scanWidgets(body: string, offset: number, page: { format?: 'deck' } = {}):
   { ok: true; notes: NotesWidget | null; checklists: ChecklistBlock[] } | { ok: false; error: string } {
   const fences: Code[] = []
   const tree = parse(body)
@@ -136,7 +138,7 @@ export function scanWidgets(body: string, offset: number):
     if (!r.ok) return r
   }
   for (const f of fences) {
-    if (f.lang !== CHAT_LANG && f.lang !== PAGE_LANG) continue
+    if (page.format !== 'deck' || (f.lang !== CHAT_LANG && f.lang !== PAGE_LANG)) continue
     const r = (f.lang === CHAT_LANG ? parseChatFence : parsePageFence)(f.value, (f.position?.start.line ?? 1) + offset)
     if (!r.ok) return r
   }

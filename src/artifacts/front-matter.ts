@@ -364,7 +364,7 @@ export function parseArtifactSource(
   if (meta.asks && meta.links !== 'per-reader') return { ok: false, error: 'asks needs links: per-reader' }
   // Widgets declare their own slots, so a notes block (and a checklist with send) is merged into state: here, before the
   // page is stored, and the state API and the republish shape checks see it like any slot.
-  const w = scanWidgets(drawn, offset)
+  const w = scanWidgets(drawn, offset, meta)
   if (!w.ok) return { ok: false, error: w.error }
   const noted = mergeWidgetState(meta.state, w.notes)
   if (!noted.ok) return { ok: false, error: noted.error }

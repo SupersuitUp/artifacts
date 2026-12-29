@@ -261,23 +261,24 @@ describe('a deck on a host that shows decks', () => {
   })
 })
 
+const NEW = 'dcke2345'
+/** What a host keeps of a publish, as far as a page needs it. */
+const saving = () => {
+  const base = memoryArtifactStore()
+  const save: ArtifactStore['save'] = async (input: SaveInput) => {
+    const created = !input.id
+    const now = new Date().toISOString()
+    base.pages.set(input.id ?? NEW, { template: 'document', createdAt: now, updatedAt: now, ...base.pages.get(input.id ?? NEW), ...input.meta, id: input.id ?? NEW, markdown: input.markdown } as ArtifactRecord)
+    return { id: input.id ?? NEW, version: created ? 1 : 2, created }
+  }
+  return Object.assign(base, { save })
+}
+const req = (path: string, method: string, body: string | Uint8Array) => new NextRequest(`https://artifacts.example.com/api/artifacts${path}`, { method, body: body as string, headers: { authorization: 'Bearer test-key', 'content-type': 'application/json' } })
+const shown = async (routes: ReturnType<typeof createArtifactRoutes>, query: Query = {}) => parse(renderToStaticMarkup(await routes.Page({ params: Promise.resolve({ id: NEW }), searchParams: Promise.resolve(query) })))
+
 describe("the README's first deck", () => {
   const readme = readFileSync(join(import.meta.dirname, '../../README.md'), 'utf8')
   const source = /### Write your first one\n[\s\S]*?````markdown\n([\s\S]*?)\n````/.exec(readme)![1]
-  const NEW = 'dcke2345'
-  /** What a host keeps of a publish, as far as a page needs it. */
-  const saving = () => {
-    const base = memoryArtifactStore()
-    const save: ArtifactStore['save'] = async (input: SaveInput) => {
-      const created = !input.id
-      const now = new Date().toISOString()
-      base.pages.set(input.id ?? NEW, { template: 'document', createdAt: now, updatedAt: now, ...base.pages.get(input.id ?? NEW), ...input.meta, id: input.id ?? NEW, markdown: input.markdown } as ArtifactRecord)
-      return { id: input.id ?? NEW, version: created ? 1 : 2, created }
-    }
-    return Object.assign(base, { save })
-  }
-  const req = (path: string, method: string, body: string | Uint8Array) => new NextRequest(`https://artifacts.example.com/api/artifacts${path}`, { method, body: body as string, headers: { authorization: 'Bearer test-key', 'content-type': 'application/json' } })
-  const shown = async (routes: ReturnType<typeof createArtifactRoutes>, query: Query = {}) => parse(renderToStaticMarkup(await routes.Page({ params: Promise.resolve({ id: NEW }), searchParams: Promise.resolve(query) })))
   const slides = (d: Document) => [...d.querySelectorAll('section.s')].map((s) => s.id)
 
   it('is published and opens on a host with nothing but decks, and each step after it works as it is told', async () => {
@@ -309,5 +310,26 @@ describe("the README's first deck", () => {
     const film = withLines(`links: per-reader\nmedia: private\nid: ${NEW}\n`).replace('and nothing else.\n', `and nothing else.\n\n    ![sound: One morning at the office](${kept.url})\n`)
     expect((await routes.POST(req('', 'POST', film))).status).toBe(200)
     expect((await shown(routes, { r: link.searchParams.get('r')! })).querySelector('[data-claim-page="knows"] video')?.outerHTML).toContain('https://media.example.com/morning-0a1b2c.mp4')
+  })
+})
+
+describe('a fence of a name that is ours, which is no block of ours', () => {
+  const log = '```chat\n[10:02] ana joined the room\n[10:03] ben: is the build green?\n```'
+  const long = '```chat\n' + Array.from({ length: 9 }, (_, i) => `me: line ${i + 1}`).join('\n') + '\n```'
+  const odd = '```page\n<html><body>Our old home page</body></html>\n```'
+  const head = (deck: boolean) => `---\ntitle: Notes\nsummary: What was said.\n${deck ? 'format: deck\n' : ''}---\n\n`
+
+  it.each([['a chat log', log, 'ana joined the room'], ['a chat of nine lines', long, 'me: line 9'], ['a page of code', odd, 'Our old home page']])('%s is code on an ordinary page, which is published as it always was', async (_, fence, words) => {
+    const routes = createArtifactRoutes(testConfig({ store: saving() }))
+    const answer = await routes.POST(req('', 'POST', `${head(false)}Before.\n\n${fence}\n`))
+    expect([answer.status, await answer.json()]).toEqual([201, { id: NEW, url: `https://artifacts.example.com/${NEW}`, version: 1 }])
+    expect((await shown(routes)).querySelector('pre code')?.textContent).toContain(words)
+    // And again, for the page that was there already.
+    expect((await routes.POST(req('', 'POST', `${head(false).replace('---\n\n', `id: ${NEW}\n---\n\n`)}After.\n\n${fence}\n`))).status).toBe(200)
+  })
+  it.each([['a chat log', log, /^line 10: /], ['a chat of nine lines', long, /at most 8|8 lines/], ['a page of code', odd, /^line 10: /]])('%s is refused in a deck, in words', async (_, fence, words) => {
+    const answer = await createArtifactRoutes(testConfig({ store: saving(), decks: true })).POST(req('', 'POST', `${head(true)}## One {#one}\n\n${fence}\n`))
+    expect(answer.status).toBe(400)
+    expect((await answer.json()).error).toMatch(words)
   })
 })

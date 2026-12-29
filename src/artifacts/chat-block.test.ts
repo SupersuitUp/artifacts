@@ -30,8 +30,8 @@ describe('a chat block', () => {
   })
   it('is checked at publish, inside a claim too, and takes no comment anchor', () => {
     expect(scanWidgets(fence('me: Hi'), 5)).toMatchObject({ ok: true })
-    expect(scanWidgets('Words.\n\n' + fence('oops'), 5)).toEqual({ ok: false, error: expect.stringMatching(/^line 9: /) })
-    expect(scanWidgets('It [is][^so].\n\n[^so]:\n    ```chat\n    oops\n    ```\n', 0)).toEqual({ ok: false, error: expect.stringMatching(/^line 5: /) })
+    expect(scanWidgets('Words.\n\n' + fence('oops'), 5, { format: 'deck' })).toEqual({ ok: false, error: expect.stringMatching(/^line 9: /) })
+    expect(scanWidgets('It [is][^so].\n\n[^so]:\n    ```chat\n    oops\n    ```\n', 0, { format: 'deck' })).toEqual({ ok: false, error: expect.stringMatching(/^line 5: /) })
     expect(blocksOf(fence('me: Hi')).size).toBe(0)
   })
   it('is found by its words, without who says them', () => {

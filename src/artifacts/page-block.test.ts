@@ -97,8 +97,8 @@ describe('a page block in a page', () => {
   const PICTURED = [...GOOD, 'live: yes', 'picture: https://cdn.example.com/a.webp', 'taken: 2026-12-28']
   it('is checked at publish, inside a claim too, and takes no comment anchor', () => {
     expect(scanWidgets(fence(PICTURED), 5)).toMatchObject({ ok: true })
-    expect(scanWidgets('Words.\n\n' + fence([...GOOD, 'oops']), 5)).toEqual({ ok: false, error: expect.stringMatching(/^line 11: /) })
-    expect(scanWidgets('It [is][^so].\n\n[^so]:\n    ```page\n    url: http://example.com\n    ```\n', 0)).toEqual({ ok: false, error: expect.stringMatching(/^line 5: /) })
+    expect(scanWidgets('Words.\n\n' + fence([...GOOD, 'oops']), 5, { format: 'deck' })).toEqual({ ok: false, error: expect.stringMatching(/^line 11: /) })
+    expect(scanWidgets('It [is][^so].\n\n[^so]:\n    ```page\n    url: http://example.com\n    ```\n', 0, { format: 'deck' })).toEqual({ ok: false, error: expect.stringMatching(/^line 5: /) })
     expect(blocksOf(fence(GOOD)).size).toBe(0)
   })
   it('is found by its caption, and never by its address', () => {
