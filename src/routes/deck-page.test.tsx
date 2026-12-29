@@ -1,4 +1,6 @@
 // A deck as a host serves it: one slide for each place, an ordinary page when asked or when decks are off.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -21,7 +23,7 @@ import { askerOf } from './per-reader.js'
 import { createStateRoutes } from './state-routes.js'
 import { GRANT_COOKIE, mintGrant, type Reader } from '../artifacts/reader.js'
 import type { ReadersStore } from '../artifacts/readers-store.js'
-import type { ArtifactRecord } from '../artifacts/store.js'
+import type { ArtifactRecord, ArtifactStore, SaveInput } from '../artifacts/store.js'
 
 const ID = 'dckc2345'
 const markdown = [
@@ -256,5 +258,56 @@ describe('a deck on a host that shows decks', () => {
     const html = renderToStaticMarkup(await routes.VersionPage({ params: Promise.resolve({ id: ID, n: '1' }) }))
     expect(html).toContain('data-version-banner')
     expect(html).not.toMatch(/data-deck|class="s"/)
+  })
+})
+
+describe("the README's first deck", () => {
+  const readme = readFileSync(join(import.meta.dirname, '../../README.md'), 'utf8')
+  const source = /### Write your first one\n[\s\S]*?````markdown\n([\s\S]*?)\n````/.exec(readme)![1]
+  const NEW = 'dcke2345'
+  /** What a host keeps of a publish, as far as a page needs it. */
+  const saving = () => {
+    const base = memoryArtifactStore()
+    const save: ArtifactStore['save'] = async (input: SaveInput) => {
+      const created = !input.id
+      const now = new Date().toISOString()
+      base.pages.set(input.id ?? NEW, { template: 'document', createdAt: now, updatedAt: now, ...base.pages.get(input.id ?? NEW), ...input.meta, id: input.id ?? NEW, markdown: input.markdown } as ArtifactRecord)
+      return { id: input.id ?? NEW, version: created ? 1 : 2, created }
+    }
+    return Object.assign(base, { save })
+  }
+  const req = (path: string, method: string, body: string | Uint8Array) => new NextRequest(`https://artifacts.example.com/api/artifacts${path}`, { method, body: body as string, headers: { authorization: 'Bearer test-key', 'content-type': 'application/json' } })
+  const shown = async (routes: ReturnType<typeof createArtifactRoutes>, query: Query = {}) => parse(renderToStaticMarkup(await routes.Page({ params: Promise.resolve({ id: NEW }), searchParams: Promise.resolve(query) })))
+  const slides = (d: Document) => [...d.querySelectorAll('section.s')].map((s) => s.id)
+
+  it('is published and opens on a host with nothing but decks, and each step after it works as it is told', async () => {
+    const store = saving()
+    const plain = createArtifactRoutes(testConfig({ store, decks: true }))
+    const answer = await plain.POST(req('', 'POST', source))
+    const said = await answer.json()
+    expect([answer.status, said]).toEqual([201, { id: NEW, url: `https://artifacts.example.com/${NEW}`, version: 1 }])
+    const deck = await shown(plain)
+    expect(slides(deck)).toEqual(['cover', 'what', 'sees'])
+    expect([...deck.querySelectorAll('[data-claim-page]')].map((c) => c.getAttribute('data-claim-page'))).toEqual(['knows', 'asks', 'numbers'])
+    // Nothing in it is a file that the reader would have to have.
+    const addresses = [...deck.querySelectorAll('main [src], [data-deck] [src], [data-deck] [poster]')].flatMap((el) => [el.getAttribute('src'), el.getAttribute('poster')]).filter((x) => x && !/^(?:https:|data:|\/)/.test(x))
+    expect(addresses).toEqual([])
+
+    // A link for one reader, and then the film that only a link can play.
+    const recipients = memoryRecipientsStore()
+    const assets = { putPrivate: async (_id: string, name: string) => `private:${name.replace('.', '-0a1b2c.')}`, privateUrl: async (_id: string, stored: string) => `https://media.example.com/${stored}?sig=x` } as unknown as ArtifactRoutesConfig['assets']
+    const routes = createArtifactRoutes(testConfig({ store, decks: true, recipients, recipientSecret: () => 's'.repeat(40), assets }))
+    const params = { params: Promise.resolve({ id: NEW }) }
+    const withLines = (lines: string, md = source) => md.replace('format: deck\n', `format: deck\n${lines}`)
+    expect((await routes.POST(req('', 'POST', withLines(`links: per-reader\nid: ${NEW}\n`)))).status).toBe(200)
+    const made = await (await routes.RECIPIENTS(req(`/${NEW}/recipients`, 'POST', /-d '(\{"add".*?\})'/.exec(readme)![1]), params)).json()
+    const link = new URL(made.added[0].url)
+    expect(slides(await shown(routes, { r: link.searchParams.get('r')! }))).toEqual(['cover', 'what', 'sees'])
+    expect(slides(await shown(routes))).toEqual([])
+    const kept = await (await routes.PUT_ASSET(req(`/${NEW}/assets/morning.mp4?private=1`, 'PUT', new Uint8Array([1])), { params: Promise.resolve({ id: NEW, name: 'morning.mp4' }) })).json()
+    expect(kept.url).toMatch(/^private:morning-.+\.mp4$/)
+    const film = withLines(`links: per-reader\nmedia: private\nid: ${NEW}\n`).replace('and nothing else.\n', `and nothing else.\n\n    ![sound: One morning at the office](${kept.url})\n`)
+    expect((await routes.POST(req('', 'POST', film))).status).toBe(200)
+    expect((await shown(routes, { r: link.searchParams.get('r')! })).querySelector('[data-claim-page="knows"] video')?.outerHTML).toContain('https://media.example.com/morning-0a1b2c.mp4')
   })
 })

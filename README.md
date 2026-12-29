@@ -853,15 +853,13 @@ refused, and one that is already stored is shown as an ordinary page. What else 
 
 ### Write your first one
 
+This one needs nothing but `decks: true`. Save it as `deck.md`:
+
 ````markdown
 ---
 title: What changes when the office answers itself?
 summary: Three slides. Tap any number to see what is behind the claim.
 format: deck
-cover: https://example.com/room.webp
-links: per-reader
-media: private
-comments: anyone
 ---
 
 <!-- Let them read the title first. -->
@@ -880,17 +878,43 @@ Before, it was a day.
     <!-- Only when somebody asks, tell them about the first week. -->
     ### It learns from what you already have
 
-    ![sound: One morning at the office](morning.mp4)
+    It reads the files you point it at, and nothing else.
 
 [^asks]: Nothing goes out before you say so.
 
 [^numbers]:
     ```page
-    url: https://example.com/numbers
-    caption: Ana's numbers
+    url: https://example.com/
+    caption: Where the four minutes come from
     live: yes
     ```
 ````
+
+1. **Publish it.** The answer has the deck's `id` and its `url`:
+
+   ```bash
+   curl -X POST "https://<your host>/api/artifacts" -H "Authorization: Bearer <publish key>" --data-binary @deck.md
+   ```
+2. **Open its `url`.** Press the arrows, tap a number, and tap the X.
+3. **Give one reader a link of their own.** Add `links: per-reader` and `id: <the deck's id>` to the lines at the top, and publish
+   again. Then ask for Ana's link; it is `added[0].url` in the answer. From then on the deck opens by such a link, for the
+   owner who is signed in, and for nobody else.
+
+   ```bash
+   curl -X POST "https://<your host>/api/artifacts/<id>/recipients" -H "Authorization: Bearer <publish key>" -H "Content-Type: application/json" -d '{"add":[{"label":"Ana"}]}'
+   ```
+
+**A film that only your readers can play** is the second step, because it is kept with a page that is there already. The host needs a
+private bucket, and the deck needs `links: per-reader`. Send the film; the `url` in the answer is its private name, `private:morning-….mp4`:
+
+```bash
+curl -X PUT "https://<your host>/api/artifacts/<id>/assets/morning.mp4?private=1" -H "Authorization: Bearer <publish key>" --data-binary @morning.mp4
+```
+
+Then add `media: private` to the lines at the top, put `![sound: One morning at the office](private:morning-….mp4)` in the claim, and
+publish again. A film can have 16 MB at most this way, and less where the host takes less in one request. To hear from your readers, add `comments: anyone`; the host then needs `state`.
+
+What the file says:
 
 - **Slides.** The title, the summary and the cover are the first slide, `#cover`. Each of the page's largest headings
   starts the next one. A smaller heading stays on its slide.

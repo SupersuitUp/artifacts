@@ -244,7 +244,7 @@ const SWIPE_DOWN = () => {
 const SIZES = [[320, 568], [375, 667], [390, 844], [430, 932], [844, 390], [768, 1024], [1280, 800], [1920, 1080]]
 
 /** Keeps what broke. What WebKit says as it stops the page in a frame is no fault of the deck. */
-const hears = (errors) => (e) => { if (!e.message.includes("'allow-top-navigation' flag is not set")) errors.push(e.message) }
+const hears = (errors) => (e) => { if (!/'allow-top-navigation(?:-by-user-activation)?' flag is not set/.test(e.message)) errors.push(e.message) }
 /** Windows are blocked as people have it, which the smaller headless shell cannot do. */
 const CHROMIUM = { channel: 'chromium', ignoreDefaultArgs: ['--disable-popup-blocking'] }
 /** Where a web page behind a claim is looked at. */
@@ -259,7 +259,7 @@ if (opts.hub || (!ONE_PART && !opts.rest)) {
   const hub = await startHub(css).catch((e) => stop(e.message))
   try {
     await Promise.all(opts.browser.split(',').map(async (name) => {
-      const browser = await playwright[name].launch({ ...(name === 'chromium' ? CHROMIUM : {}), proxy: hub.proxy })
+      const browser = await playwright[name].launch({ ...(name === 'chromium' ? CHROMIUM : {}), proxy: hub.proxy }).catch((e) => stop(`${name} does not start: ${e.message.split('\n')[0]}`))
       const picture = async (tab, label, fullPage = false) => { if (opts.out) await tab.screenshot({ path: join(opts.out, `${name}-hub-${label}.png`), fullPage }) }
       await walkHub({ hub, browser, name, check, picture, hears, swipeDown: SWIPE_DOWN, note: (said) => console.log(`note: ${said}`) }).catch((e) => check(`${name}, a served hub, the walk ends`, [e.message.split('\n').slice(0, 3).join(' ')]))
       await browser.close()

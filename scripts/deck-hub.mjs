@@ -5,7 +5,12 @@
 // the other sites under names of their own (`https://hub.test`), from a proxy of this script. That proxy
 // answers for those names and refuses every other one, so no reader's page can call the outside; the hub's own
 // build and server are held to this computer by scripts/fixtures/hub/no-network.cjs. Both write down what they
-// refused, and a check reads it. Everything started here is stopped again, whatever happens.
+// refused, and a check reads it. Everything started here is stopped again when it ends, fails or is interrupted.
+//
+// A forced kill (`kill -9`) lets nothing be tidied. It leaves the folder test/.deck-hub-<process>/, with the key
+// made for that run, and the two `next start` processes that serve from it (or the `next build`), each the head of
+// a group of its own; the browsers end by themselves. To tidy: `lsof -t +D test/.deck-hub-<process>` names those
+// processes, and after them the folder can go.
 import { execFileSync, spawn } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -59,9 +64,11 @@ export async function startHub(css) {
       const child = spawn(process.execPath, [next, ...args], { cwd: app, env: { ...env, ...more }, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
       let said = ''
       for (const from of [child.stdout, child.stderr]) from.on('data', (d) => { said = (said + d).slice(-6000) })
-      const over = new Promise((r) => child.once('close', r))
       // The whole group, for Next starts others. It is this script's own: `detached` made it.
-      undo.push(() => process.kill(-child.pid, 'SIGKILL'))
+      const kill = () => process.kill(-child.pid, 'SIGKILL')
+      undo.push(kill)
+      // Once all of it has ended, its number can be given to somebody else's process.
+      const over = new Promise((r) => child.once('close', (code) => { if (undo.includes(kill)) undo.splice(undo.indexOf(kill), 1); r(code) }))
       return { over, said: () => said }
     }
     const build = run(['build'])
@@ -105,9 +112,12 @@ export async function startHub(css) {
       const html = (body, headers = {}) => res.writeHead(200, { 'content-type': 'text/html', ...headers }).end(body)
       if (host === 'refuses.test') return html(page('A page that will not be framed', '<p>Prices</p>'), { 'x-frame-options': 'DENY' })
       if (host === 'moves.test') return url.pathname === '/start'
-        // It goes on to a second page by itself, and tries to take the deck along each time.
-        ? html(page('A page that moves', '<p>One moment</p>', "setTimeout(() => { try { top.location.href = 'https://moves.test/taken' } catch {} ; location.href = '/second' }, 400)"))
-        : html(page('The second page', '<p>You are somewhere else</p>', "try { top.location.replace('https://moves.test/taken') } catch {}"))
+        // It goes on to a second page by itself. That one tries to take the deck along by itself, which a browser
+        // stops, and again once the reader has pressed in it, which only the frame's own rules stop.
+        ? html(page('A page that moves', '<p>One moment</p>', "setTimeout(() => { location.href = '/second' }, 400)"))
+        : html(page('The second page', '<p>You are somewhere else</p>', `const take = () => { try { top.location.href = 'https://moves.test/taken' } catch {} }
+          take()
+          addEventListener('click', () => { navigator.sendBeacon('/pressed'); take() })`))
       if (host === 'member.test') {
         if (url.pathname === '/sign-in') return html(page('Signed in', ''), { 'set-cookie': 'member=ana; Path=/; Secure; HttpOnly; SameSite=None' })
         return html(page(/member=ana/.test(req.headers.cookie ?? '') ? 'Welcome back, Ana' : 'Everybody sees this', ''))

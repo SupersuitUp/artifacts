@@ -276,7 +276,7 @@ describe('deckProblems', () => {
 describe("the README's first deck", () => {
   it('is right as it is written, so a person can start from it', async () => {
     const readme = readFileSync(join(import.meta.dirname, '../../README.md'), 'utf8')
-    const source = /### Write your first one\n\n````markdown\n([\s\S]*?)\n````/.exec(readme)![1]
+    const source = /### Write your first one\n[\s\S]*?````markdown\n([\s\S]*?)\n````/.exec(readme)![1]
     const parsed = parseArtifactSource(source)
     if (!parsed.ok) throw new Error(parsed.error)
     expect(parsed.meta.format).toBe('deck')

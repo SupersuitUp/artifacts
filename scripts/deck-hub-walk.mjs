@@ -18,6 +18,8 @@ const QUESTION = 'Can Dana keep the old files?'
 const SECRET_WORDS = /let them read the title|show the list of calls/
 const PLAYER_CODE = ['data-claim-done', 'data-deck-question'], DECK_CODE = [...PLAYER_CODE, 'data-notes-say']
 const inWords = (n) => (n < 60 ? `${n} s` : n % 60 ? `${Math.floor(n / 60)} min ${n % 60} s` : `${n / 60} min`)
+/** Whether the words have that time whole: 3 s is not in 13 s, nor in 1 min 3 s. */
+const hasTime = (words, n) => new RegExp(`(?<!\\d|\\d min )${inWords(n)}(?! \\d+ s|\\w)`).test(words ?? '')
 
 const same = (what, got, want) => (JSON.stringify(got) === JSON.stringify(want) ? [] : [`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`])
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -161,13 +163,17 @@ export async function walkHub({ hub, browser, name, check, picture, hears, swipe
   await talk.waitForSelector('[data-owner-panel] [data-deck-numbers]')
   await talk.waitForTimeout(300)
   await picture(talk, 'who-read-it')
-  const panel = await talk.evaluate(() => ({ text: document.querySelector('[data-owner-panel]').textContent, rows: Object.fromEntries([...document.querySelectorAll('[data-owner-panel] [data-all-slides] [data-slide-row]')].map((r) => [r.dataset.slideRow, r.textContent])), claim: document.querySelector('[data-owner-panel] [data-claim-row="three/costs"]')?.textContent ?? '' }))
+  const panel = await talk.evaluate(() => {
+    // Two pieces of text that stand side by side are not one number.
+    const words = (el) => { const out = [], all = el && document.createTreeWalker(el, NodeFilter.SHOW_TEXT); while (all?.nextNode()) out.push(all.currentNode.data); return out.join(' | ') }
+    return { text: words(document.querySelector('[data-owner-panel]')), rows: Object.fromEntries([...document.querySelectorAll('[data-owner-panel] [data-all-slides] [data-slide-row]')].map((r) => [r.dataset.slideRow, words(r)])), claim: words(document.querySelector('[data-owner-panel] [data-claim-row="three/costs"]')) }
+  })
   const now = rowOf(await views(), who)
   check(at("the owner's page says who read it in words"), [
-    ...['cover', 'three', 'sees', 'others', 'end'].flatMap((p) => (panel.rows[p]?.includes(inWords(secondsOf(now)[p])) ? [] : [`${p} has no "${inWords(secondsOf(now)[p])}": ${panel.rows[p]}`])),
-    ...(panel.text.includes(who) && panel.text.includes(inWords(now.activeSeconds)) ? [] : [`no ${who} with "${inWords(now.activeSeconds)}"`]),
-    ...(/2/.test(panel.claim) && panel.claim.includes(inWords(secondsOf(now)['three/costs'])) ? [] : [`the claim says: ${panel.claim}`]),
-    ...(panel.text.includes(QUESTION) || /1\s*comment for you/.test(panel.text) ? [] : ['her question is not counted']),
+    ...['cover', 'three', 'sees', 'others', 'end'].flatMap((p) => (hasTime(panel.rows[p], secondsOf(now)[p]) ? [] : [`${p} has no "${inWords(secondsOf(now)[p])}": ${panel.rows[p]}`])),
+    ...(panel.text.includes(who) && hasTime(panel.text, now.activeSeconds) ? [] : [`no ${who} with "${inWords(now.activeSeconds)}"`]),
+    ...(/\b2 times/.test(panel.claim) && hasTime(panel.claim, secondsOf(now)['three/costs']) ? [] : [`the claim says: ${panel.claim}`]),
+    ...(panel.text.includes(QUESTION) || /\b1[\s|]*comment for you/.test(panel.text) ? [] : ['her question is not counted']),
   ])
   await move(talk, `${HUB}/${id}?view=page`)
   await talk.waitForSelector('[data-comment-pin]')
@@ -192,11 +198,19 @@ export async function walkHub({ hub, browser, name, check, picture, hears, swipe
   await talk.click('[data-open] [data-claim-close]')
   await notes.keyboard.press('ArrowRight'); together.push(...await seen(talk, 'the deck follows', '#three', hash), ...await seen(notes, 'the same slide', ['3 / 7', ''], count))
   check(at('the notes and the deck are on one slide'), together)
-  await move(talk, await linkFor('Dana', { owner: true })); await talk.waitForSelector(plays)
-  await talk.keyboard.press('ArrowRight')
-  await talk.waitForTimeout(3000)
-  const before = rowOf(await views(), 'Dana')
-  check(at("the owner's own visit counts for nothing"), before?.opened ? ['it counts'] : [])
+  // By her own link, in a browser where she is not signed in: the link alone says that she is the owner.
+  const ownLink = await linkFor('Dana', { owner: true })
+  const countedBefore = JSON.stringify(await views()), callsBefore = hub.calls.length
+  const phone = await go(await open(), ownLink)
+  await phone.keyboard.press('ArrowRight'); await onSlide(phone, 'what')
+  await phone.waitForTimeout(3500)
+  await phone.goto('about:blank')
+  await wait(1500)
+  const hers0 = (await hub.api('GET', `/${id}/recipients`)).body.recipients.find((r) => r.label === 'Dana')
+  check(at("the owner's own visit by her link, signed out, counts for nothing"), [
+    ...same('her link', hers0 && [hers0.owner, hers0.revoked], [true, false]), ...same('the numbers', JSON.stringify(await views()) === countedBefore, true),
+    ...same('what her page reported', hub.calls.slice(callsBefore).filter((c) => c.endsWith(`/${id}/seen`)), []),
+  ])
 
   // ---- Ben, and the pages of other people ----
   const benLink = await linkFor('Ben')
@@ -214,7 +228,9 @@ export async function walkHub({ hub, browser, name, check, picture, hears, swipe
   const told = await until(() => heardOf('allows.test', from).find((h) => h.path === '/told'))
   await picture(tab, 'framed')
   const toldOf = JSON.parse(told?.body ?? '{}')
-  check(at('a page that may be framed is live'), [...same('it shows', shown, "Dana's numbers"), ...same('it was told', toldOf.referrer, `${HUB}/`), ...same('it tried', toldOf.tried, ['reads refused', 'storage refused'])])
+  check(at('a page that may be framed is live'), [...same('it shows', shown, "Dana's numbers"), ...same('it was told', toldOf.referrer, `${HUB}/`)])
+  // Any page of another site is held to this by the browser itself. What our own rules hold is tried on the page that moves.
+  check(at('the browser lets it read nothing of the deck'), same('it tried', toldOf.tried, ['reads refused', 'storage refused']))
   // The owner's page has the text of its file, for "Copy the markdown". A reader's has none of the presenter's words.
   const hers = await contents(tab, `/${id}`), asPage = await contents(tab, `/${id}?view=page`)
   check(at("the presenter's words never reach a reader"), [...(SECRET_WORDS.test(hers + asPage) ? ['they do'] : []), ...(hers.includes('Nothing goes out before you say so') ? [] : ['this was no deck'])])
@@ -239,10 +255,21 @@ export async function walkHub({ hub, browser, name, check, picture, hears, swipe
     const before = heardOf('moves.test', from).length
     await openClaim(tab, 'moves')
     const second = await until(() => heardOf('moves.test', from).slice(before).some((h) => h.path === '/second'))
-    await tab.waitForTimeout(700)
-    const faults = [...(second ? [] : ['it did not move on']), ...same('the deck', [tab.url().startsWith(`${HUB}/`), await place(tab)], [true, 'others/moves']), ...same('taken', heardOf('moves.test', from).filter((h) => h.path === '/taken').length, 0)]
+    // It is let do what a pressed page may, so that it is our own rules that stop it.
+    await tab.waitForTimeout(300)
+    const at0 = await tab.locator('[data-open] iframe').boundingBox()
+    await tab.mouse.click(at0.x + at0.width / 2, at0.y + at0.height / 2)
+    const pressed = await until(() => heardOf('moves.test', from).slice(before).some((h) => h.path === '/pressed'))
+    await tab.waitForTimeout(900)
+    const name = at(`a page that the reader pressed in cannot move the deck, and ${by} closes it`)
+    if (!tab.url().startsWith(`${HUB}/`)) {
+      check(name, [`it took the reader to ${tab.url()}`])
+      await move(tab, `${HUB}/${id}#others`)
+      continue
+    }
+    const faults = [...(second ? [] : ['it did not move on']), ...(pressed ? [] : ['the reader did not press in it']), ...same('the deck', await place(tab), 'others/moves'), ...same('taken', heardOf('moves.test', from).filter((h) => h.path === '/taken').length, 0)]
     await close()
-    check(at(`a page that moves cannot move the deck, and ${by} closes it`), [...faults, ...await closed(tab), ...same('then', await place(tab), 'others/'), ...await frames(0)])
+    check(name, [...faults, ...await closed(tab), ...same('then', await place(tab), 'others/'), ...await frames(0)])
   }
 
   await openClaim(tab, 'member')
