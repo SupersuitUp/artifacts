@@ -161,6 +161,9 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
   let covered = false
   /** The mark of the claim that closed last, while the reader is still on its slide. */
   let lastMark: HTMLElement | null = null
+  /** What has the focus while the step back over a claim is on its way, when the slide was left with that claim
+   *  open: the bar's button, or the new slide. */
+  let turned: HTMLElement | null = null
   /** Where a slide was scrolled to, held while it gets its width back. */
   let settling: { slide: HTMLElement; top: number; until: number } | null = null
   /** A wheel or a finger has been on the slide, so the next scroll is the reader's own. */
@@ -350,7 +353,8 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
   const go = (to: number, how: How) => {
     const k = Math.max(0, Math.min(places.length - 1, to))
     if (began && k === shell.at()) return
-    const focusIsLost = open?.page.contains(document.activeElement)
+    const on = document.activeElement
+    const focusIsLost = open?.page.contains(on)
     finish()
     settling = null
     lastMark = null
@@ -367,6 +371,7 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
     scrub.setAttribute('aria-valuetext', places[k].title)
     if (says && how !== 'link') says.textContent = `${k + 1} / ${places.length}, ${places[k].title}`
     if (focusIsLost) sectionNow().focus({ preventScroll: true })
+    turned = !leaving ? null : focusIsLost ? sectionNow() : on instanceof HTMLElement && on === document.activeElement ? on : null
     announce(places[k].id, how)
   }
   const visit = (slide: string, claim: string | undefined, how: How) => {
@@ -537,10 +542,17 @@ export function startDeck(root: HTMLElement, places: DeckOutline[], pageId: stri
       if (open) isNowAt(open)
       close()
     }
+    const isOwnStep = !!leaving
     if (leaving) landed()
     else follow(location.hash)
-    // After a step back a browser gives the focus to the slide that the address names.
-    setTimeout(() => { if (!open && document.activeElement === sectionNow()) lastMark?.focus({ preventScroll: true }) }, 0)
+    // After a step back a browser gives the focus to the slide that the address names. A slide that the reader
+    // has left is not on the screen, and then nothing has the focus.
+    setTimeout(() => {
+      const on = document.activeElement
+      if (open) return
+      if (lastMark) { if (on === sectionNow()) lastMark.focus({ preventScroll: true }) }
+      else if (isOwnStep && (!on || on === document.body || on.matches('section.s'))) turned?.focus({ preventScroll: true })
+    }, 0)
   }, { signal })
   narrow?.addEventListener('change', () => { if (open) dress(open, true); films.settle() }, { signal })
 

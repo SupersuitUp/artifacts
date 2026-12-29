@@ -323,6 +323,27 @@ describe('a claim', () => {
     window.removeEventListener('popstate', browser)
     expect(document.activeElement).toBe(mark('what/knows'))
   })
+  it('keeps the focus on the button that turned the slide, when the step back takes it away', async () => {
+    await start('#what')
+    click(mark('what/knows'))
+    const next = $('#next')
+    next.focus()
+    // The slide that the address names is not on the screen by then, so the browser leaves the focus nowhere.
+    const browser = () => (document.activeElement as HTMLElement).blur()
+    window.addEventListener('popstate', browser)
+    click(next)
+    await address('#sees')
+    await wait()
+    expect(document.activeElement).toBe(next)
+    // From inside the claim it goes to the new slide.
+    click($('#prev'))
+    click(mark('what/knows'))
+    key('ArrowRight', $('[data-open] [data-claim-close]'))
+    await address('#sees')
+    await wait()
+    window.removeEventListener('popstate', browser)
+    expect(document.activeElement).toBe($('#sees'))
+  })
   it('shows the ring around what has the focus to someone on a keyboard only', async () => {
     await start('#what')
     const deck = $('[data-deck]')

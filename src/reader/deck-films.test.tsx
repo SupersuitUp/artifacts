@@ -466,6 +466,35 @@ describe('the address of a private film', () => {
   })
 })
 
+describe('the picture on a private film', () => {
+  const posters = markdown.replace('"poster: p.jpg")\n\n## Next', `"poster: ${at('slide.jpg')}")\n\n## Next`).replace('"poster: p.jpg")', `"poster: ${at('a.jpg')}")`)
+  const names = () => asked.map((a) => a.body.media)
+  beforeEach(() => { answer = () => Response.json({ url: `https://signed.example.com/x/${asked.at(-1)!.body.media}?sig=new` }) })
+
+  it('gets a fresh address after an hour, as the film does, on a slide and in a claim, and asks for it once', async () => {
+    await start('#two', link, null, posters)
+    expect(film('slide').poster).toBe(at('slide.jpg'))
+    now += HOUR
+    await tap($('#prev'))
+    expect(film('slide').poster).toBe('https://signed.example.com/x/slide.jpg?sig=new')
+    await openClaim('a')
+    expect(film('a').poster).toBe('https://signed.example.com/x/a.jpg?sig=new')
+    await closeClaim()
+    await openClaim('a')
+    expect(names().filter((n) => String(n).endsWith('.jpg')).sort()).toEqual(['a.jpg', 'slide.jpg'])
+  })
+  it('stays on a young page, on a film that was started, and on a page that is open to all', async () => {
+    await start('#one', link, null, posters)
+    await openClaim('a')
+    expect(asked).toEqual([])
+    await watch(film('a'), 41)
+    await closeClaim()
+    now += HOUR
+    await openClaim('a')
+    expect(film('a').poster).toBe(at('a.jpg'))
+  })
+})
+
 describe('a picture in a claim, on a private page', () => {
   const pic = (name: string) => $<HTMLImageElement>(`[data-open] img[src*="${name}"]`)
   const broke = (el: Element) => act(async () => { el.dispatchEvent(new Event('error')) })

@@ -6,14 +6,17 @@ import { placeClock, type Report } from './place-clock.js'
 const TOUCHES = ['pointerdown', 'keydown', 'wheel', 'touchstart']
 const FILM = ['play', 'pause', 'ended']
 const LIVE = 'data-live'
-const ASKED_WITHIN_MS = 60_000
+/** The clock is asked this often, by itself: before the first beat too, and while a beat waits for the network. */
+const ASKS_MS = 5000
+/** The most that one wait counts for. A busy browser can be late, and a longer wait is a computer that slept. */
+const ASKED_WITHIN_MS = 20_000
 
 export type DeckReport = Pick<Report, 'seconds'> & Partial<Omit<Report, 'seconds'>>
 
 export function watchDeck() {
   const ending = new AbortController()
   const on = { signal: ending.signal, capture: true, passive: true }
-  // It is asked every few seconds while the page is seen, so a longer wait is a computer that slept.
+  // The time that the computer was awake.
   let last = performance.now(), awake = 0
   const now = () => {
     const t = performance.now()
@@ -35,6 +38,7 @@ export function watchDeck() {
   }
   // The deck may have started first. Then its first word was said before anybody listened here.
   document.addEventListener(PLACE_EVENT, (e) => arrive((e as CustomEvent<PlaceDetail>).detail), on)
+  const ask = setInterval(now, ASKS_MS)
   const already = askPlace()
   if (already) arrive(already)
 
@@ -58,6 +62,7 @@ export function watchDeck() {
     },
     stop() {
       ending.abort()
+      clearInterval(ask)
       frames.disconnect()
     },
   }

@@ -61,8 +61,10 @@ export function QuietView({ id, rid, sig, token, endpoint, deck }: { id: string;
     const send = (body: Record<string, unknown>, useBeacon: boolean) => {
       if (useBeacon && typeof navigator.sendBeacon === 'function') {
         visit?.goesOn()
-        navigator.sendBeacon(url, new Blob([JSON.stringify({ ...base, event: 'beat', beat, ...body })], { type: 'application/json' }))
-      } else void post({ event: 'beat', beat, ...body })
+        if (navigator.sendBeacon(url, new Blob([JSON.stringify({ ...base, event: 'beat', beat, ...body })], { type: 'application/json' }))) return
+      }
+      // A browser can refuse a beacon, when too much waits to be sent already.
+      void post({ event: 'beat', beat, ...body })
     }
     const flush = (useBeacon: boolean) => {
       if (!beat) return

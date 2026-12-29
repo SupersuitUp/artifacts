@@ -16,7 +16,7 @@ const QUESTION = 'Can Dana keep the old files?'
 /** Words that only the presenter may have, and names that only the scripts of a deck in use hold. The bar's few lines
  *  are in every page of a host (deck-bar.tsx), as was decided: a bundler puts them there. */
 const SECRET_WORDS = /let them read the title|show the list of calls/
-const PLAYER_CODE = ['data-claim-done', 'data-deck-question'], DECK_CODE = [...PLAYER_CODE, 'data-notes-say']
+const PLAYER_CODE = ['data-claim-done', 'data-deck-question'], DECK_CODE = [...PLAYER_CODE, 'data-notes-say', 'data-deck-numbers']
 const inWords = (n) => (n < 60 ? `${n} s` : n % 60 ? `${Math.floor(n / 60)} min ${n % 60} s` : `${n / 60} min`)
 /** Whether the words have that time whole: 3 s is not in 13 s, nor in 1 min 3 s. */
 const hasTime = (words, n) => new RegExp(`(?<!\\d|\\d min )${inWords(n)}(?! \\d+ s|\\w)`).test(words ?? '')
@@ -57,7 +57,13 @@ export async function walkHub({ hub, browser, name, check, picture, hears, swipe
   }
   const place = (tab) => tab.evaluate(() => [document.querySelector('section.s.on')?.id, document.querySelector('[data-claim-page][data-open]')?.dataset.claimPage ?? ''].join('/'))
   const onSlide = (tab, want) => tab.waitForFunction((w) => document.querySelector('section.s.on')?.id === w, want, { timeout: 10_000 })
-  const openClaim = async (tab, claim) => { await tab.locator(`section.s.on a.artifact-claim[href$="/${claim}"]`).first().click(); await tab.waitForSelector(`[data-claim-page="${claim}"][data-open]`) }
+  const openClaim = async (tab, claim) => {
+    await tab.locator(`section.s.on a.artifact-claim[href$="/${claim}"]`).first().click().catch(async (e) => {
+      const stood = await tab.evaluate(() => [location.pathname + location.hash, document.querySelector('section.s.on')?.id, document.querySelector('[data-open]')?.dataset.claimPage, document.readyState, history.length].join(' ')).catch((x) => x.message)
+      throw new Error(`the claim ${claim} cannot be pressed; the deck stood at ${stood}: ${e.message.split('\n')[0]}`)
+    })
+    await tab.waitForSelector(`[data-claim-page="${claim}"][data-open]`)
+  }
   const closed = (tab) => tab.waitForFunction(() => !document.querySelector('[data-claim-page][data-open]'), null, { timeout: 5000 }).then(() => [], () => ['the claim stays open'])
   /** What the other sites heard from this browser since `from`: two browsers walk at once. */
   const isMine = (agent) => /Chrome\//.test(agent) === (name === 'chromium')
@@ -272,6 +278,19 @@ export async function walkHub({ hub, browser, name, check, picture, hears, swipe
     check(name, [...faults, ...await closed(tab), ...same('then', await place(tab), 'others/'), ...await frames(0)])
   }
 
+  // From the keyboard: the step back that takes the claim out of the history must not take the keys from the bar.
+  const typed = await go(ben, `${HUB}/${id}#three`), held = []
+  for (const from of ['the bar', 'the claim']) {
+    await move(typed, `${HUB}/${id}#three`); await onSlide(typed, 'three')
+    await openClaim(typed, 'costs')
+    if (from === 'the bar') { await typed.focus('#next'); await typed.keyboard.press('Enter') } else await typed.keyboard.press('ArrowRight')
+    await onSlide(typed, 'sees')
+    await typed.waitForTimeout(900)
+    held.push(...same(`from ${from}`, await typed.evaluate(() => [document.querySelector('section.s.on').id, document.activeElement.id]), ['sees', from === 'the bar' ? 'next' : 'sees']))
+  }
+  check(at('the next slide with a claim open keeps the keys'), held)
+  await typed.close()
+
   // A page of the hub itself has power over the deck around it, however it came into the frame.
   const loops = await publish(`---\ntitle: Round trip\nsummary: Two claims.\nformat: deck\n---\n\n## It [comes back][^back], or [has a way back][^way] {#trip}\n\n[^back]:\n    \`\`\`page\n    url: https://loops.test/to/${page}\n    caption: It goes to the hub\n    live: yes\n    picture: https://media.test/numbers.svg\n    taken: 2026-12-28\n    \`\`\`\n\n[^way]:\n    \`\`\`page\n    url: https://loops.test/link/${page}\n    caption: It links to the hub\n    live: yes\n    \`\`\`\n`)
   const round = await go(ben, `${HUB}/${loops}#trip`)
@@ -279,10 +298,10 @@ export async function walkHub({ hub, browser, name, check, picture, hears, swipe
     const first = heardOf('loops.test', from).length
     await openClaim(round, claim)
     await until(() => heardOf('loops.test', from).length > first)
+    // The link takes a press only once it is there.
     if (claim === 'way') {
-      await round.waitForTimeout(500)
-      const r = await round.locator('[data-open] iframe').boundingBox()
-      await round.mouse.click(r.x + r.width / 2, r.y + Math.min(200, r.height / 2))
+      const led = await until(() => round.frames().find((f) => f.url().includes('loops.test/link/')))
+      await led.click('a')
     }
     const off = await until(async () => (await round.locator('iframe').count()) === 0, 12_000)
     await round.waitForTimeout(300)

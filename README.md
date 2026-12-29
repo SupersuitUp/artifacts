@@ -944,7 +944,7 @@ Type gets smaller to fit, down to a size that can still be read. A slide that is
   opens. The numbers start at 1 on each slide. `#what/knows` opens that claim on that slide, so one link can answer a
   question. See [Claims](#claims-wordsname).
 - **Films.** `![sound: What it shows](film.mp4)`, on a slide or in a claim. With `media: private` a film plays only for a
-  reader whose link works, and still plays in the second hour of a meeting. A film can have [captions](#captions).
+  reader whose link works, and it, its picture and its captions still come in the second hour of a meeting. A film can have [captions](#captions).
 - **A web page.** A `page` block in a claim shows somebody else's page, live or as a dated picture. Look at it in a frame
   before you write `live: yes`: many sites refuse one, and a browser does not say so. See
   [A web page behind a claim](#a-web-page-behind-a-claim-page).
@@ -958,7 +958,8 @@ Type gets smaller to fit, down to a size that can still be read. A slide that is
 ### What the reader and the owner can do
 
 - **Move:** arrows on screen and on the keyboard, a swipe, the bar, or a presentation clicker. Keys 1 to 9 open that claim,
-  and a number and then Enter goes to that slide. An open claim closes with the X, "Back to the slide", a swipe down, Escape
+  and a number and then Enter goes to that slide. A live page in a claim cannot take the keys from you while it loads (for up to
+  30 seconds) or in the ten seconds after. An open claim closes with the X, "Back to the slide", a swipe down, Escape
   or the phone's back button, always to the same slide.
 - **Contents** lists every slide and claim, with a search. "Show as one page" (`?view=page`) draws it as one page to scroll, with
   the claims numbered straight through. With no scripts, and on paper, it can be read whole.
@@ -1229,11 +1230,11 @@ taken: 2026-12-28         # optional, the day of the picture
   When the page in the frame leads to one of the host, by itself or by a link the reader follows, the frame is taken
   off as soon as that page is there. Before that only the host's own header can stop it: see 6 in
   [What the host must do](#what-the-host-must-do).
-- **It cannot take the keyboard as it loads.** When the framed page takes the focus in the ten seconds after its
-  load, or again within two seconds, and the reader did not press in it or come to it by Tab, the focus goes back
+- **It cannot take the keyboard as it loads.** When the framed page takes the focus while it is still loading (for up to 30
+  seconds), in the ten seconds after its load, or again within two seconds, and the reader did not press in it or come to it by Tab, the focus goes back
   to where it was. For a finger, or a mouse that went over the page, that can take five seconds. An arrow pressed
   meanwhile counts as the reader's own press in the page: the keys then stay there until they click the deck or
-  the X. Later than those ten seconds the focus stays, for a screen reader goes into the page with no press.
+  the X. Later than that the focus stays, for a screen reader goes into the page with no press.
 - **A private picture stays readable.** In a deck, one whose hour is over gets a fresh address, as a film does.
   On an ordinary page a picture that does not load says to load the page again.
 - **Publish refuses**, in a deck, an address that does not start with `https://`, holds a sign-in or is one reader's own link

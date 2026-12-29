@@ -8,7 +8,8 @@
 // video-autoplay.tsx starts and stops them; here they only get a fresh address.
 //
 // A picture that comes late has the same fault: the saved copy of a web page (web-page.tsx) loads only when
-// it is on the screen. One that is loaded stays.
+// it is on the screen. One that is loaded stays. So has the picture on a film that nobody has started: no
+// browser says whether that one came, so on an old page it gets a fresh address too.
 import { askVisit, playsAgain } from './page-bridge.js'
 
 /** Who asks for a fresh address, on a page whose media are private: a reader by their own link, or, with
@@ -67,19 +68,24 @@ export function deckFilms({ room, pageId, signed, isHere, inReach, signal }: {
    *  a picture anew with the address that the page was drawn with. */
   const drawn = new Map<string, { url: string; at: number }>()
   const askedFor = new Map<string, number>()
-  const isLoaded = (img: HTMLImageElement) => img.complete && img.naturalWidth > 0
-  const nameOf = (img: HTMLImageElement) => {
-    const src = img.getAttribute('src')
-    const at = src && URL.canParse(src, location.href) ? new URL(src, location.href) : null
+  type Picture = HTMLImageElement | HTMLVideoElement
+  const PICTURES = 'img, video[poster]'
+  const attributeOf = (el: Picture) => (el instanceof HTMLVideoElement ? 'poster' : 'src')
+  /** It has nothing more to load. A film that was started shows its own picture. */
+  const isLoaded = (el: Picture) => (el instanceof HTMLVideoElement ? !el.paused || el.currentTime > 0.01 : el.complete && el.naturalWidth > 0)
+  const nameOf = (el: Picture) => {
+    // A signed address is a whole one.
+    const src = el.getAttribute(attributeOf(el))
+    const at = src && URL.canParse(src) ? new URL(src) : null
     return at && /^https?:$/.test(at.protocol) ? at.pathname.split('/').pop()! : ''
   }
-  const redraw = (img: HTMLImageElement, failed = false) => {
-    const name = signed && nameOf(img)
-    if (!name || (!failed && isLoaded(img))) return
+  const redraw = (el: Picture, failed = false) => {
+    const name = signed && nameOf(el)
+    if (!name || (!failed && isLoaded(el))) return
     const now = Date.now()
     const has = drawn.get(name)
     if (has && now - has.at < FRESH_MS) {
-      if (img.getAttribute('src') !== has.url) { img.src = has.url; return }
+      if (el.getAttribute(attributeOf(el)) !== has.url) { el.setAttribute(attributeOf(el), has.url); return }
       if (!failed) return
     } else if (!failed && now - begun < FRESH_MS) return
     if (now - (askedFor.get(name) ?? -Infinity) < TOO_SOON_MS) return
@@ -87,7 +93,7 @@ export function deckFilms({ room, pageId, signed, isHere, inReach, signal }: {
     void addressOf(name).then((url) => {
       if (!url || signal.aborted) return
       drawn.set(name, { url, at: Date.now() })
-      for (const el of room.querySelectorAll('img')) if (nameOf(el) === name && !isLoaded(el)) el.src = url
+      for (const other of room.querySelectorAll<Picture>(PICTURES)) if (nameOf(other) === name && !isLoaded(other)) other.setAttribute(attributeOf(other), url)
     })
   }
 
@@ -144,7 +150,7 @@ export function deckFilms({ room, pageId, signed, isHere, inReach, signal }: {
   return {
     /** Something opened, closed or moved: stops all that is out of reach, and lets go on what came back. */
     settle: () => {
-      if (signed) for (const img of room.querySelectorAll('img')) if (isHere(img)) redraw(img)
+      if (signed) for (const picture of room.querySelectorAll<Picture>(PICTURES)) if (isHere(picture)) redraw(picture)
       for (const m of room.querySelectorAll<HTMLMediaElement>('video, audio')) {
         if (isLoop(m) || (m.paused && !stopped.has(m))) continue
         if (inReach(m)) {
@@ -161,7 +167,7 @@ export function deckFilms({ room, pageId, signed, isHere, inReach, signal }: {
     /** A slide or a claim's page has come on the screen: what is old there gets a fresh address. */
     arrive: (el: Element) => {
       for (const m of el.querySelectorAll<HTMLMediaElement>('video, audio')) if (isOld(m)) void renew(m)
-      for (const img of el.querySelectorAll('img')) redraw(img)
+      for (const picture of el.querySelectorAll<Picture>(PICTURES)) redraw(picture)
     },
   }
 }

@@ -145,6 +145,18 @@ describe('QuietView', () => {
   })
 })
 
+describe('a last report that the browser will not carry', () => {
+  it('is sent the other way, on any page', async () => {
+    Object.defineProperty(navigator, 'sendBeacon', { configurable: true, value: vi.fn(() => false) })
+    render(<QuietView {...props} />)
+    await vi.advanceTimersByTimeAsync(7000)
+    hide()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(navigator.sendBeacon).toHaveBeenCalledTimes(1)
+    expect(posts.filter((p) => p.body.event === 'beat').map((p) => p.body)).toMatchObject([{ seconds: 5, beat: 'b'.repeat(16) }])
+  })
+})
+
 describe('QuietView on a deck', () => {
   const kept = new Map<string, string>()
   const beacons: string[] = []
@@ -237,8 +249,33 @@ describe('QuietView on a deck', () => {
     await pass(20)
     slept = 8 * 3600_000
     await pass(20)
-    expect(beats().reduce((n, b) => n + (b.seconds as number), 0)).toBeLessThanOrEqual(120)
-    expect(beats().length).toBeLessThan(10)
+    // Forty seconds were read, and the sleep adds the longest wait that can be a busy browser's.
+    const seconds = beats().reduce((n, b) => n + (b.seconds as number), 0)
+    expect(seconds).toBeGreaterThanOrEqual(28)
+    expect(seconds).toBeLessThanOrEqual(60)
+  })
+  it('counts no sleep before its first beat, and all that is read while the first answer is late', async () => {
+    document.body.innerHTML = '<video id="film"></video>'
+    Object.defineProperty(document.getElementById('film'), 'paused', { configurable: true, get: () => false })
+    const real = performance.now.bind(performance)
+    let slept = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => real() + slept)
+    const answers = fetch
+    let letGo = () => {}
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (JSON.parse(String(init.body)).event === 'view') await new Promise<void>((r) => { letGo = r })
+      return answers(url, init)
+    }))
+    await open()
+    go('what', 'link')
+    await pass(50)
+    slept = 3600_000
+    await pass(1)
+    letGo()
+    await pass(16)
+    const seconds = beats().reduce((n, b) => n + (b.seconds as number), 0)
+    expect(seconds).toBeGreaterThanOrEqual(60)
+    expect(seconds).toBeLessThanOrEqual(88)
   })
   it('goes on while a film plays, and not for a loop that plays by itself', async () => {
     document.body.innerHTML = '<video id="film"></video><video id="loop" data-artifact-video></video>'
