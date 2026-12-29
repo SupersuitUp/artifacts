@@ -13,7 +13,8 @@
 // page costs nobody a read. Drawn like the settings sheet: a sheet from the bottom on a phone, a panel on a desk.
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { sendOfSummary, type Send } from '../analytics/index.js'
-import { ReaderCard, themeFromPageVars } from '../owner/index.js'
+import { DeckReaderList, ReaderCard, themeFromPageVars } from '../owner/index.js'
+import type { DeckNumbers } from '../artifacts/deck-summary.js'
 import type { RecipientSummary } from '../artifacts/recipients-store.js'
 import { NO_ZOOM_FONT } from './no-zoom.js'
 
@@ -64,7 +65,7 @@ async function send<T = Record<string, unknown>>(r: Req): Promise<{ ok: true; js
 
 type Listing = { expireAt: string | null; keep: boolean; recipients: { rid: string; label: string; owner: boolean; revoked: boolean; addedAt?: string; url: string }[] }
 type Versions = { versions: { version: number; at: string; note?: string; current?: boolean }[] }
-type Loaded = { sends: Send[]; links: Record<string, string>; expireAt: string | null; versions: Versions['versions']; errors: string[] }
+type Loaded = { sends: Send[]; deck: DeckNumbers | null; links: Record<string, string>; expireAt: string | null; versions: Versions['versions']; errors: string[] }
 
 const QUIET_DAYS = 3
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -89,7 +90,7 @@ export function OwnerPanel({ view, phone, vars, onClose, onCopy, onShareSettings
 
   const load = useCallback(async () => {
     const [v, r, h] = await Promise.all([
-      send<{ recipients: RecipientSummary[] }>(ownerRequests.views(view.id)),
+      send<{ recipients: RecipientSummary[]; deck?: DeckNumbers }>(ownerRequests.views(view.id)),
       send<Listing>(ownerRequests.recipients(view.id)),
       send<Versions>(ownerRequests.versions(view.id)),
     ])
@@ -99,7 +100,7 @@ export function OwnerPanel({ view, phone, vars, onClose, onCopy, onShareSettings
     const now = new Date().toISOString()
     const sends = v.ok ? v.json.recipients.map((s) => sendOfSummary({ quietDays: QUIET_DAYS }, page, s, added.get(s.rid)?.addedAt ?? s.sentAt ?? now)) : []
     setData({
-      sends, links: Object.fromEntries([...added].map(([rid, x]) => [rid, x.url])), expireAt: listing?.expireAt ?? null,
+      sends, deck: v.ok && v.json.deck && sends.length ? v.json.deck : null, links: Object.fromEntries([...added].map(([rid, x]) => [rid, x.url])), expireAt: listing?.expireAt ?? null,
       versions: h.ok ? h.json.versions : [],
       errors: [!v.ok && view.perReader ? `Readers: ${v.error}` : '', !h.ok ? `Versions: ${h.error}` : ''].filter(Boolean),
     })
@@ -148,6 +149,9 @@ export function OwnerPanel({ view, phone, vars, onClose, onCopy, onShareSettings
   }
 
   const font = phone ? 16 : 14
+  /** A deck's numbers need more room than a list of names, and every control under them is made for a thumb. */
+  const deck = data?.deck ?? null
+  const thumb: CSSProperties = deck ? { minHeight: 44, minWidth: 44 } : {}
   const style: CSSProperties = {
     ...(vars as CSSProperties),
     position: 'fixed', zIndex: 61, boxSizing: 'border-box', background: 'var(--a-surface, var(--a-ground, #fff))', color: 'var(--a-strong, var(--a-ink, #111))',
@@ -155,21 +159,28 @@ export function OwnerPanel({ view, phone, vars, onClose, onCopy, onShareSettings
     fontStyle: 'normal', fontWeight: 400, letterSpacing: 'normal', textTransform: 'none', outline: 'none', fontSize: font, lineHeight: 1.4, overflowY: 'auto',
     ...(phone
       ? { left: 8, right: 8, bottom: 'calc(env(safe-area-inset-bottom, 0px) + 8px)', borderRadius: 16, padding: '14px 14px 12px', maxHeight: '82vh' }
-      : { top: 'calc(env(safe-area-inset-top, 0px) + 56px)', right: 12, width: 420, borderRadius: 12, padding: '14px 14px 12px', maxHeight: 'calc(100vh - 72px)' }),
+      : { top: 'calc(env(safe-area-inset-top, 0px) + 56px)', right: 12, width: deck ? 'min(760px, calc(100vw - 24px))' : 420, borderRadius: 12, padding: '14px 14px 12px', maxHeight: 'calc(100vh - 72px)' }),
   }
   const h: CSSProperties = { margin: '0 0 10px', fontSize: font + 1, fontWeight: 600 }
   const legend: CSSProperties = { padding: 0, margin: '0 0 6px', fontSize: 12, fontWeight: 600, opacity: 0.7, textTransform: 'uppercase', letterSpacing: '0.06em' }
   const section: CSSProperties = { margin: '0 0 16px' }
   const btn: CSSProperties = {
     font: 'inherit', fontSize: font - 1, borderRadius: 8, padding: phone ? '9px 14px' : '6px 12px', cursor: 'pointer',
-    border: '1px solid var(--a-line, rgba(127,127,127,0.3))', background: 'transparent', color: 'inherit',
+    border: '1px solid var(--a-line, rgba(127,127,127,0.3))', background: 'transparent', color: 'inherit', ...thumb,
   }
   const small: CSSProperties = { ...btn, padding: phone ? '7px 12px' : '4px 10px', fontSize: font - 2 }
   const primary: CSSProperties = { ...btn, background: 'var(--a-accent, #111)', borderColor: 'var(--a-accent, #111)', color: 'var(--a-ground, #fff)', fontWeight: 600 }
   const danger: CSSProperties = { ...btn, borderColor: '#c0392b', color: '#c0392b' }
   const muted: CSSProperties = { margin: '4px 0 0', fontSize: 12, opacity: 0.65 }
-  const input: CSSProperties = { flex: 1, minWidth: 0, font: 'inherit', ...NO_ZOOM_FONT, padding: phone ? '8px 10px' : '6px 8px', borderRadius: 8, border: '1px solid var(--a-line, rgba(127,127,127,0.4))', background: 'transparent', color: 'inherit' }
+  const input: CSSProperties = { flex: 1, minWidth: 0, font: 'inherit', ...NO_ZOOM_FONT, padding: phone ? '8px 10px' : '6px 8px', borderRadius: 8, border: '1px solid var(--a-line, rgba(127,127,127,0.4))', background: 'transparent', color: 'inherit', ...(deck ? { minHeight: 44 } : {}) }
   const theme = themeFromPageVars()
+
+  const actions = (s: Send) => !data || s.revoked || !view.perReader ? null : (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+      {data.links[s.rid] ? <button type="button" data-owner-action="copy" onClick={() => void copy(data.links[s.rid])} style={small}>Copy link</button> : null}
+      <button type="button" data-owner-action="revoke" disabled={busy} onClick={() => void act(ownerRequests.revoke(view.id, s.rid), `${s.label}'s link is shut`)} style={small}>Shut link</button>
+    </div>
+  )
 
   return (
     <>
@@ -182,18 +193,9 @@ export function OwnerPanel({ view, phone, vars, onClose, onCopy, onShareSettings
 
         <div style={section} data-owner-readers>
           <p style={legend}>{data ? `Readers (${data.sends.length})` : 'Readers'}</p>
-          {!data ? <p style={muted}>Reading the hub…</p> : data.sends.length ? (
+          {!data ? <p style={muted}>Reading the hub…</p> : deck ? <DeckReaderList deck={deck} sends={data.sends} theme={theme} level="h3" actions={actions} /> : data.sends.length ? (
             <ul className="grid gap-3" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-              {data.sends.map((s) => (
-                <ReaderCard key={s.rid} s={s} theme={theme}>
-                  {!s.revoked && view.perReader ? (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-                      {data.links[s.rid] ? <button type="button" data-owner-action="copy" onClick={() => void copy(data.links[s.rid])} style={small}>Copy link</button> : null}
-                      <button type="button" data-owner-action="revoke" disabled={busy} onClick={() => void act(ownerRequests.revoke(view.id, s.rid), `${s.label}'s link is shut`)} style={small}>Shut link</button>
-                    </div>
-                  ) : null}
-                </ReaderCard>
-              ))}
+              {data.sends.map((s) => <ReaderCard key={s.rid} s={s} theme={theme}>{actions(s)}</ReaderCard>)}
             </ul>
           ) : <p style={muted}>{view.perReader ? 'No reader links yet.' : 'This page has no reader links, so its readers are not named.'}</p>}
         </div>

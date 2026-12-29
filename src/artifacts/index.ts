@@ -3,6 +3,7 @@ export { ArtifactMarkdown, artifactUrlTransform, type EmbedCtx } from './render.
 export { narrationText, narrationTextFromMarkdown, normalizeWord } from './narration.js'
 export { readerMarkdown } from './hidden-comments.js'
 export { placesOf, deckProblems, headingName, COVER, PLACE, PLACE_NAME, RESERVED_NAMES, outlineOf, type Place, type Claim, type DeckOutline } from './deck.js'
+export { readOfDeck, readOfEveryone, deckNumbersOf, deckVersions, type DeckPlaceRow, type DeckRead, type DeckReads, type DeckNumbers, type DeckVersions } from './deck-summary.js'
 export { createArtifactStore, newArtifactId, cleanNote, kindOf, listOfKind, MAX_CHANGE_NOTE_CHARS, type ArtifactListItem, type ArtifactStore, type ArtifactRecord, type SaveResult, type SaveInput, type VersionEntry, type VersionRecord } from './store.js'
 export { isPublishAuthed, isPublisherAuthed, type PublishAuth } from './auth.js'
 export { mintPublisherPass, verifyPublisherPass, PUBLISHER_PASS_TTL_SECONDS, type Publisher } from './publisher.js'

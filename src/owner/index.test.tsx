@@ -1,6 +1,6 @@
 // The owner's view draws the hub as the analytics rules read it, with the app's theme, Back row and address. The data
 // is the module's own in-memory stores; Firestore is never touched.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createMemoryStateStore, memoryRecipientsStore, type ArtifactListItem } from '../artifacts/index.js'
 import { fetchSends, type Sends } from '../analytics/index.js'
@@ -241,5 +241,142 @@ describe('ArtifactsTile in an app\'s own look', () => {
     expect(classes(s)).toContain('list-none')
     expect(classes(s)).toContain('[&::-webkit-details-marker]:hidden')
     expect(s.querySelector('svg')).not.toBeNull()
+  })
+})
+
+// ---- a deck: who read it, by slide and by claim (Ana, Ben and Dana are made up) ----
+const DECK = `Words.
+
+## What it is {#what}
+
+It [learns from you][^learns].
+
+${Array.from({ length: 6 }, (_, i) => `## Slide ${i + 3} {#s${i + 3}}\n\nWords.\n`).join('\n')}
+## Ask us {#ask}
+
+We [answer in a day][^day].
+
+[^learns]:
+    ### The proof page's own heading
+
+    From your calls.
+[^day]: Every time.
+`
+const OLD_DECK = '## What it is {#what}\n\nWords.\n\n## The price {#price}\n\nWords.\n'
+type Seen = Partial<{ version: number; places: Record<string, number>; live: Record<string, number>; opened: { place: string; how: 'tap' | 'search' }[]; at: string }>
+async function deckHub(seen: Record<string, Seen | null>, { markdown = DECK, isDeck = true } = {}) {
+  const recipients = memoryRecipientsStore()
+  const names = Object.keys(seen)
+  const added = await recipients.add('talk', names.map((label) => ({ label })))
+  await recipients.setSent!('talk', '*', ago(6))
+  for (const r of added) {
+    const s = seen[r.label]
+    if (s) await recipients.recordView({ artifactId: 'talk', rid: r.rid, session: 's1', device: r.rid, at: ago(1), addSeconds: 60, ...(Object.keys(s).length ? { deck: { report: 1, version: 2, places: {}, live: {}, opened: [], ...s } } : {}) })
+  }
+  const page: ArtifactListItem = { id: 'talk', title: 'The talk', summary: '', template: 'document', createdAt: ago(6), updatedAt: ago(6), views: 0 }
+  const version = vi.fn(async (n: number) => (n === 1 ? { version: 1, at: ago(6), markdown: OLD_DECK, title: 'The first talk' } : null))
+  const hub = { recipients, state: createMemoryStateStore(), pages: { list: async (k: string) => (k === 'document' ? [page] : []), get: async () => ({ ...page, ...(isDeck ? { format: 'deck' } : {}), version: 2, markdown }) as never, version: (_: string, n: number) => version(n) } }
+  const fetch = (asked?: { page?: string; person?: string }) => fetchSends({ site: 'https://hub.example.com', pagePrefix: '/', quietDays: 3 }, hub, NOW, asked)
+  const draw = async (query: Record<string, string> = { p: 'talk' }, asked: { page?: string; person?: string } = { page: query.p, person: query.who }) =>
+    new DOMParser().parseFromString(renderToStaticMarkup(ArtifactsTile({ data: await fetch(asked), query, title: 'Artifact analytics', theme, back: () => null, notFound })), 'text/html')
+  return { fetch, draw, version }
+}
+const SEEN: Record<string, Seen | null> = {
+  Ana: { places: { cover: 4, what: 20, 'what/learns': 30, s3: 2, ask: 0, s8: 9 }, live: { 'what/learns': 70 }, opened: [{ place: 'what/learns', how: 'tap' }, { place: 'what/learns', how: 'tap' }], at: 's8' },
+  Ben: { places: { cover: 6, what: 40, 'ask/day': 5, ask: 1 }, opened: [{ place: 'ask/day', how: 'search' }], at: 'what' },
+  Dana: null,
+}
+const text = (d: Document | Element, s: string) => d.querySelector(s)?.textContent ?? ''
+
+describe('a deck\'s readers, by slide and by claim', () => {
+  it('shows each slide with its time, how many got there, and how many were last seen there', async () => {
+    const d = await (await deckHub(SEEN)).draw()
+    expect([...d.querySelectorAll('[data-all-slides] [data-slide-row]')].map((e) => e.getAttribute('data-slide-row'))).toEqual(['cover', 'what', 's3', 's4', 's5', 's6', 's7', 's8', 'ask'])
+    const slide = (id: string) => text(d, `[data-all-slides] [data-slide-row="${id}"]`)
+    expect(slide('what')).toContain('What it is')
+    expect(slide('what')).toContain('30s each')
+    expect(slide('what')).toContain('2 of 2 got there')
+    expect(slide('what')).toContain('1 last seen here')
+    expect(slide('s3')).toContain('1 of 2 got there')
+    expect(slide('s4')).toContain('Nobody got there')
+    expect(text(d, '[data-tile="opened"]')).toContain('2 of 3')
+    expect(text(d, '[data-tile="end"]')).toMatch(/^2/)
+    // The seconds of a slide leave out those of its claims, and the screen says so.
+    expect(d.body.textContent).toContain('Time in an open claim is counted with the claim, and not with its slide.')
+  })
+  it('shows the claims that were opened by their own words, most taps first, with the time on a live page in words', async () => {
+    const d = await (await deckHub(SEEN)).draw()
+    const claims = [...d.querySelectorAll('[data-claim-row]')]
+    expect(claims.map((e) => e.getAttribute('data-claim-row'))).toEqual(['what/learns', 'ask/day'])
+    expect(claims[0].textContent).toContain('learns from you')
+    expect(d.body.textContent).not.toContain('own heading')
+    expect(claims[0].textContent).toContain('opened from the slide 2 times')
+    expect(claims[0].textContent).toContain('had the live page open for 1 min 10 s')
+    expect(claims[1].textContent).toContain('opened from Contents or a link')
+    expect(d.body.textContent!.split('for about a minute after').length).toBe(2)
+  })
+  it('gives each person one line with a strip of their own, which says in words what it shows', async () => {
+    const d = await (await deckHub(SEEN)).draw()
+    expect([...d.querySelectorAll('[data-reader]')].map((e) => e.getAttribute('data-reader')).sort()).toEqual(['Ana', 'Ben', 'Dana'])
+    const ana = d.querySelector('[data-reader="Ana"]')!
+    expect(text(ana, '[data-deck-line]')).toBe('Reached the end')
+    expect(ana.querySelectorAll('[data-strip] > i').length).toBe(9)
+    expect(ana.querySelector('[data-strip]')!.getAttribute('aria-label')).toBe('5 of the 9 slides were on their screen')
+    expect(text(ana, 'details')).toContain('Last seen on slide 8')
+    expect(text(ana, 'details')).toContain('Not on their screen: slides 4 to 7')
+    const dana = d.querySelector('[data-reader="Dana"]')!
+    expect(dana.textContent).toContain('Not opened')
+    expect(dana.querySelector('[data-strip], [data-deck-line]')).toBeNull()
+  })
+  it('says where a reader was last, in a claim too, and never judges', async () => {
+    const d = await (await deckHub({ Ana: { places: { cover: 1, s8: 9 }, at: 's8' }, Ben: { places: { what: 1, 'what/learns': 5 }, at: 'what/learns' } })).draw()
+    expect(text(d, '[data-reader="Ana"] [data-deck-line]')).toBe('Last seen on slide 8')
+    expect(text(d, '[data-reader="Ben"] [data-deck-line]')).toBe('Last seen on slide 2, in “learns from you”')
+    expect(text(d, '[data-claim-row="what/learns"]')).toContain('1 last seen here')
+    expect(text(d, '[data-slide-row="what"]')).not.toContain('last seen here')
+    expect(d.body.textContent).not.toMatch(/stopped at|\bleft\b|finished|%/i)
+  })
+  it('has a reader whose slides are not known as having read it, with no strip and no 0', async () => {
+    const d = await (await deckHub({ Ana: {}, Ben: { places: { nowhere: 20 }, at: 'nowhere' } })).draw()
+    for (const who of ['Ana', 'Ben']) {
+      expect(text(d, `[data-reader="${who}"] [data-deck-line]`)).toBe('Read it. Which slides is not known.')
+      expect(d.querySelector(`[data-reader="${who}"] [data-strip]`)).toBeNull()
+    }
+    expect(d.body.textContent).not.toContain('nowhere')
+    expect(d.body.textContent).toContain('Which slides they read is not known')
+  })
+  it('keeps a slide that is gone apart, with its old title, and says that a reader had another version', async () => {
+    const d = await (await deckHub({ Ana: { version: 1, places: { cover: 1, what: 3, price: 12 }, at: 'price' } })).draw()
+    expect(text(d, '[data-gone]')).toContain('No longer in the deck')
+    expect(text(d, '[data-gone] [data-slide-row="price"]')).toContain('The price')
+    expect(text(d, '[data-reader="Ana"] [data-deck-line]')).toBe('Reached the end, when it had 3 slides')
+    expect(text(d, '[data-reader="Ana"] details')).toContain('Last seen on “The price”, no longer in the deck')
+  })
+  it('stays short with 40 slides and 60 readers: the longest slides and the latest readers first, the rest folded', async () => {
+    const forty = Array.from({ length: 39 }, (_, i) => `## Slide ${i + 2} {#s${i + 2}}\n\nWords.\n`).join('\n')
+    const seen = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`Reader ${i + 1}`, { places: { cover: 2, [`s${(i % 39) + 2}`]: (i % 39) + 1 }, at: 'cover' }]))
+    const d = await (await deckHub(seen, { markdown: forty })).draw()
+    const unfolded = (s: string) => [...d.querySelectorAll(s)].filter((e) => !e.parentElement!.closest('details'))
+    expect(unfolded('[data-slide-row]').map((e) => e.getAttribute('data-slide-row'))).toEqual(['s40', 's39', 's38', 's37', 's36'])
+    expect(unfolded('[data-reader]').length).toBe(10)
+    expect(d.querySelectorAll('[data-reader]').length).toBe(60)
+    expect(d.querySelectorAll('[data-all-slides] [data-slide-row]').length).toBe(40)
+  }, 30_000)
+  it('reads the older versions once each, and only when this deck or this person is asked for', async () => {
+    const hub = await deckHub({ Ana: { version: 1, places: { price: 3 } }, Ben: { version: 1, places: { price: 3 } } })
+    const plain = await hub.fetch()
+    expect([plain.decks, plain.sends.some((s) => s.deck)]).toEqual([undefined, false])
+    expect((await hub.fetch({ page: 'other', person: 'name:kim' })).decks).toBeUndefined()
+    expect(hub.version).not.toHaveBeenCalled()
+    expect((await hub.fetch({ page: 'talk' })).sends.map((s) => s.deck?.furthest)).toEqual([3, 3])
+    expect(hub.version.mock.calls).toEqual([[1]])
+    const d = await hub.draw({ who: 'name:ana' })
+    expect(text(d, '[data-timeline="talk"] [data-deck-line]')).toBe('Reached the end, when it had 3 slides')
+  })
+  it('a page that is no deck has the list it had', async () => {
+    const hub = await deckHub(SEEN, { isDeck: false })
+    const d = await hub.draw()
+    expect(d.querySelector('[data-deck-numbers], [data-strip], [data-deck-line], details')).toBeNull()
+    expect((await hub.fetch({ page: 'talk' })).decks).toBeUndefined()
   })
 })

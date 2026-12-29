@@ -9,6 +9,8 @@
 //    signed-in email, a per-reader link by its opaque recipient id alone: never the label the
 //    publisher gave it, which names the person (2026-10-26), and never a phone or an email. A public or password
 //    page stays anonymous, even when its reader happens to be signed in.
+//  - A deck behind a reader's own link or a sign-in is not recorded at all: the host's own record has it by
+//    slide and by claim, for its owner alone. Any other deck is recorded as a page is.
 
 export type AnalyticsConfig = {
   /** A PostHog project API key (the public `phc_...` one, safe in a browser). */
@@ -40,6 +42,8 @@ export function analyticsPlan(input: {
   /** The owner or an admin is looking (signed in, previewing as a reader, or on the owner's own link). */
   owner: boolean
   bot: boolean
+  /** The page is a deck, shown as slides or as one page. */
+  deck?: boolean
   /** A gated page's signed-in reader. */
   reader?: { email: string; name?: string | null } | null
   /** A per-reader link's recipient. */
@@ -47,6 +51,7 @@ export function analyticsPlan(input: {
 }): AnalyticsPlan | null {
   const key = input.config?.posthogKey?.trim()
   if (!key || input.owner || input.bot) return null
+  if (input.deck && (input.kind === 'per-reader' || input.kind === 'gated')) return null
   let identity: AnalyticsPlan['identity'] = null
   if (input.kind === 'gated' && input.reader?.email) {
     const email = input.reader.email.trim().toLowerCase()

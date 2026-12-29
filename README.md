@@ -326,11 +326,13 @@ feed, Waiting on (a send not opened after `quietDays`), the outcome board (not o
 with each card's goal, one page's readers and one person's timeline. Every number is `summarizeViews`', so it never
 counts an open differently from the hub's own views route.
 
-- `@supersuit/artifacts/analytics` is the rule, pure: `fetchSends(config, stores, now?)` reads the pages published in
+- `@supersuit/artifacts/analytics` is the rule, pure: `fetchSends(config, stores, now?, asked?)` reads the pages published in
   the last `LOOKBACK_DAYS` (at most `MAX_PAGES`) through the stores you pass (`list`/`get` of the page store, `get`/`views`
   of the recipients store, `entries` of the state store), and `activityFeed`, `waitingOn`, `needsYou` (waiting sends and recent comments, the phone's first list), `countsOf`, `outcomeBoard`,
   `readersOf`, `timelineOf`, `choicesOf`, `parseFilters`, `heatOf` and `OUTCOME_LABEL` turn the result into what is shown.
-  `config` is `{ site, pagePrefix, quietDays }`.
+  `config` is `{ site, pagePrefix, quietDays }`. `asked` is `{ page?, person? }`: the decks to count by slide and by claim
+  (see [Who read a deck](#who-read-a-deck-by-slide-and-by-claim)). The page store then needs `version` too, for the older
+  versions somebody read.
 - `@supersuit/artifacts/owner` is the screen, `ArtifactsTile`, a server component with no client script: every view is
   chosen by the address. You pass the data, the query, the title, your theme (`card`, `ink`, `muted`, `hairline`,
   `accentSoft`, `accentTint`, `danger`, `primary`, `onPrimary`, `heading`), your Back row (`back(href)`), `notFound`, and
@@ -540,7 +542,7 @@ each at most once per reader per page (pass back what you already sent):
 | --- | --- |
 | `first-open` | their first visit, within the last day |
 | `refused` | a refusal at the door, with the account tried |
-| `finished` | scrolled to 90% AND read for a third of the page's reading time |
+| `finished` | scrolled to 90% AND read for a third of the page's reading time. On a deck, how far they scrolled is their furthest slide over how many there are |
 | `came-back` | a visit that began on a later local day (in `timeZone`) than the first |
 | `quiet` | listed 3 to 14 days ago and never opened |
 
@@ -1459,6 +1461,34 @@ On a deck opened by a reader's own link, each beat also says how long the reader
 `createRecipientsStore` writes each signal in a transaction, on every page, so two that arrive together both count.
 A `RecipientsStore` of a host's own gets the deck's part as `recordView({ ..., deck })`, and can ignore it.
 
+### Who read a deck, by slide and by claim
+
+The owner and the hub's admins see it in two places: "Owner view" on the deck, and the deck's page in the owner's view
+of the hub. No page says anything about it to a reader.
+
+- How many opened it, how many reached the last slide, the middle of their times, and how many comments there are.
+- The time on each slide, how many got there, and how many were last seen there. The time is the average of the people
+  who got there. Time in an open claim is counted with the claim, and not with its slide.
+- The claims people opened, by their own words, the ones opened most from their slide first, with how long a live page
+  was open.
+- Each person: how far they got, a strip with a bar for each slide, and the same in words under "Slide by slide".
+
+The first five slides, five claims and ten people show; the rest is folded. The screen needs no script for it.
+
+`GET /views` on a deck adds `deck: { slides: [{ id, n, title }], everyone: { rows, reachedEnd, opened } }`, and each
+reader who opened it gets `deck: { rows, furthest, of, last, reachedEnd }` (`DeckRead`, `src/artifacts/deck-summary.ts`).
+Another page's answer has neither.
+
+- A slide is counted where it is now. One that is gone keeps its last title, under "No longer in the deck".
+- `furthest` and `of` belong to the version the reader read, so somebody who read all of a shorter version did reach
+  its end. When the numbers differ from the deck as it is now, the screen says how many slides it had.
+- A reader who read it as one page, or whose slides did not start, has no `rows`: "Read it. Which slides is not known."
+- A beat's names are checked only for their shape, so a name no version had is left out, and a version there never was
+  is read as the deck is now.
+- Older versions are read only when these numbers are asked for, each one once, and only the ones somebody read. A
+  visit that names a slide none of those has makes the host read up to five versions before its own too. With the Firestore store
+  each is two document reads, so a deck with ten older versions costs 20 at most.
+
 ### A render before the send (0.52.0)
 
 A view proves a browser rendered the link, not that the reader did. On 2026-10-25 a reader was
@@ -1921,6 +1951,8 @@ Who is recorded, and as whom (`analyticsPlan`, `src/reader/analytics-plan.ts`):
 - A gated page identifies the signed-in reader by email.
 - A per-reader link identifies as `recipient:<rid>` and nothing more: never the label the publisher gave it, which names the person (0.57.1). The id-to-person map stays with the publisher, in the recipients store.
 - A public or password page stays anonymous.
+- A deck behind a reader's own link or a sign-in is not recorded there at all: the host's own record has it. On any other
+  deck `section_viewed` is a slide, with the time of its open claims in it. No claim is named.
 - Every page, whatever its kind, records replays with all text and all inputs masked
   (`RECORDING_MASK`), and autocapture collects no element text. There is no opt-out.
 

@@ -20,6 +20,7 @@
 import { useEffect } from 'react'
 import type { AnalyticsPlan } from './analytics-plan.js'
 import { currentSection } from '../artifacts/toc-spy.js'
+import { askPlace, PLACE_EVENT, type PlaceDetail } from './page-bridge.js'
 
 /** Sections read for less than this are passed over, not read. */
 export const MIN_SECTION_SECONDS = 2
@@ -52,6 +53,35 @@ export function trackSections(ids: string[], capture: Capture, doc: Document = d
     if (since === null) since = now()
   }
   return { check, stop: flush }
+}
+
+/** The same event for a deck, whose sections are its slides: the deck says where the reader is, and a claim
+ *  that is open counts with its slide. No claim is ever named. */
+export function trackSlides(capture: Capture, doc: Document = document, now: () => number = Date.now, named = false): { check: () => void; stop: () => void } {
+  let on: { id: string; slide: number } | null = null
+  let since: number | null = null
+  const flush = () => {
+    if (!on || since === null) return
+    const seconds = Math.round((now() - since) / 1000)
+    if (seconds >= MIN_SECTION_SECONDS)
+      capture('section_viewed', { ...(named ? { section_id: on.id, heading: doc.getElementById(on.id)?.querySelector('h1, h2')?.textContent?.trim() ?? '' } : {}), section_index: on.slide, seconds })
+    since = null
+  }
+  const check = () => {
+    if (doc.visibilityState !== 'visible') return flush()
+    if (on && since === null) since = now()
+  }
+  const arrive = ({ at, slide }: PlaceDetail) => {
+    if (slide === on?.slide) return
+    flush()
+    on = { id: at.split('/')[0], slide }
+    check()
+  }
+  const hear = (e: Event) => arrive((e as CustomEvent<PlaceDetail>).detail)
+  doc.addEventListener(PLACE_EVENT, hear)
+  const already = askPlace()
+  if (already) arrive(already)
+  return { check, stop: () => { flush(); doc.removeEventListener(PLACE_EVENT, hear) } }
 }
 
 /** The narration's events: play, pause with where it stopped, complete. */
@@ -106,7 +136,8 @@ export function PageAnalytics({ plan, rootId = 'artifact-narration-root' }: { pl
 
       const root = document.getElementById(rootId)
       const ids = root ? Array.from(root.querySelectorAll<HTMLElement>('h2[id], h3[id]'), (h) => h.id) : []
-      const sections = ids.length ? trackSections(ids, capture, document, Date.now, kind === 'public') : null
+      const sections = document.querySelector('[data-deck]') ? trackSlides(capture, document, Date.now, kind === 'public')
+        : ids.length ? trackSections(ids, capture, document, Date.now, kind === 'public') : null
       let frame = 0
       const onScroll = () => { if (sections && !frame) frame = requestAnimationFrame(() => { frame = 0; sections.check() }) }
       const onVisibility = () => sections?.check()

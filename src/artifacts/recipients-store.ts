@@ -6,6 +6,7 @@
 //   <base>RecipientTokens/<key>                   { expireAt } (a Firestore TTL policy may sweep it)
 import type { Firestore } from 'firebase-admin/firestore'
 import { newRid, ridOfReaderKey } from './recipients.js'
+import { readOfDeck, type DeckRead, type DeckVersions } from './deck-summary.js'
 import { DEFAULT_GOAL, MAX_CLICKS_PER_SESSION, goalCta, outcomeThresholds, type ArtifactGoal, type Outcome, type OutcomeThresholds } from './goal.js'
 
 /** `sentAt`: when the sender says the link reached the reader (the publish key marks it). A view
@@ -59,10 +60,13 @@ export type RecipientSummary = { rid: string; label: string; group: boolean; rev
   lastOpenAt: string | null; sessions: number; opens: { at: string; activeSeconds: number; device: string }[]; clicks: { cta: string; at: string }[]
   /** (0.74.0) Whether a play of the page's recording reached its last word. */
   listened: boolean
-  goal: ArtifactGoal; outcome: Outcome; succeeded: boolean; daysSinceSent: number | null }
+  goal: ArtifactGoal; outcome: Outcome; succeeded: boolean; daysSinceSent: number | null
+  /** On a deck, for a reader who opened it: what they read, by slide and by claim (deck-summary.ts). */
+  deck?: DeckRead }
 /** What summarizeViews measures outcomes by: the page's goal (default read), the thresholds (default
- *  OUTCOME_THRESHOLDS) and the clock `daysSinceSent` counts to (default now). */
-export type SummarizeOptions = { goal?: ArtifactGoal; thresholds?: Partial<OutcomeThresholds>; now?: Date }
+ *  OUTCOME_THRESHOLDS) and the clock `daysSinceSent` counts to (default now). `deck` is given on a deck
+ *  alone (`deckVersions`), and then each reader who opened it has a `deck` too. */
+export type SummarizeOptions = { goal?: ArtifactGoal; thresholds?: Partial<OutcomeThresholds>; now?: Date; deck?: DeckVersions }
 type NewRecipient = { label: string; note?: string; owner?: boolean; group?: boolean; closesAt?: string; provenance?: Provenance; parent?: string; forwardedBy?: ForwardedBy; mintedBy?: string }
 export interface RecipientsStore {
   get(artifactId: string): Promise<RecipientsRecord | null>
@@ -350,6 +354,7 @@ export function summarizeViews(rec: RecipientsRecord, views: ViewDoc[], comments
       // `read` succeeds on reading, `listen` on a play to the last word; every other goal only on its action.
       succeeded: goal === 'read' ? read : goal === 'listen' ? listened : acted,
       daysSinceSent: Number.isFinite(sentMs) ? Math.max(0, Math.floor((nowMs - sentMs) / 86_400_000)) : null,
+      ...(opts.deck && mine.length ? { deck: readOfDeck(mine, opts.deck.versions, opts.deck.current) } : {}),
     }
   })
 }

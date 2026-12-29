@@ -7,7 +7,8 @@
 // address) and Waiting on (sends not opened after quietDays, newest send first), under the counts for the week, with
 // search and filters over both. Everything is chosen by the address, so the screen needs no client script and any view
 // can be shared as a link: q, person, page, from, to (the sent date), waiting=1, n (lines), tab=waiting (the phone's
-// second tab). `p=<id>` opens one page's readers; `who=<person>` one person's timeline.
+// second tab). `p=<id>` opens one page's readers; `who=<person>` one person's timeline. A deck's readers are drawn by
+// slide and by claim (deck-readers.tsx) when fetchSends was asked for that page or person.
 //
 // THE OUTCOME VIEW (`view=outcomes`, a switch at the top) is a kanban: every send in the column of the module's
 // outcome for it (not opened, opened, read, came back, acted), each card with the reader, the page, the page's goal and
@@ -28,10 +29,13 @@
 import Link from 'next/link'
 import type { CSSProperties, ReactNode } from 'react'
 import { OUTCOMES, type ArtifactGoal, type Outcome } from '../artifacts/index.js'
+import type { DeckNumbers } from '../artifacts/deck-summary.js'
 import {
   activityFeed, choicesOf, countsOf, FEED_DAYS, heatOf, needsYou, OUTCOME_LABEL, outcomeBoard, PAGE_SIZE, parseFilters, PHONE_PAGE_SIZE, readersOf,
   timelineOf, waitingOn, type FeedEvent, type Filters, type NeedsItem, type Send, type Sends,
 } from '../analytics/index.js'
+import { DeckReaders, DeckStrip } from './deck-readers.js'
+import { Down } from './down.js'
 
 /** The colours and display face the screen draws in, from the app's own theme. */
 export interface ArtifactsTileTheme {
@@ -314,11 +318,6 @@ function NeedsYou({ c, data, f, q, now, ph }: { c: Ctx; data: Sends; f: Filters;
   )
 }
 
-/** The arrow at the end of a field that opens a list, in place of the browser's own. */
-const Down = ({ className }: { className?: string }) => (
-  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="m6 9 6 6 6-6" /></svg>
-)
-
 /** Search and filters. In the phone's fold one field stands under another; `bar` is the desktop's: one line of fields. */
 function FilterForm({ c, data, q, bar }: { c: Ctx; data: Sends; q: Query; bar?: boolean }) {
   const { t } = c
@@ -423,15 +422,32 @@ function Board({ c, data, f, q, now, draftHref, ph }: { c: Ctx; data: Sends; f: 
   )
 }
 
-function SendCard({ c, s, title, attr, children }: { c: Ctx; s: Send; title: string; attr: Record<string, string>; children?: ReactNode }) {
+/** `slides` is there on a deck, and a reader who opened it then has their strip. `row` draws a line of a list in place of a card. */
+function SendCard({ c, s, title, attr, slides, row, children }: { c: Ctx; s: Send; title: string; attr: Record<string, string>; slides?: DeckNumbers['slides']; row?: boolean; children?: ReactNode }) {
   const { t } = c
   const more = detailsOf(s)
+  const strip = slides && s.deck ? <DeckStrip read={s.deck} slides={slides} t={t} /> : null
+  if (row) return (
+    <li {...attr} data-quiet={String(s.quiet)} className="border-t py-3 first:border-t-0" style={rowLine(t)}>
+      <div className="flex flex-wrap gap-x-6">
+        <div className="min-w-0 flex-[1_1_190px]">
+          <span className="flex items-center gap-3"><Face c={c} name={s.label} /><span className="text-lg" style={{ ...t.heading, color: t.ink, overflowWrap: 'anywhere' }}>{title}</span></span>
+          <p className="mt-0.5 text-sm" style={{ color: s.quiet ? t.danger : t.muted }}>{stateOf(s)}</p>
+          {more && <p className="mt-0.5 text-sm" style={{ color: t.muted }}>{more}</p>}
+        </div>
+        {strip && <div className="min-w-0 flex-[3_1_280px]">{strip}</div>}
+      </div>
+      {s.comments.map((cm, i) => <p key={i} className="mt-1 text-sm" style={{ color: t.ink }}><span style={{ color: t.muted }}>{`${day(cm.at)}: `}</span>{`“${cm.text}”`}</p>)}
+      {children}
+    </li>
+  )
   return (
     <li {...attr} data-quiet={String(s.quiet)} className="rounded-2xl px-4 py-3" style={card(t)}>
       <span className="flex items-center gap-3"><Face c={c} name={s.label} /><span className="text-lg" style={{ ...t.heading, color: t.ink }}>{title}</span></span>
       <p className="mt-1 text-sm" style={{ color: t.muted }}>{s.sentAt ? `Sent ${day(s.sentAt)}` : `Link made ${day(s.addedAt)}, no send recorded`}</p>
       <p className="mt-1 text-[15px]" style={{ color: s.quiet ? t.danger : s.opened ? t.ink : t.muted }}>{stateOf(s)}</p>
       {more && <p className="mt-1 text-sm" style={{ color: t.muted }}>{more}</p>}
+      {strip}
       {s.comments.map((cm, i) => <p key={i} className="mt-1 text-sm" style={{ color: t.ink }}><span style={{ color: t.muted }}>{`${day(cm.at)}: `}</span>{`“${cm.text}”`}</p>)}
       {children}
     </li>
@@ -442,6 +458,16 @@ function SendCard({ c, s, title, attr, children }: { c: Ctx; s: Send; title: str
  *  `children` go under it (the owner panel's buttons). */
 export function ReaderCard({ s, theme, children }: { s: Send; theme: ArtifactsTileTheme; children?: ReactNode }) {
   return <SendCard c={{ t: theme, base: '' }} s={s} title={s.label} attr={{ 'data-reader': s.label }}>{children}</SendCard>
+}
+
+/** A deck's readers: the whole answer by slide and by claim, then a line for each person. `actions` go under a
+ *  person's line (the owner panel's buttons). */
+export function DeckReaderList({ deck, sends, theme, level, actions, face }: { deck: DeckNumbers; sends: Send[]; theme: ArtifactsTileTheme; level: 'h2' | 'h3'; actions?: (s: Send) => ReactNode; face?: (name: string) => ReactNode }) {
+  const c: Ctx = { t: theme, base: '', face }
+  return (
+    <DeckReaders deck={deck} sends={sends} t={theme} look={card(theme)} level={level}
+      person={(s) => <SendCard key={s.rid} row c={c} s={s} title={s.label} slides={deck.slides} attr={{ 'data-reader': s.label }}>{actions?.(s)}</SendCard>} />
+  )
 }
 
 function PageList({ c, pages, sends, q, ph, className }: { c: Ctx; pages: HubPage[]; sends: readonly Send[]; q: Query; ph: Phone; className: string }) {
@@ -513,13 +539,15 @@ export function ArtifactsTile({ data, query: q, title, theme, back, header, face
     const page = readersOf(data.sends, q.p)
     if (!page) return notFound()
     const opened = page.sends.filter((s) => s.opened).length
+    const deck = data.decks?.[page.id]
     return (
       <Shell c={c} title={page.title} back={basePath} fetchedAt={data.fetchedAt} backRow={back} header={header}>
         <p data-page-summary className={`flex flex-wrap items-center gap-x-4 gap-y-3 pb-4 text-[15px] ${GUTTER}`} style={{ color: t.muted }}>
-          <span>{page.sends.length === 1 ? (opened ? 'The one person it went to has opened it.' : 'The one person it went to has not opened it.') : `${opened} of ${page.sends.length} have opened it.`}</span>
-          <a href={page.url} className={PILL} style={{ ...card(t), color: t.ink }}>Open the page</a>
+          {deck ? null : <span>{page.sends.length === 1 ? (opened ? 'The one person it went to has opened it.' : 'The one person it went to has not opened it.') : `${opened} of ${page.sends.length} have opened it.`}</span>}
+          <a href={page.url} className={deck ? PILL.replace('min-h-10', 'min-h-11') : PILL} style={{ ...card(t), color: t.ink }}>Open the page</a>
         </p>
-        <ul className={`grid gap-3 lg:grid-cols-3 ${GUTTER}`}>{page.sends.map((s) => <SendCard key={s.rid} c={c} s={s} title={s.label} attr={{ 'data-reader': s.label }} />)}</ul>
+        {deck ? <div className={GUTTER}><DeckReaderList deck={deck} sends={page.sends} theme={t} level="h2" face={face} /></div>
+          : <ul className={`grid gap-3 lg:grid-cols-3 ${GUTTER}`}>{page.sends.map((s) => <SendCard key={s.rid} c={c} s={s} title={s.label} attr={{ 'data-reader': s.label }} />)}</ul>}
       </Shell>
     )
   }
@@ -529,7 +557,7 @@ export function ArtifactsTile({ data, query: q, title, theme, back, header, face
     return (
       <Shell c={c} title={person.label} back={basePath} fetchedAt={data.fetchedAt} backRow={back} header={header}>
         <p className={`pb-4 text-[15px] ${GUTTER}`} style={{ color: t.muted }}>Everything sent to them, newest first, and what they did with it.</p>
-        <ul className={`grid gap-3 lg:grid-cols-2 ${GUTTER}`}>{person.sends.map((s) => <SendCard key={`${s.pageId}-${s.rid}`} c={c} s={s} title={s.title} attr={{ 'data-timeline': s.pageId }} />)}</ul>
+        <ul className={`grid gap-3 lg:grid-cols-2 ${GUTTER}`}>{person.sends.map((s) => <SendCard key={`${s.pageId}-${s.rid}`} c={c} s={s} title={s.title} slides={data.decks?.[s.pageId]?.slides} attr={{ 'data-timeline': s.pageId }} />)}</ul>
       </Shell>
     )
   }

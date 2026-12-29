@@ -8,6 +8,7 @@
 // by any web page. That is what the banner and the watermark are for: they make every copy
 // carry the name of the person it was shown to.
 import { useEffect, useRef, useState } from 'react'
+import { askPlace, PLACE_EVENT, type PlaceDetail } from './page-bridge.js'
 
 const BEAT_MS = 15_000
 /** A reader idle this long stops earning time, so a tab left open overnight is not "reading". */
@@ -17,7 +18,8 @@ export const COPY_LIMIT = 280
 
 type Flag = 'save' | 'print' | 'copy' | 'image' | 'devtools'
 
-export function ReaderWatch({ artifactId, endpoint, accent }: { artifactId: string; endpoint: string; accent: string }) {
+/** `deck`: the page is shown as slides, and how far a reader got is their furthest slide. */
+export function ReaderWatch({ artifactId, endpoint, accent, deck = false }: { artifactId: string; endpoint: string; accent: string; deck?: boolean }) {
   const [notice, setNotice] = useState<string | null>(null)
   const state = useRef({ session: '', lastActive: Date.now(), maxScroll: 0, pending: 0, lastBeat: Date.now() })
 
@@ -32,7 +34,10 @@ export function ReaderWatch({ artifactId, endpoint, accent }: { artifactId: stri
       }
       fetch(endpoint, { method: 'POST', body: payload, headers: { 'content-type': 'application/json' }, keepalive: true, credentials: 'same-origin' }).catch(() => {})
     }
+    const place = ({ slide, of }: PlaceDetail) => { s.maxScroll = Math.max(s.maxScroll, Math.round((slide / of) * 100)) }
     const scroll = () => {
+      // A deck fits the screen, so its scroll says nothing. One whose player never came is shown whole, and scrolls.
+      if (deck && document.documentElement.hasAttribute('data-deck-on')) return
       const h = document.documentElement.scrollHeight - window.innerHeight
       const pct = h <= 0 ? 100 : Math.min(100, Math.round((window.scrollY / h) * 100))
       s.maxScroll = Math.max(s.maxScroll, pct)
@@ -58,6 +63,12 @@ export function ReaderWatch({ artifactId, endpoint, accent }: { artifactId: stri
       }
     }
 
+    const onPlace = (e: Event) => place((e as CustomEvent<PlaceDetail>).detail)
+    if (deck) {
+      document.addEventListener(PLACE_EVENT, onPlace)
+      const already = askPlace()
+      if (already) place(already)
+    }
     scroll()
     send({ kind: 'beat', active: 0, scroll: s.maxScroll })
     const timer = window.setInterval(() => beat(), BEAT_MS)
@@ -98,6 +109,7 @@ export function ReaderWatch({ artifactId, endpoint, accent }: { artifactId: stri
     window.addEventListener('pagehide', onHide)
     return () => {
       window.clearInterval(timer)
+      document.removeEventListener(PLACE_EVENT, onPlace)
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('beforeprint', onBeforePrint)
       document.removeEventListener('copy', onCopy)
@@ -107,7 +119,7 @@ export function ReaderWatch({ artifactId, endpoint, accent }: { artifactId: stri
       window.removeEventListener('pagehide', onHide)
       for (const ev of ['mousemove', 'pointerdown', 'touchstart', 'wheel'] as const) window.removeEventListener(ev, active)
     }
-  }, [artifactId, endpoint])
+  }, [artifactId, endpoint, deck])
 
   return notice ? (
     <div

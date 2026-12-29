@@ -961,7 +961,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             white strip above the page (seen live 2026-09-24). */}
         {isDeck(a) ? null : <div className="px-6 pt-20 sm:pt-24"><ConfidentialBanner {...banner} brand={brand} /></div>}
         {page}
-        <ReaderWatch artifactId={id} endpoint="/api/reader/track" accent={brand.accent} />
+        <ReaderWatch artifactId={id} endpoint="/api/reader/track" accent={brand.accent} deck={isDeck(a)} />
       </BrandGround>
     )
   }
@@ -1392,6 +1392,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
       kind: perReader ? 'per-reader' : a.access ? 'gated' : a.password ? 'password' : 'public',
       owner: untracked || isAdmin(reader) || !!perReader?.owner,
       bot: bot ?? (ua !== undefined && isUnfurlAgent(ua)),
+      deck: isDeck(a) || !!a.slides,
       reader: a.access ? reader : null,
       recipient: perReader ? { rid: perReader.rid, label: perReader.label } : null,
     })
@@ -1939,7 +1940,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     for (const [k, v] of Object.entries(sp)) query[k] = Array.isArray(v) ? v[0] : v
     const recipients: Pick<RecipientsStore, 'get' | 'views'> = config.recipients ?? { get: async () => null, views: async () => [] }
     const [data, items] = await Promise.all([
-      fetchSends({ site: siteUrl, pagePrefix: prefix, quietDays: config.ownerQuietDays ?? 3 }, { pages: store, recipients, state: config.state ?? null }),
+      fetchSends({ site: siteUrl, pagePrefix: prefix, quietDays: config.ownerQuietDays ?? 3 }, { pages: store, recipients, state: config.state ?? null }, undefined, { page: query.p, person: query.who }),
       Promise.all(ARTIFACT_KINDS.map(async (k) => (await store.list!(k)).map((p) => ({ ...p, kind: k })))),
     ])
     const pages: HubPage[] = await Promise.all(items.flat().map(async (p) => {
@@ -1952,7 +1953,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         <div className="mx-auto flex min-h-screen max-w-6xl flex-col pt-20">
           <ArtifactsTile data={data} query={query} title={`${owner}'s pages`} theme={themeFromPageVars(pack.type.display)} pages={pages}
             basePath="/" homeHref="/" notFound={notFound}
-            back={(href) => (href === '/' && !query.p && !query.who ? null : <a data-back href={href} className="mb-2 inline-block text-sm underline" style={{ color: 'var(--a-muted)' }}>Back</a>)} />
+            back={(href) => (href === '/' && !query.p && !query.who ? null : <a data-back href={href} className={`mb-2 text-sm underline ${query.p && data.decks?.[query.p] ? 'inline-flex min-h-11 min-w-11 items-center' : 'inline-block'}`} style={{ color: 'var(--a-muted)' }}>Back</a>)} />
         </div>
       </BrandGround>
     )

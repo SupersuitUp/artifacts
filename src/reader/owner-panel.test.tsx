@@ -37,10 +37,10 @@ const VERSIONS = { id: ID, current: 2, versions: [{ version: 2, at: '2026-11-03T
 let root: Root | null = null
 let host: HTMLElement | null = null
 let fetchMock: ReturnType<typeof vi.fn>
-function stubFetch() {
+function stubFetch(views: unknown = VIEWS) {
   fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
-    const body = url.endsWith('/views') ? VIEWS : url.endsWith('/versions') ? VERSIONS : url.endsWith('/recipients') ? { ...LISTING, added: method === 'POST' ? [{ rid: 'ada000000001', label: 'Ada', url: `${view.url}?r=ada000000001.0123456789abcdef` }] : undefined } : { ok: true }
+    const body = url.endsWith('/views') ? views : url.endsWith('/versions') ? VERSIONS : url.endsWith('/recipients') ? { ...LISTING, added: method === 'POST' ? [{ rid: 'ada000000001', label: 'Ada', url: `${view.url}?r=ada000000001.0123456789abcdef` }] : undefined } : { ok: true }
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -173,5 +173,34 @@ describe('Owner view in the page menu', () => {
     await openPanel()
     expect(q('[data-owner-action="add"]')).toBeNull()
     expect(q('[data-owner-action="expires"]')).toBeNull()
+  })
+})
+
+describe('Owner view on a deck', () => {
+  const place = (p: string, slide: number, title: string, more = {}) => ({ place: p, slide, kind: p.includes('/') ? 'claim' : 'slide', title, seconds: 12, live: 0, tapped: 0, readers: 1, ...more })
+  const rows = [place('cover', 1, 'The Paper'), place('why', 2, 'Why'), place('why/learns', 2, 'learns from you', { tapped: 1 })]
+  const DECK_VIEWS = {
+    ...VIEWS, recipients: [{ ...VIEWS.recipients[0], deck: { rows, furthest: 2, of: 3, last: { place: 'why', slide: 2, title: 'Why' }, reachedEnd: false } }, VIEWS.recipients[1]],
+    deck: { slides: [{ id: 'cover', n: 1, title: 'The Paper' }, { id: 'why', n: 2, title: 'Why' }, { id: 'ask', n: 3, title: 'Ask us' }], everyone: { rows: rows.map((r) => ({ ...r, lastSeenHere: r.place === 'why' ? 1 : 0 })), reachedEnd: 0, opened: 1 } },
+  }
+  it('shows who read which slide, and still copies and shuts each reader\'s link', async () => {
+    stubFetch(DECK_VIEWS)
+    await mount(props)
+    await openPanel()
+    expect(q('[data-slide-row="why"]')!.textContent).toContain('1 last seen here')
+    expect(q('[data-claim-row="why/learns"]')!.textContent).toContain('learns from you')
+    expect(q('[data-reader="Kim"] [data-deck-line]')!.textContent).toBe('Last seen on slide 2')
+    expect(q('[data-reader="Lee"]')!.textContent).toContain('Not opened')
+    expect(q('[data-reader="Kim"]')!.textContent).toContain('Ship it.')
+    for (const b of document.querySelectorAll<HTMLElement>('[data-owner-panel] button, [data-owner-panel] summary, [data-owner-panel] input')) expect(parseInt(b.style.minHeight), b.outerHTML).toBeGreaterThanOrEqual(44)
+    await click('[data-reader="Kim"] [data-owner-action="revoke"]')
+    expect(call().body).toEqual({ revoke: ['kim000000001'] })
+  })
+  it('an ordinary page has none of it', async () => {
+    stubFetch()
+    await mount(props)
+    await openPanel()
+    expect(q('[data-deck-numbers], [data-strip], [data-deck-line], [data-owner-panel] details')).toBeNull()
+    expect(q('[data-owner-action="copy"]')!.style.minHeight).toBe('')
   })
 })

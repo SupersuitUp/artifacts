@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { RID_RE, usableSecret, beatKey, isUnfurlAgent, ridLink, ridCookieName, verifyRenderToken, verifyRid } from '../artifacts/recipients.js'
 import { GRANT_COOKIE, signInUrl, verifyGrant } from '../artifacts/reader.js'
 import { perReaderGate, privateNamesIn } from './per-reader.js'
+import { deckNumbersOf, deckVersions } from '../artifacts/deck-summary.js'
 import { LEGACY_KEY, summarizeViews, type DeckBeat, type ForwardedBy, type Provenance, type RecipientsStore } from '../artifacts/recipients-store.js'
 import { COMMENTS_SLOT } from '../artifacts/comments.js'
 import { CTA_ID, ctasIn, outcomeThresholds, type OutcomeThresholds } from '../artifacts/goal.js'
@@ -299,7 +300,8 @@ export function createRecipientsRoutes(given: RecipientsRoutesCtx) {
     }
     return json({ ...(await listing(id)), added, revoked, windowed, sent: marked })
   }
-  /** GET /api/artifacts/<id>/views: one line per reader, with their comments (publish key). */
+  /** GET /api/artifacts/<id>/views: one line per reader, with their comments (publish key). On a deck each line
+   *  has what that reader read by slide and by claim, and `deck` is its slides and everyone together. */
   async function VIEWS(req: NextRequest, { params }: Params) {
     const { id } = await params
     const refused = gate(req)
@@ -314,7 +316,10 @@ export function createRecipientsRoutes(given: RecipientsRoutesCtx) {
     const q = req.nextUrl.searchParams.get('readSeconds')
     const thresholds = outcomeThresholds({ ...ctx.outcomes, ...(q !== null && /^\d{1,6}$/.test(q) ? { readSeconds: Number(q) } : {}) })
     const goal = a.goal ?? 'read'
-    return json({ id, expireAt: rec.expireAt, keep: rec.keep, goal, thresholds, recipients: summarizeViews(rec, await ctx.recipients.views(id), comments, { goal, thresholds }) })
+    const views = await ctx.recipients.views(id)
+    const deck = a.format === 'deck' ? await deckVersions(a, views, ctx.store.version && ((n) => ctx.store.version!(id, n))) : undefined
+    const recipients = summarizeViews(rec, views, comments, { goal, thresholds, deck })
+    return json({ id, expireAt: rec.expireAt, keep: rec.keep, goal, thresholds, recipients, ...(deck ? { deck: deckNumbersOf(deck.versions.get(deck.current)!, recipients) } : {}) })
   }
   /** Reader text goes with the page: every comment and answer on it, whoever wrote it. */
   async function clearReaderText(id: string) {
