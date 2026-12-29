@@ -483,8 +483,11 @@ for (const name of opts.hub ? [] : opts.browser.split(',')) {
       await look.keyboard.press('Escape')
       await look.evaluate(() => { localStorage.setItem('artifact_questions:abcd2345', JSON.stringify([
         { id: 'a', at: '', place: 'what', slide: 2, title: '', text: 'Does it work without the internet?', sent: true, version: 8, whose: 'ana' }, { id: 'b', at: '', place: 'what/knows', slide: 2, title: '', claim: 'AI that knows you', text: 'Who keeps the list of what was paid, and can Ben see it?', sent: true, version: 8, whose: 'ana' }, { id: 'c', at: '', place: 'stop', slide: 3, title: '', text: 'What happens when we stop?', sent: true, version: 8, whose: 'ana' }])) })
+      // The step back of the box that just closed may still be on its way, and it stops whatever starts then.
+      const last = `http://deck.test/talk-${mode}-on#stop`
+      await look.waitForTimeout(500)
       await look.goto('about:blank')
-      await look.goto(`http://deck.test/talk-${mode}-on#stop`)
+      await look.goto(last).catch(() => look.goto(last))
       await look.waitForSelector('#stop [data-deck-asked]')
       await look.waitForTimeout(500)
       await picture(look, `${w}-last-${mode}`)
