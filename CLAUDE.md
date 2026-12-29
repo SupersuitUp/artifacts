@@ -116,6 +116,7 @@ trace carries the font, then `next start`s it and fetches a page, a share card a
 Unit tests were green through both defects below; only the fixture caught them. A green run removes
 the fixture's build; `npm run test:packed -- --keep` leaves it, and `npm run serve:packed [-- <port>]`
 leaves it and serves it (port 3000 by default) to check a change in a real browser.
+Keep `test/fixture/package.json`: without a name of its own the fixture loads this checkout, and a broken tarball passes.
 
 `PLAYWRIGHT_CORE=<an installed playwright-core> npm run test:deck` looks at a deck
 (`scripts/fixtures/deck.md`) in Chromium and WebKit: words on a white cover, tables and widgets on a

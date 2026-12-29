@@ -10,7 +10,8 @@
 //     reaches the deploy through a host's `outputFileTracingIncludes`.
 //
 // So: pack, unpack into test/fixture/node_modules/@supersuit/artifacts (peers resolve from this
-// repo's node_modules, as they would from a host's), `next build` the fixture, check the trace
+// repo's node_modules, as they would from a host's; the fixture has a
+// package.json with another name, or the name would mean this checkout), `next build` the fixture, check the trace
 // carries the font, then `next start` it and fetch a page, a share card and a route handler.
 // A green run removes the fixture's build; `--keep` leaves it, and `--serve [port]` (npm run
 // serve:packed) leaves it and serves it for a real browser (scripts/packed-options.mjs).
