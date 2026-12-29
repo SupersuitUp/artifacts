@@ -208,6 +208,14 @@ describe('the words of a claim', () => {
     expect(words.slice(0, 2).map((w) => [w.textContent, w.dataset.said])).toEqual([[mark, undefined], [word, undefined]])
     expect(words[1].closest('a.artifact-claim')).toBeTruthy()
   })
+  it('typed against the end of a word are one word with it, as they are narrated', () => {
+    const md = `It is "un[believable][^a]" now.${PAGE}`
+    const el = document.createElement('div')
+    el.innerHTML = draw(md)
+    const words = wrapWords(el).map((w) => normalizeWord(w.dataset.said ?? w.textContent ?? ''))
+    expect(words).toEqual(['it', 'is', 'unbelievable', 'now'])
+    expect(words).toEqual(narrationTextFromMarkdown(md).split(/\s+/).map(normalizeWord))
+  })
   it('are narrated without their brackets, and a page with no claim is narrated as before', () => {
     expect(narrationTextFromMarkdown(`## It [ stays ][^a] {#x}\n\nIt [knows *you*][^a], [see [this][^a]](https://example.com).${PAGE}`)).toBe('It stays\nIt knows you, see this.')
     expect(narrationTextFromMarkdown('A [b][^1] \\[c\\][^a] [d] [e][^gone].\n\n[^1]: N\n\n[^a]: A\n')).toBe('A [b] [c] [d] [e][^gone].')

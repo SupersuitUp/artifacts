@@ -15,28 +15,45 @@ export const themeVarsOf = (el: Element): Record<string, string> => {
 }
 
 type Why = 'escape' | 'swipe' | 'outside'
-type Held = { sheet: HTMLElement; outside?: (target: Node) => boolean; close: (why: Why) => void }
+type Held = {
+  sheet: HTMLElement
+  outside?: (target: Node) => boolean
+  /** The event being handled when the sheet opened, if any. It opened the sheet, so it cannot close it. */
+  openedBy: Event | undefined
+  close: (why: Why) => void
+  release: () => void
+}
 
 /** The sheets that are open, the top one last. One pair of listeners asks only the top one, so one
  *  press never closes two. */
 const held: Held[] = []
+/** The top sheet. One that left the page without letting go is dropped here, or it would keep every
+ *  press from the sheet under it. */
+const topSheet = (): Held | undefined => {
+  for (const h of [...held]) if (!h.sheet.isConnected) h.release()
+  return held.at(-1)
+}
 const onKey = (e: KeyboardEvent) => {
-  if (e.key === 'Escape') held.at(-1)?.close('escape')
+  // A key held down repeats, and one press closes one sheet.
+  if (e.key !== 'Escape' || e.repeat) return
+  const top = topSheet()
+  if (top && top.openedBy !== e) top.close('escape')
 }
 const onDown = (e: PointerEvent) => {
-  const top = held.at(-1)
+  const top = topSheet()
   const target = e.target as Node
-  if (top && !top.sheet.contains(target) && top.outside?.(target) !== false) top.close('outside')
+  if (top && top.openedBy !== e && !top.sheet.contains(target) && top.outside?.(target) !== false) top.close('outside')
 }
 
+const CONTROL = 'a, button, input, [role="button"]'
 /** How far down a finger goes, in CSS pixels, before lifting it closes the sheet. */
 const SWIPE = 60
 
 /** Closing, for anything that opens over a page: Escape, a swipe down on `grip`, a press outside. Puts the
  *  keyboard focus back on `opener` without scrolling. Returns what to undo.
  *
- *  - Call it when the sheet opens. The sheet opened last is on top, and only that one answers Escape and
- *    a press outside.
+ *  - Call it when the sheet opens, once it is in the page. The sheet opened last is on top, and only
+ *    that one answers Escape, a press outside and a swipe.
  *  - It lets go by itself before it calls `onClose`, so `onClose` is called once. A sheet closed another
  *    way (its own X) calls what this returns, and gives the focus back itself.
  *  - After a press outside the focus goes back only when it was in the sheet: it belongs where the
@@ -50,8 +67,15 @@ export function holdSheet({ sheet, grip, opener, onClose, outside }: {
   outside?: (target: Node) => boolean
 }): () => void {
   let from: { x: number; y: number } | null = null
+  // Read when the press begins, before that same press closes a sheet that is over this one.
+  let onTop = true
+  const down = () => {
+    onTop = topSheet() === me
+  }
   const start = (e: TouchEvent) => {
-    from = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null
+    // A finger on a button in the grip is a tap. Stopping its small moves can lose the tap on an iPhone.
+    const control = (e.target as Element).closest(CONTROL)
+    from = e.touches.length === 1 && !control ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null
   }
   // The grip alone may stop the scroll, so the page behind stays still and the sheet's words still scroll.
   const move = (e: TouchEvent) => {
@@ -59,10 +83,10 @@ export function holdSheet({ sheet, grip, opener, onClose, outside }: {
   }
   const end = (e: TouchEvent) => {
     if (!from) return
-    const down = e.changedTouches[0].clientY - from.y
+    const fell = e.changedTouches[0].clientY - from.y
     const across = Math.abs(e.changedTouches[0].clientX - from.x)
     from = null
-    if (down >= SWIPE && down > across) close('swipe')
+    if (onTop && fell >= SWIPE && fell > across) close('swipe')
   }
   const cancel = () => {
     from = null
@@ -76,6 +100,7 @@ export function holdSheet({ sheet, grip, opener, onClose, outside }: {
       document.removeEventListener('keydown', onKey)
       document.removeEventListener('pointerdown', onDown)
     }
+    grip?.removeEventListener('pointerdown', down)
     grip?.removeEventListener('touchstart', start)
     grip?.removeEventListener('touchmove', move)
     grip?.removeEventListener('touchend', end)
@@ -87,13 +112,14 @@ export function holdSheet({ sheet, grip, opener, onClose, outside }: {
     onClose(why)
     if (back) opener?.focus({ preventScroll: true })
   }
-  const me: Held = { sheet, outside, close }
+  const me: Held = { sheet, outside, openedBy: window.event, close, release }
 
   if (!held.length) {
     document.addEventListener('keydown', onKey)
     document.addEventListener('pointerdown', onDown)
   }
   held.push(me)
+  grip?.addEventListener('pointerdown', down)
   grip?.addEventListener('touchstart', start, { passive: true })
   grip?.addEventListener('touchmove', move, { passive: false })
   grip?.addEventListener('touchend', end)

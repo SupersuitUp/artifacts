@@ -115,6 +115,32 @@ describe('holdSheet', () => {
     expect(touch('touchmove', s.grip, [90, 300], [210, 300]).defaultPrevented).toBe(false)
   })
 
+  it.each(['<button><i>X</i></button>', '<a href="#x"><i>X</i></a>', '<label><input></label>', '<b role="button"><i>X</i></b>'])('a finger that lands on %s in the grip is a tap, however it moves', (html) => {
+    const s = open()
+    const inner = el(html, s.grip).querySelector('i, input')!
+    expect(swipe(inner, 0, 4).defaultPrevented).toBe(false)
+    expect(swipe(inner, 0, 90).defaultPrevented).toBe(false)
+    expect(s.onClose).not.toHaveBeenCalled()
+  })
+  it('a held-down Escape is one press', () => {
+    const s = open()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, repeat: true }))
+    expect(s.onClose).not.toHaveBeenCalled()
+  })
+  it.each([['press', 'pointerdown'], ['key', 'keydown']])('the %s that opened it does not close it', (_, type) => {
+    const word = el('<span>Open</span>')
+    let s: ReturnType<typeof open> | undefined
+    // Another sheet is open, so the document already listens when the press gets there.
+    const under = open()
+    word.addEventListener(type, () => { s = open() }, { once: true })
+    const act = () => word.dispatchEvent(type === 'keydown' ? new KeyboardEvent(type, { key: 'Escape', bubbles: true }) : new MouseEvent(type, { bubbles: true }))
+    act()
+    expect(s!.onClose).not.toHaveBeenCalled()
+    expect(under.onClose).not.toHaveBeenCalled()
+    act()
+    expect(s!.onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('a press outside closes it, a press inside does not', () => {
     const s = open()
     press(s.body)
@@ -185,6 +211,23 @@ describe('two sheets, one over the other', () => {
     expect(over.onClose).toHaveBeenCalledTimes(1)
     expect(under.onClose).not.toHaveBeenCalled()
   })
+  it.each([['Escape', () => escape(), 'escape'], ['a press outside', () => press(document.body), 'outside']] as const)('one taken off the page without a word does not keep %s from the one under it', (_, act, why) => {
+    const [under, over] = [open(), open()]
+    over.sheet.remove()
+    act()
+    expect(over.onClose).not.toHaveBeenCalled()
+    expect(under.onClose.mock.calls).toEqual([[why]])
+  })
+  it('a swipe on the lower one closes only the top one, and scrolls nothing', () => {
+    const [under, over] = [open(), open()]
+    press(under.grip)
+    expect(swipe(under.grip, 0, 90).defaultPrevented).toBe(true)
+    expect(over.onClose.mock.calls).toEqual([['outside']])
+    expect(under.onClose).not.toHaveBeenCalled()
+    press(under.grip)
+    swipe(under.grip, 0, 90)
+    expect(under.onClose.mock.calls).toEqual([['swipe']])
+  })
   it('a sheet opened by the closing of another waits for the next press', () => {
     let next: ReturnType<typeof open> | undefined
     open({ onClose: () => { next = open() } })
@@ -213,6 +256,10 @@ describe('two sheets, one over the other', () => {
     tap()
     act(() => { press(document.body) })
     expect(definition()).toBeNull()
+    tap()
+    act(() => { press(claim.grip); swipe(claim.grip, 0, 90) })
+    expect(definition()).toBeNull()
+    expect(claim.onClose).not.toHaveBeenCalled()
     tap()
     tap()
     expect(definition()).toBeNull()
