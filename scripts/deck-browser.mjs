@@ -522,6 +522,9 @@ for (const name of opts.browser.split(',')) {
     await tab.context().close()
   }
 
+  // Chromium answers for a key once the frame that had the focus has. When Escape takes that frame away, the answer
+  // is sometimes never sent (about once in twelve). What the deck did is looked at all the same.
+  const escape = (tab) => Promise.race([tab.keyboard.press('Escape'), new Promise((r) => setTimeout(r, 3000))])
   /** A page that takes the keys: they come back to a presenter who never touched it, and stay with a reader who did. */
   const inFocus = async (at, w, height) => {
     const GRAB = { page: 'light-on', hash: '#web/grabs', slide: 'web', open: 'grabs' }
@@ -545,7 +548,7 @@ for (const name of opts.browser.split(',')) {
     await tab.waitForTimeout(13_000)
     // It tries again every 400 ms, and each time the keys are gone for a tenth of a second at most. A key can fall
     // in that time. The next one does not.
-    for (let i = 0; i < 4; i++) { await tab.keyboard.press('Escape'); await tab.waitForTimeout(150) }
+    for (let i = 0; i < 4; i++) { await escape(tab); await tab.waitForTimeout(150) }
     const counted = await tab.evaluate(() => window.__keys)
     // WebKit does not let such a page take them at all.
     if (!(counted.seen > 20 && (name === 'webkit' || counted.tries > 2))) faults.push(`it took them ${counted.tries} times in ${counted.seen} looks, so nothing was looked at`)
