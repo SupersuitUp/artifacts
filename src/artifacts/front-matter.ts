@@ -11,6 +11,8 @@ import { parseGoal, checkGoalAgainstBody, type ArtifactGoal } from './goal.js'
 import { parseLang, parseTranslations } from './language.js'
 import { parseFileBody, type FileBody } from './file-page.js'
 import { parseAsks, askcardIds, mergeAsksState, type AskData } from './asks.js'
+import { commentProblem, readerMarkdown } from './hidden-comments.js'
+import { deckProblems } from './deck.js'
 import { VOICE_ECARD_KEYS, parseVoiceEcard, type VoiceEcardSpec } from './voice-ecard.js'
 
 export type ArtifactMeta = {
@@ -19,6 +21,10 @@ export type ArtifactMeta = {
   /** The page kind. `document` (the default) is the read-along reader; `broadcast` is one message
    *  card sent to several people, each through their own link (0.37.0). */
   template: ArtifactKind
+  /** `format: deck`: the page is shown as slides, one for each of its largest headings (deck.ts). Only
+   *  on a document, and only on a host that turned decks on. Content, like `theme:`: a republish
+   *  without the line makes it an ordinary page again. */
+  format?: 'deck'
   /** A line under the title. Title, subtitle and summary are three separate fields; the summary
    *  is the teaser, and the unfurl carries the title and the summary. */
   subtitle?: string
@@ -147,7 +153,7 @@ export const MAX_TO_CHARS = 60
 /** A shelf's name: lowercase letters, digits and single hyphens, at most 32 characters. */
 export const SHELF_NAME = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,31}$/
 
-const KNOWN = new Set(['title', 'summary', 'subtitle', 'to', 'template', 'audience', 'cover', 'id', 'voice', 'narration', 'timings', 'narrationHash', 'password', 'access', 'state', 'theme', 'pack', 'toc', 'shelf', 'definitions', 'change', 'comments', 'comments_visible', 'links', 'media', 'comment_name', 'history', 'forward', 'goal', 'mark', 'lang', 'translations', 'file', 'asks', ...VOICE_ECARD_KEYS])
+const KNOWN = new Set(['title', 'summary', 'subtitle', 'to', 'template', 'format', 'audience', 'cover', 'id', 'voice', 'narration', 'timings', 'narrationHash', 'password', 'access', 'state', 'theme', 'pack', 'toc', 'shelf', 'definitions', 'change', 'comments', 'comments_visible', 'links', 'media', 'comment_name', 'history', 'forward', 'goal', 'mark', 'lang', 'translations', 'file', 'asks', ...VOICE_ECARD_KEYS])
 
 export function parseArtifactSource(
   text: string,
@@ -170,6 +176,11 @@ export function parseArtifactSource(
     title: String(d.title).trim(),
     summary: String(d.summary).trim(),
     template: template as ArtifactKind,
+  }
+  if (d.format !== undefined && d.format !== null) {
+    if (d.format !== 'deck') return { ok: false, error: 'format must be deck, or left out' }
+    if (meta.template !== 'document') return { ok: false, error: 'format: deck belongs to an ordinary page: drop template' }
+    meta.format = 'deck'
   }
   // A broadcast opens only through each person's own link: a door or a shared thread of comments
   // would make it something else, so those lines are refused in words rather than dropped.
@@ -267,8 +278,19 @@ export function parseArtifactSource(
     if (!g.ok) return { ok: false, error: g.error }
     meta.goal = g.goal
   }
+  // Errors name the line in the FILE: the body's lines are counted after the front matter's.
+  const offset = text.endsWith(content) ? (text.slice(0, text.length - content.length).match(/\n/g) ?? []).length : 0
+  const hidden = commentProblem(content)
+  if (hidden) return { ok: false, error: `line ${hidden.line + offset}: ${hidden.why}` }
+  if (meta.format === 'deck') {
+    const wrong = deckProblems(content, meta, offset)
+    if (wrong.length) return { ok: false, error: wrong.join(' ') }
+  }
+  // What a reader can press or answer is asked of the body the page draws. The media check below reads
+  // the body as written: a private file named in a comment still counts.
+  const drawn = readerMarkdown(content)
   {
-    const why = checkGoalAgainstBody(meta.goal, content)
+    const why = checkGoalAgainstBody(meta.goal, drawn)
     if (why) return { ok: false, error: why }
   }
   if (meta.goal === 'listen' && !meta.voiceEcard?.audio) return { ok: false, error: 'goal: listen needs a voice eCard with audio: (a play that reaches the last word is the listen)' }
@@ -316,7 +338,7 @@ export function parseArtifactSource(
     if (!r.ok) return { ok: false, error: r.error }
     if (r.asks.length) meta.asks = r.asks
   }
-  for (const id of askcardIds(content)) if (!meta.asks?.some((a) => a.id === id)) return { ok: false, error: `the askcard slot "${id}" names no ask in asks:` }
+  for (const id of askcardIds(drawn)) if (!meta.asks?.some((a) => a.id === id)) return { ok: false, error: `the askcard slot "${id}" names no ask in asks:` }
   if (meta.template === 'broadcast') {
     // Per-reader links are what a broadcast is, whatever the file says or leaves out.
     meta.links = 'per-reader'
@@ -342,9 +364,7 @@ export function parseArtifactSource(
   if (meta.asks && meta.links !== 'per-reader') return { ok: false, error: 'asks needs links: per-reader' }
   // Widgets declare their own slots, so a notes block (and a checklist with send) is merged into state: here, before the
   // page is stored, and the state API and the republish shape checks see it like any slot.
-  // Errors name the line in the FILE: the body's lines are counted after the front matter's.
-  const offset = text.endsWith(content) ? (text.slice(0, text.length - content.length).match(/\n/g) ?? []).length : 0
-  const w = scanWidgets(content, offset)
+  const w = scanWidgets(drawn, offset, meta)
   if (!w.ok) return { ok: false, error: w.error }
   const noted = mergeWidgetState(meta.state, w.notes)
   if (!noted.ok) return { ok: false, error: noted.error }

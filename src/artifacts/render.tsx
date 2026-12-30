@@ -11,11 +11,11 @@
 // A change to the markup this draws for every page changes the golden page in
 // src/routes/unchanged-default.test.tsx: rewrite it on purpose with WRITE_GOLDEN=1 (issue #11).
 import { FRAME_WORDS, frameWords } from './frame-words.js'
-import { Children, isValidElement, type ComponentType, type ReactElement, type ReactNode } from 'react'
+import { Children, cloneElement, isValidElement, type ComponentType, type ReactElement, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
-import { unified } from 'unified'
+import { unified, type Pluggable, type PluggableList } from 'unified'
 import type { Root, RootContent } from 'mdast'
 import type { FigureProps, SectionOutline, SectionProps } from '../brand/pack.js'
 import { blocksOf, checklistSyncs, checklistsOf, hasNotesWidget, headingsOf, type Heading } from './widgets.js'
@@ -23,10 +23,20 @@ import type { ChecklistBlock } from './checklist.js'
 import { HeadingNotes, NoteToggle, NotesEarlier, NotesProvider } from '../widgets/notes.js'
 import { Checklist } from '../widgets/checklist.js'
 import { AskFence, type AskCtx } from '../widgets/ask-card.js'
-import { embedSrc, isEmbedKind, parseEmbedFence, EMBED_KINDS, type EmbedKind } from './simulator.js'
+import { embedSrc, isEmbedKind, parseEmbedFence, type EmbedKind } from './simulator.js'
+import { readerMarkdown, WIDGET_FENCES } from './hidden-comments.js'
+import { placesOf, remarkNames, RESERVED_NAMES, type Place } from './deck.js'
+import { CLAIM_CSS, CLAIM_PAGES, remarkClaims } from './claims-remark.js'
+import { remarkSlides } from './slides-remark.js'
+import { deckComponents, type DeckPage } from './deck-view.js'
+import { CHAT_LANG, parseChatFence, type ChatLine } from './chat-block.js'
+import { PAGE_LANG, parsePageFence, WEB_PAGE_CSS, type PageBlock } from './page-block.js'
 import { EmbedFrame } from './embed-frame.js'
+import { FILM_SRC, filmTitleOf } from './captions.js'
+import { FilmCaptions } from '../reader/film-captions.js'
 import { VideoAutoplay } from '../reader/video-autoplay.js'
 import { CodeCopy } from '../reader/code-copy.js'
+import { WebPage } from '../reader/web-page.js'
 import { MediaViewer } from '../reader/media-viewer.js'
 import { DefinitionLayer } from '../reader/definition-layer.js'
 import { remarkDefinitions, type Definition } from './definitions.js'
@@ -114,7 +124,7 @@ export function artifactUrlTransform(url: string): string {
 /** `![alt](x.mp4)` plays as video: an animation that must stay smooth on a phone. Animated WebP
  *  is decoded frame by frame on the CPU and stuttered on an iPhone at 24fps (2026-09-27); video
  *  is decoded in hardware. */
-const VIDEO = /\.mp4(?:[?#].*)?$/i
+const VIDEO = FILM_SRC
 /** `![caption](x.mp3)` is a clip the reader plays: an annotated conversation, a voice note, a
  *  quote heard rather than read. Native controls, and `preload="none"` so a page of clips fetches
  *  nothing until one is pressed. The alt is its caption, shown above the player. */
@@ -129,6 +139,8 @@ const VIDEO_IN_MD = /\]\([^)\s]+\.mp4(?:[?#][^)]*)?\)/i
 // A fenced block, which `links` and `notes` fences are too; mounting for those costs one
 // no-op effect and is cheaper than parsing the markdown twice to find out.
 const CODE_IN_MD = /^```/m
+/** Its fence may open on the line of a list item, a quotation or a footnote. */
+const PAGE_IN_MD = /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t]|\[\^[^\]\s]+\]:)*(?:`{3,}|~{3,})[ \t]*page\b/m
 const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 // Written as markup, not JSX: React renders `muted` as a property and leaves it out of server
@@ -147,22 +159,19 @@ const firstFrame = (src: string) => (src.includes('#') ? src : `${src}#t=0.001`)
 // title card. Only an http(s) url or a path is taken (react-markdown's own url check, the
 // one every image on the page passes); anything else draws no poster. The publisher uploads a
 // local poster and rewrites its path, as it does the video's.
-const POSTER = /^poster:\s*(\S+)\s*$/i
-function posterOf(title: string | null | undefined): string | null {
-  const m = POSTER.exec(title ?? '')
-  if (!m || /^[a-z][a-z0-9+.-]*:/i.test(m[1]) && !/^https?:/i.test(m[1])) return null
-  const safe = defaultUrlTransform(m[1])
-  return safe ? safe : null
-}
-
-function InlineVideo({ src, label, title }: { src: string; label: string; title?: string | null }) {
+//
+// The same title names the film's captions, `captions:<url>`, before or after the poster (captions.ts).
+// Their text comes in `ArtifactMarkdown`'s `captions` and rides on the film as `data-captions`, for
+// FilmCaptions to make a track of. Without the text the film is drawn as if the title named none.
+function InlineVideo({ src, label, title, captions }: { src: string; label: string; title?: string | null; captions?: Record<string, string> }) {
   const name = escapeAttr(mediaName(src))
-  const p = posterOf(title)
+  const { poster: p, captions: from } = filmTitleOf(title)
   const poster = p ? ` poster="${escapeAttr(p)}"` : ''
+  const said = from && captions && Object.hasOwn(captions, from) ? ` data-captions="${escapeAttr(captions[from])}"` : ''
   // `sound:` in the alt is a moment to watch: controls and sound, started by the reader.
   const html = SOUND.test(label)
-    ? `<video src="${escapeAttr(p ? src : firstFrame(src))}"${poster} aria-label="${escapeAttr(label.replace(SOUND, ''))}" data-artifact-media="${name}" controls playsinline preload="metadata" class="block w-full"></video>`
-    : `<video src="${escapeAttr(src)}"${poster} aria-label="${escapeAttr(label)}" data-artifact-video data-artifact-media="${name}" muted loop playsinline preload="metadata" disablepictureinpicture class="block w-full"></video>`
+    ? `<video src="${escapeAttr(p ? src : firstFrame(src))}"${poster}${said} aria-label="${escapeAttr(label.replace(SOUND, ''))}" data-artifact-media="${name}" controls playsinline preload="metadata" class="block w-full"></video>`
+    : `<video src="${escapeAttr(src)}"${poster}${said} aria-label="${escapeAttr(label)}" data-artifact-video data-artifact-media="${name}" muted loop playsinline preload="metadata" disablepictureinpicture class="block w-full"></video>`
   return <span className="my-6 block overflow-hidden rounded-lg border border-[color:var(--a-line)]" dangerouslySetInnerHTML={{ __html: html }} />
 }
 
@@ -181,7 +190,7 @@ type SimulatorCtx = { embed: string }
 /** The host's embed page for each embed kind it serves (ArtifactMarkdown `embeds`). */
 export type EmbedCtx = Partial<Record<EmbedKind, SimulatorCtx>>
 /** Fences that draw something other than code, so `pre` must not wrap them. */
-const OWN_BLOCK = new RegExp(`language-(links|notes|checklist|askcard|transcript|${EMBED_KINDS.join('|')})\\b`)
+const OWN_BLOCK = new RegExp(`language-(${WIDGET_FENCES.join('|')})\\b`)
 
 // A session demo on a wide screen is wider than the reading column, so the device it draws (a
 // laptop, or a phone beside what was made) has room: up to 64rem, centred on the column, and clear
@@ -215,8 +224,37 @@ function EmbedFence({ kind, source, ctx }: { kind: EmbedKind; source: string; ct
   )
 }
 
+/** The lines of a ```chat block. Null when it holds something else: a page published before this block
+ *  existed may show code under that name. */
+function chatOf(source: string): ChatLine[] | null {
+  const r = parseChatFence(source.replace(/\n$/, ''), 0)
+  return r.ok ? r.lines : null
+}
+
+/** What a ```page block holds, or null when it is something else, as for a chat. A private picture that
+ *  this host signed no address for is left out. */
+function webPageOf(source: string, ownHost?: string): PageBlock | null {
+  const r = parsePageFence(source.replace(/\n$/, ''), 0, ownHost)
+  if (!r.ok) return null
+  const { picture } = r.block
+  return { ...r.block, picture: picture && !/^(?:#|private:)/i.test(picture) ? picture : null }
+}
+
+function ChatBubbles({ lines }: { lines: ChatLine[] }) {
+  return (
+    <div className="chat my-6 grid gap-3" data-nospeak>
+      {lines.map((l, i) => (
+        <p key={i} className={l.me
+          ? 'me max-w-[84%] justify-self-end rounded-2xl bg-[color:var(--a-accent)] px-4 py-2 text-[color:var(--a-on-accent)]'
+          : 'max-w-[84%] justify-self-start rounded-2xl border border-[color:var(--a-line)] bg-[color:var(--a-surface)] px-4 py-2 text-[color:var(--a-strong)]'}>{l.text}</p>
+      ))}
+    </div>
+  )
+}
+
 /** `data-block` for a top-level block: the id a region comment is pinned to (widgets.blocksOf). */
 type BlockAttr = (node: Positioned) => { 'data-block'?: string }
+const DECK_MARKS = [['dataOwn', 'data-own'], ['dataTasks', 'data-tasks'], ['dataHeadings', 'data-headings']] as const
 
 /** A pack's figure resolver (BrandPack.figure). */
 export type FigureFor = (src: string, alt: string) => ComponentType<FigureProps> | undefined
@@ -274,6 +312,26 @@ function ChecklistFence({ line, ctx }: { line: number; ctx: ChecklistCtx }) {
   )
 }
 
+/** Did our own plugin put this property on the node? No page can: raw HTML is escaped. */
+const propOf = (node: unknown, name: string) => (node as HastLike | undefined)?.properties?.[name]
+const holdsClaim = (node: unknown): boolean => propOf(node, 'dataClaim') !== undefined || !!(node as HastLike | undefined)?.children?.some(holdsClaim)
+
+/** A callout's children without its `[!note]`, which opens their first text. */
+function withoutLabel(children: ReactNode): ReactNode {
+  let done = false
+  const strip = (n: ReactNode): ReactNode => {
+    if (done) return n
+    if (typeof n === 'string') {
+      if (!n.trim()) return n
+      done = true
+      return n.replace(CALLOUT, '')
+    }
+    if (Array.isArray(n)) return n.map(strip)
+    return isValidElement<{ children?: ReactNode }>(n) ? cloneElement(n, undefined, strip(n.props.children)) : n
+  }
+  return strip(children)
+}
+
 /** A blockquote, or a `> [!note]` / `> [!warning]` callout labelled in the page's language. */
 function quoteComponent(block: BlockAttr, labels: { note: string; warning: string } = FRAME_WORDS.en.callout): Components['blockquote'] {
   return function Quote({ node, children }) {
@@ -298,13 +356,16 @@ function quoteComponent(block: BlockAttr, labels: { note: string; warning: strin
         <span data-nospeak className="block text-[11px] uppercase tracking-[0.2em]" style={{ color: GOLD }}>
           {labels[kind]}
         </span>
-        <p className="mt-1 text-[color:var(--a-strong)]">{body}</p>
+        {/* A callout is drawn as plain words, except that a claim in one must still open. */}
+        {holdsClaim(node)
+          ? <div className="mt-1 text-[color:var(--a-strong)]">{withoutLabel(children)}</div>
+          : <p className="mt-1 text-[color:var(--a-strong)]">{body}</p>}
       </aside>
     )
   }
 }
 
-function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: ChecklistCtx, embeds?: EmbedCtx, voiceNotes?: VoiceNoteBlock[], asks?: AskCtx): Components {
+function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: ChecklistCtx, embeds?: EmbedCtx, voiceNotes?: VoiceNoteBlock[], asks?: AskCtx, captions?: Record<string, string>, ownHost?: string): Components {
   return {
   // A voice note (remarkVoiceNotes): the audio line and its transcript, drawn as one keepsake.
   div: ({ node, ...props }) => {
@@ -315,6 +376,7 @@ function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: Check
     return <VoiceNote src={artifactUrlTransform(v.src)} label={v.label} media={mediaName(v.src)} paragraphs={v.paragraphs} kind={v.kind} block={block(node) as Record<string, string>} />
   },
   p: ({ node, children }) => {
+    if (propOf(node, 'dataClaimWords') !== undefined) return <p data-claim-words="">{children}</p>
     // An image alone in its paragraph that the pack draws itself replaces the paragraph, so the
     // pack's figure may hold block content (a <p> cannot) and still carry the comment anchor.
     const img = figure ? soleImage(node) : null
@@ -350,7 +412,7 @@ function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: Check
       )
     }
     return typeof src === 'string' && VIDEO.test(src) ? (
-      <InlineVideo src={src} label={alt ?? ''} title={title} />
+      <InlineVideo src={src} label={alt ?? ''} title={title} captions={captions} />
     ) : typeof src === 'string' && AUDIO.test(src) ? (
       <InlineAudio src={src} label={alt ?? ''} />
     ) : (
@@ -358,7 +420,10 @@ function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: Check
       <img data-artifact-image src={typeof src === 'string' ? src : undefined} alt={alt ?? ''} className="my-6 w-full rounded-lg border border-[color:var(--a-line)]" />
     )
   },
-  a: ({ href, children, title }) => {
+  a: ({ node, ...props }) => {
+    // A claim (remarkClaims) opens its page here, never a tab, and so does the way back.
+    if (propOf(node, 'dataClaim') !== undefined || propOf(node, 'dataClaimBack') !== undefined) return <a {...props} />
+    const { href, children, title } = props
     // A link titled `cta:<id>` is a CTA (issue #12): the page records a press of it for a
     // per-reader link, and the title, which is markup for this, is never shown.
     const cta = ctaOf(title)
@@ -392,6 +457,10 @@ function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: Check
     if (lang === 'notes') return null
     // A transcript not under an audio line draws nothing (publish refuses one; an old page may hold it).
     if (lang === TRANSCRIPT_LANG) return null
+    const chat = lang === CHAT_LANG ? chatOf(textOf(children)) : null
+    if (chat) return <ChatBubbles lines={chat} />
+    const page = lang === PAGE_LANG ? webPageOf(textOf(children), ownHost) : null
+    if (page) return <WebPage block={page} />
     if (isEmbedKind(lang)) return <EmbedFence kind={lang} source={textOf(children)} ctx={embeds?.[lang]} />
     if (!className) {
       return <code className="rounded bg-[color:var(--a-surface-strong)] px-1.5 py-0.5 text-[0.9em] text-[color:var(--a-strong)]">{children}</code>
@@ -402,7 +471,7 @@ function baseComponents(block: BlockAttr, figure?: FigureFor, checklists?: Check
     // A links fence renders its own block; do not wrap it in <pre>.
     const inner = Array.isArray(children) ? children[0] : children
     const cls = (inner as { props?: { className?: string } })?.props?.className ?? ''
-    if (OWN_BLOCK.test(cls)) return <>{children}</>
+    if (OWN_BLOCK.test(cls) && !(/language-chat\b/.test(cls) && !chatOf(textOf(inner))) && !(/language-page\b/.test(cls) && !webPageOf(textOf(inner)))) return <>{children}</>
     return (
       <pre
         {...block(node)}
@@ -434,7 +503,7 @@ const HEADING_CLASS: Record<number, string> = {
 
 /** Components for any page: every heading gets its slug as an id, the one headingsOf derived,
  *  so a contents link and a note both land on it. */
-function pageComponents(headings: Heading[], block: BlockAttr, figure?: FigureFor, checklists?: ChecklistCtx, embeds?: EmbedCtx, voiceNotes?: VoiceNoteBlock[], asks?: AskCtx): Components {
+function pageComponents(headings: Heading[], block: BlockAttr, figure?: FigureFor, checklists?: ChecklistCtx, embeds?: EmbedCtx, voiceNotes?: VoiceNoteBlock[], asks?: AskCtx, captions?: Record<string, string>, ownHost?: string): Components {
   const byLine = new Map(headings.map((h) => [h.line, h]))
   const heading = (depth: 1 | 2 | 3 | 4 | 5 | 6): Components['h1'] =>
     function Heading({ node, children }) {
@@ -442,14 +511,14 @@ function pageComponents(headings: Heading[], block: BlockAttr, figure?: FigureFo
       const h = byLine.get(node?.position?.start.line ?? -1)
       return <Tag id={h?.slug} {...block(node)} className={HEADING_CLASS[depth]}>{children}</Tag>
     }
-  return { ...baseComponents(block, figure, checklists, embeds, voiceNotes, asks), h1: heading(1), h2: heading(2), h3: heading(3), h4: heading(4), h5: heading(5), h6: heading(6) }
+  return { ...baseComponents(block, figure, checklists, embeds, voiceNotes, asks, captions, ownHost), h1: heading(1), h2: heading(2), h3: heading(3), h4: heading(4), h5: heading(5), h6: heading(6) }
 }
 
 /** Components for a page with a notes block: every heading gets its slug as an id, a note
  *  control, and its notes after it. The heading is found by its source line, so the slug is the
  *  one headingsOf derived, the same one a note stores. */
-function notesComponents(headings: Heading[], block: BlockAttr, figure?: FigureFor, checklists?: ChecklistCtx, embeds?: EmbedCtx, voiceNotes?: VoiceNoteBlock[], asks?: AskCtx): Components {
-  const components = baseComponents(block, figure, checklists, embeds, voiceNotes, asks)
+function notesComponents(headings: Heading[], block: BlockAttr, figure?: FigureFor, checklists?: ChecklistCtx, embeds?: EmbedCtx, voiceNotes?: VoiceNoteBlock[], asks?: AskCtx, captions?: Record<string, string>, ownHost?: string): Components {
+  const components = baseComponents(block, figure, checklists, embeds, voiceNotes, asks, captions, ownHost)
   const byLine = new Map(headings.map((h) => [h.line, h]))
   const heading = (depth: 1 | 2 | 3 | 4 | 5 | 6): Components['h1'] =>
     function NotedHeading({ node, children }) {
@@ -503,7 +572,7 @@ function remarkSections(depth: number) {
         body = { children: [] }
         const b = { type: 'artifactSectionBody', data: { hName: 'div', hProperties: { dataArtifactSectionBody: '' } }, children: body.children }
         out.push({ type: 'artifactSection', data: { hName: 'section', hProperties: { dataArtifactSection: String(i++) } }, children: [n, b] } as unknown as RootContent)
-      } else if (body) body.children.push(n)
+      } else if (body && (n.type as string) !== CLAIM_PAGES) body.children.push(n)
       else out.push(n)
     }
     tree.children = out
@@ -512,6 +581,7 @@ function remarkSections(depth: number) {
 
 function sectionComponent(Section: ComponentType<SectionProps>, outline: SectionOutline[], block: BlockAttr): Components['section'] {
   return function ArtifactSection({ node, children }) {
+    if (propOf(node, 'dataClaimPages') !== undefined) return <section data-claim-pages="" data-nospeak="" aria-label={String(propOf(node, 'ariaLabel'))}>{children}</section>
     const i = Number((node?.properties as Record<string, unknown> | undefined)?.dataArtifactSection)
     const o = outline[i]
     // Not one of ours (a raw <section> never reaches here: raw HTML is escaped).
@@ -551,7 +621,7 @@ const DEFINED_TERM_CSS =
 /** `notes` turns on the notes widget, for a host that keeps answers; it draws only when the
  *  page carries a ```notes block. */
 export function ArtifactMarkdown({
-  markdown,
+  markdown: written,
   notes,
   checklist,
   definitions,
@@ -561,7 +631,12 @@ export function ArtifactMarkdown({
   messages,
   embeds: hosted,
   asks,
+  captions,
+  ownHost,
   lang,
+  format,
+  places: listed,
+  deck,
 }: {
   markdown: string
   /** The page a ```checklist keeps its ticks under, and whether its Send can reach the owner
@@ -586,37 +661,77 @@ export function ArtifactMarkdown({
   embeds?: EmbedCtx
   /** The questions this page asks its reader, for ```askcard blocks. Without it a block draws nothing. */
   asks?: AskCtx
+  /** The text of the films' captions, by the address their title names (`readCaptions`). */
+  captions?: Record<string, string>
+  /** This hub's own host name. A ```page block of it is shown as its picture, never live. */
+  ownHost?: string
   /** The page's `lang:`: host-drawn words (a callout's label) follow it. */
   lang?: string
+  /** The page's `format:`, on a host that shows decks. */
+  format?: 'deck'
+  /** The page's places (`placesOf`), when the caller already has them: reading them is slow on a long
+   *  page. Without them a page that can hold a claim is read here. */
+  places?: Place[]
+  /** Draws the body as a deck's slides, for `DeckView` to hold, with this page's title, summary and
+   *  picture on the first. `over` is drawn there too, before the title, and `under` after the summary. */
+  deck?: Omit<DeckPage, 'id'> & { over?: ReactNode; under?: ReactNode }
 }) {
+  // The one door every body is drawn through, so no caller can print the writer's comments.
+  const markdown = readerMarkdown(written)
   const on = !!notes && hasNotesWidget(markdown)
   const embeds: EmbedCtx = { ...hosted, ...(simulator ? { simulator } : {}), ...(messages ? { messages } : {}) }
-  const headings = headingsOf(markdown)
-  const blocks = blocksOf(markdown)
+  // `][^` is in every claim, so a page without it never pays for the list. The cover's title is not drawn here.
+  const places = deck || /\]\[\^/.test(markdown) ? listed ?? placesOf(written, { title: deck?.title ?? '' }) : []
+  const claims = places.some((p) => p.claims.length > 0)
+  // A slide's address is its section's, so nothing else on a deck may have it.
+  const headings = headingsOf(markdown, { format }).filter((h) => !deck || !(RESERVED_NAMES.includes(h.slug) || places.some((p) => p.id === h.slug)))
+  // A deck takes no comments on its blocks.
+  const blocks = deck ? null : blocksOf(markdown)
   const block: BlockAttr = (node) => {
-    const id = blocks.get(node?.position?.start.offset ?? -1)
+    // What a deck knows of its own words (slides-remark.ts), for its type and its tables.
+    if (deck) return Object.fromEntries(DECK_MARKS.filter(([prop]) => propOf(node, prop) !== undefined).map(([, attr]) => [attr, '']))
+    const id = blocks?.get(node?.position?.start.offset ?? -1)
     return id ? { 'data-block': id } : {}
   }
   const defined = definitions?.length ? definitions : null
-  const outline = Section ? sectionOutline(markdown, headings) : []
+  const outline = Section && !deck ? sectionOutline(markdown, headings) : []
   // Voice notes first, so a section groups the note node the pair became.
   const voiceNotes: VoiceNoteBlock[] = []
-  const voiced = /^ {0,3}(`{3,}|~{3,})\s*transcript\b/m.test(markdown)
-  const plugins = [remarkGfm, remarkLetterBreaks, ...(voiced ? [remarkVoiceNotes(voiceNotes)] : []), ...(defined ? [remarkDefinitions(defined)] : []), ...(outline.length ? [remarkSections(outline[0].depth)] : [])]
-  const lists = /^ {0,3}(`{3,}|~{3,})\s*checklist\b/m.test(markdown) ? checklistsOf(markdown) : null
+  // The blocks in a claim's page are indented, so there the tree is asked and not the text.
+  const voiced = claims || /^ {0,3}(`{3,}|~{3,})\s*transcript\b/m.test(markdown)
+  const plugins: PluggableList = [remarkGfm, ...(claims ? [[remarkClaims, { places, format, lang }] as Pluggable] : []), remarkNames, remarkLetterBreaks, ...(voiced ? [remarkVoiceNotes(voiceNotes)] : []), ...(defined ? [remarkDefinitions(defined)] : []), ...(outline.length ? [remarkSections(outline[0].depth)] : []), ...(deck ? [[remarkSlides, { places }] as Pluggable] : [])]
+  const lists = claims || /^ {0,3}(`{3,}|~{3,})\s*checklist\b/m.test(markdown) ? checklistsOf(markdown) : null
   const checklists: ChecklistCtx | undefined = lists
     // `send` from the host means it keeps answers and the page declared the `checklist` slot; on a
     // page whose checklists sync, that same slot is the shared set, so it turns sync on instead.
     ? { byLine: lists, artifactId: checklist?.artifactId, send: !!checklist?.send, sync: !!checklist?.send && checklistSyncs(lists.values()), owner: checklist?.owner, accent: checklist?.accent }
     : undefined
-  const components = on ? notesComponents(headings, block, figure, checklists, embeds, voiceNotes, asks) : pageComponents(headings, block, figure, checklists, embeds, voiceNotes, asks)
+  const components = on ? notesComponents(headings, block, figure, checklists, embeds, voiceNotes, asks, captions, ownHost) : pageComponents(headings, block, figure, checklists, embeds, voiceNotes, asks, captions, ownHost)
   components.blockquote = quoteComponent(block, frameWords(lang).callout)
   if (outline.length) components.section = sectionComponent(Section!, outline, block)
   const body = (
-    <ReactMarkdown remarkPlugins={plugins} components={components} urlTransform={artifactUrlTransform}>
+    <ReactMarkdown remarkPlugins={plugins} components={deck ? deckComponents(components, deck, deck) : components} urlTransform={artifactUrlTransform}>
       {markdown}
     </ReactMarkdown>
   )
+  const extras = (
+    <>
+      {VIDEO_IN_MD.test(markdown) ? <VideoAutoplay /> : null}
+      {captions && Object.keys(captions).length ? <FilmCaptions lang={lang} /> : null}
+      {CODE_IN_MD.test(markdown) || (claims && /^[ \t]+(`{3}|~{3})/m.test(markdown)) ? <CodeCopy /> : null}
+      <MediaViewer />
+      {claims ? <style>{CLAIM_CSS}</style> : null}
+      {PAGE_IN_MD.test(markdown) ? <style dangerouslySetInnerHTML={{ __html: WEB_PAGE_CSS }} /> : null}
+      {defined ? (
+        <>
+          <style>{DEFINED_TERM_CSS}</style>
+          <DefinitionLayer />
+        </>
+      ) : null}
+    </>
+  )
+  // A deck's stage and pages stand side by side in the room that holds them.
+  if (deck) return <>{body}{extras}</>
   return (
     // break-words: a bare URL in prose is one unbreakable word and pushed phones 7px sideways (2026-09-26).
     <div className="break-words text-[17px] text-[color:var(--a-body)]">
@@ -625,15 +740,7 @@ export function ArtifactMarkdown({
           {body}
         </NotesProvider>
       ) : body}
-      {VIDEO_IN_MD.test(markdown) ? <VideoAutoplay /> : null}
-      {CODE_IN_MD.test(markdown) ? <CodeCopy /> : null}
-      <MediaViewer />
-      {defined ? (
-        <>
-          <style>{DEFINED_TERM_CSS}</style>
-          <DefinitionLayer />
-        </>
-      ) : null}
+      {extras}
     </div>
   )
 }

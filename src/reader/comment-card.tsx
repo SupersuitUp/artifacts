@@ -9,6 +9,7 @@
 // you speak, then the host's transcript when the recording stops, unless you have edited the box
 // since, in which case your words win. With neither, the memo is kept and the box stays empty.
 import { useRef, useState, type FormEvent } from 'react'
+import { NAME_KEY, recallName, rememberName } from './comment-name.js'
 import { NO_ZOOM_FONT } from './no-zoom.js'
 import { MAX_COMMENT_CHARS, MAX_COMMENT_NAME_CHARS, type CommentValue, type CommentsMode } from '../artifacts/comments.js'
 import { VoiceRecorder, type VoiceHost, type VoiceMemo, type VoiceScope } from './voice-recorder.js'
@@ -29,10 +30,7 @@ export function warningLine(ownerName: string, mode: CommentsMode, closed = fals
  *  for a comment the owner will read (supersuit-artifacts#18). */
 export const PRIVATE_NOTE_LABEL = 'Private note, only you'
 export const DEVICE_LINE = 'Saved on this device. Sign in to keep it everywhere.'
-/** Where a reader's declared name is remembered, so their next comment is already signed. */
-export const NAME_KEY = 'artifacts:comment-name'
-export const recallName = () => { try { return localStorage.getItem(NAME_KEY) ?? '' } catch { return '' } }
-export const rememberName = (name: string) => { try { localStorage.setItem(NAME_KEY, name) } catch { /* a browser that keeps nothing still comments */ } }
+export { NAME_KEY, recallName, rememberName }
 
 export function CommentCard({
   ownerName, mode, canShare, signedIn, closed = false, requireName = false, knownName = null, quote, initial = '', accent = 'currentColor', signIn, voice = null, moment, onSave, onCancel,

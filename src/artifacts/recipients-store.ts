@@ -6,6 +6,7 @@
 //   <base>RecipientTokens/<key>                   { expireAt } (a Firestore TTL policy may sweep it)
 import type { Firestore } from 'firebase-admin/firestore'
 import { newRid, ridOfReaderKey } from './recipients.js'
+import { readOfDeck, type DeckRead, type DeckVersions } from './deck-summary.js'
 import { DEFAULT_GOAL, MAX_CLICKS_PER_SESSION, goalCta, outcomeThresholds, type ArtifactGoal, type Outcome, type OutcomeThresholds } from './goal.js'
 
 /** `sentAt`: when the sender says the link reached the reader (the publish key marks it). A view
@@ -29,7 +30,25 @@ export type RecipientsRecord = { recipients: Record<string, Recipient>; expireAt
  *  recorded before clicks existed, which reads as none. */
 export type ViewDoc = { artifactId: string; rid: string; session: string; device: string; firstAt: string; lastAt: string; activeSeconds: number; plays: Record<string, number>; clicks?: { cta: string; at: string }[]
   /** (0.74.0) Each recording a play reached the last word of in this session, once each. */
-  listened?: string[] }
+  listened?: string[]
+  /** What the beats of a deck add, and only they. `version` is the newest version that was read. `places` is
+   *  the seconds on each slide (`<slide>`) and in each claim (`<slide>/<claim>`), 0 for one that was only
+   *  passed. `live` is the seconds with a live web page in that claim, which are not in `places`. */
+  version?: number; places?: Record<string, number>; live?: Record<string, number>
+  /** Each claim that was opened, the first MAX_OPENED, at the server's own time. */
+  opened?: { at: string; place: string; how: string }[]
+  /** Where the reader was last. */
+  last?: string
+  /** The numbers of the last MAX_REPORTS beats, so that one which arrives twice counts once. */
+  reports?: number[] }
+/** What one beat of a deck says. The route has checked its shape and its size. */
+export type DeckBeat = { report: number; version: number; places: Record<string, number>; live: Record<string, number>; opened: { place: string; how: 'tap' | 'key' | 'search' | 'link' }[]; at?: string }
+/** The most that one visit keeps: names of slides and claims, openings, numbers of beats, and names of
+ *  recordings. A browser that is not the page can send any name, and the store takes no record over 1 MiB. */
+export const MAX_PLACES = 500
+export const MAX_OPENED = 300
+const MAX_REPORTS = 100
+export const MAX_PLAYED = 1000
 /** What rendered the link before it was sent: never counted as the reader, shown so a publisher
  *  can see it happened (usually themselves, checking the page). Null when no send was recorded. */
 export type BeforeSend = { sessions: number; devices: number; activeSeconds: number; firstAt: string | null } | null
@@ -41,10 +60,13 @@ export type RecipientSummary = { rid: string; label: string; group: boolean; rev
   lastOpenAt: string | null; sessions: number; opens: { at: string; activeSeconds: number; device: string }[]; clicks: { cta: string; at: string }[]
   /** (0.74.0) Whether a play of the page's recording reached its last word. */
   listened: boolean
-  goal: ArtifactGoal; outcome: Outcome; succeeded: boolean; daysSinceSent: number | null }
+  goal: ArtifactGoal; outcome: Outcome; succeeded: boolean; daysSinceSent: number | null
+  /** On a deck, for a reader who opened it: what they read, by slide and by claim (deck-summary.ts). */
+  deck?: DeckRead }
 /** What summarizeViews measures outcomes by: the page's goal (default read), the thresholds (default
- *  OUTCOME_THRESHOLDS) and the clock `daysSinceSent` counts to (default now). */
-export type SummarizeOptions = { goal?: ArtifactGoal; thresholds?: Partial<OutcomeThresholds>; now?: Date }
+ *  OUTCOME_THRESHOLDS) and the clock `daysSinceSent` counts to (default now). `deck` is given on a deck
+ *  alone (`deckVersions`), and then each reader who opened it has a `deck` too. */
+export type SummarizeOptions = { goal?: ArtifactGoal; thresholds?: Partial<OutcomeThresholds>; now?: Date; deck?: DeckVersions }
 type NewRecipient = { label: string; note?: string; owner?: boolean; group?: boolean; closesAt?: string; provenance?: Provenance; parent?: string; forwardedBy?: ForwardedBy; mintedBy?: string }
 export interface RecipientsStore {
   get(artifactId: string): Promise<RecipientsRecord | null>
@@ -60,8 +82,9 @@ export interface RecipientsStore {
   setSent?(artifactId: string, rids: string[] | '*', sentAt: string): Promise<string[]>
   setExpiry(artifactId: string, expireAt: string | null): Promise<void>
   useToken(key: string, expiresAt: number): Promise<boolean>
-  /** `click` (issue #12): a CTA id the reader pressed, kept on the session with its time. */
-  recordView(v: { artifactId: string; rid: string; session: string; device: string; at: string; addSeconds: number; play?: string; click?: string; listened?: string }): Promise<void>
+  /** `click` (issue #12): a CTA id the reader pressed, kept on the session with its time. `deck`: what a
+   *  beat from a deck says. One whose number is there already changes nothing. */
+  recordView(v: { artifactId: string; rid: string; session: string; device: string; at: string; addSeconds: number; play?: string; click?: string; listened?: string; deck?: DeckBeat }): Promise<void>
   views(artifactId: string): Promise<ViewDoc[]>
   expiring(nowIso: string): Promise<string[]>
   forget(artifactId: string): Promise<void>
@@ -124,13 +147,30 @@ function sentIn(rec: RecipientsRecord, rids: string[] | '*', sentAt: string): st
   return hit
 }
 
+/** Each name's seconds, added. A name can be one that every object has, like `constructor`. */
+function addSeconds(prev: Record<string, number> | undefined, more: Record<string, number>): Record<string, number> {
+  const all = new Map(Object.entries(prev ?? {}))
+  for (const [name, n] of Object.entries(more)) if (all.has(name) || all.size < MAX_PLACES) all.set(name, (all.get(name) ?? 0) + n)
+  return Object.fromEntries(all)
+}
+
 function addView(prev: ViewDoc | undefined, v: Parameters<RecipientsStore['recordView']>[0]): ViewDoc {
+  if (prev && v.deck && prev.reports?.includes(v.deck.report)) return prev
   const doc: ViewDoc = prev ? { ...prev, plays: { ...prev.plays }, ...(prev.clicks ? { clicks: [...prev.clicks] } : {}), ...(prev.listened ? { listened: [...prev.listened] } : {}) } : { artifactId: v.artifactId, rid: v.rid, session: v.session, device: v.device, firstAt: v.at, lastAt: v.at, activeSeconds: 0, plays: {} }
   doc.activeSeconds += Math.max(0, Math.min(60, v.addSeconds))
   if (v.at > doc.lastAt) doc.lastAt = v.at
-  if (v.play) doc.plays[v.play] = (doc.plays[v.play] ?? 0) + 1
+  if (v.play && (Object.hasOwn(doc.plays, v.play) || Object.keys(doc.plays).length < MAX_PLAYED)) doc.plays[v.play] = (Object.hasOwn(doc.plays, v.play) ? doc.plays[v.play] : 0) + 1
   if (v.click && (doc.clicks?.length ?? 0) < MAX_CLICKS_PER_SESSION) doc.clicks = [...(doc.clicks ?? []), { cta: v.click, at: v.at }]
   if (v.listened && !doc.listened?.includes(v.listened) && (doc.listened?.length ?? 0) < MAX_CLICKS_PER_SESSION) doc.listened = [...(doc.listened ?? []), v.listened]
+  if (v.deck) {
+    const { report, version, places, live, opened, at } = v.deck
+    doc.version = Math.max(doc.version ?? 0, version)
+    doc.places = addSeconds(doc.places, places)
+    doc.live = addSeconds(doc.live, live)
+    doc.opened = [...(doc.opened ?? []), ...opened.map(({ place, how }) => ({ at: v.at, place, how }))].slice(0, MAX_OPENED)
+    if (at) doc.last = at
+    doc.reports = [...(doc.reports ?? []), report].slice(-MAX_REPORTS)
+  }
   return doc
 }
 
@@ -229,8 +269,18 @@ export function createRecipientsStore(db: Firestore, base: string): RecipientsSt
     },
     async recordView(v) {
       const ref = viewsCol().doc(viewId(v.artifactId, v.rid, v.session))
-      const snap = await ref.get()
-      await ref.set(addView(snap.exists ? (snap.data() as ViewDoc) : undefined, v))
+      // Two signals of one visit can arrive together, and both count. The store runs this again when the
+      // record changed under it, so it only reads, adds and writes. A host's own stand-in may have no
+      // transactions; there two at the same moment can still lose one, and all the others count.
+      if (typeof db.runTransaction !== 'function') {
+        const snap = await ref.get()
+        await ref.set(addView(snap.exists ? (snap.data() as ViewDoc) : undefined, v))
+        return
+      }
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref)
+        tx.set(ref, addView(snap.exists ? (snap.data() as ViewDoc) : undefined, v))
+      })
     },
     async views(id) {
       const snap = await viewsCol().where('artifactId', '==', id).get()
@@ -253,6 +303,27 @@ export function createRecipientsStore(db: Firestore, base: string): RecipientsSt
   }
 }
 
+/** One reader's visits, oldest first, by whether the link had reached them.
+ *  A RENDER BEFORE THE SEND IS NEVER THE READER (2026-10-25). The link was opened on the
+ *  sender's side while the text waited on approval, and the reader was reported as having
+ *  read a page that had not reached them. Nobody can have received a link before it was sent,
+ *  so a session that began earlier is someone else's, and so is every session on that same
+ *  device: the device had the link before the reader did. This decides by the send, not by
+ *  guessing at user agents, so it holds for any renderer (a person checking the page, a
+ *  preview that runs scripts) and costs a real reader nothing: their opens come after.
+ *  Kept at read time, never by refusing to record, so a send marked late reclassifies. */
+function bySend(r: Recipient, views: ViewDoc[]) {
+  const all = views.filter((v) => v.rid === r.rid).sort((a, b) => a.firstAt.localeCompare(b.firstAt))
+  const sentMs = r.sentAt ? Date.parse(r.sentAt) : NaN
+  const pre = Number.isFinite(sentMs) ? all.filter((v) => Date.parse(v.firstAt) < sentMs) : []
+  const preDevices = new Set(pre.map((v) => v.device))
+  return { sentMs, preDevices, early: all.filter((v) => preDevices.has(v.device)), mine: all.filter((v) => !preDevices.has(v.device)) }
+}
+
+/** The visits that `summarizeViews` counts, of every reader: none of the owner's, and none from before the send. */
+export const readerViews = (rec: RecipientsRecord, views: ViewDoc[]): ViewDoc[] =>
+  Object.values(rec.recipients).filter((r) => !r.owner).flatMap((r) => bySend(r, views).mine)
+
 /** One line per reader (never the owner), in the order they were added. */
 export function summarizeViews(rec: RecipientsRecord, views: ViewDoc[], comments: { readerKey: string; id?: string | null; parent?: string | null; at: string; text: string }[], opts: SummarizeOptions = {}): RecipientSummary[] {
   const goal = opts.goal ?? DEFAULT_GOAL
@@ -260,20 +331,7 @@ export function summarizeViews(rec: RecipientsRecord, views: ViewDoc[], comments
   const nowMs = (opts.now ?? new Date()).getTime()
   const cta = goalCta(goal)
   return Object.values(rec.recipients).filter((r) => !r.owner).sort((a, b) => a.addedAt.localeCompare(b.addedAt)).map((r) => {
-    const all = views.filter((v) => v.rid === r.rid).sort((a, b) => a.firstAt.localeCompare(b.firstAt))
-    // A RENDER BEFORE THE SEND IS NEVER THE READER (2026-10-25). The link was opened on the
-    // sender's side while the text waited on approval, and the reader was reported as having
-    // read a page that had not reached them. Nobody can have received a link before it was sent,
-    // so a session that began earlier is someone else's, and so is every session on that same
-    // device: the device had the link before the reader did. This decides by the send, not by
-    // guessing at user agents, so it holds for any renderer (a person checking the page, a
-    // preview that runs scripts) and costs a real reader nothing: their opens come after.
-    // Kept at read time, never by refusing to record, so a send marked late reclassifies.
-    const sentMs = r.sentAt ? Date.parse(r.sentAt) : NaN
-    const pre = Number.isFinite(sentMs) ? all.filter((v) => Date.parse(v.firstAt) < sentMs) : []
-    const preDevices = new Set(pre.map((v) => v.device))
-    const early = all.filter((v) => preDevices.has(v.device))
-    const mine = all.filter((v) => !preDevices.has(v.device))
+    const { sentMs, preDevices, early, mine } = bySend(r, views)
     const firsts = mine.map((v) => Date.parse(v.firstAt))
     const activeSeconds = mine.reduce((n, v) => n + v.activeSeconds, 0)
     const theirs = comments.filter((c) => ridOfReaderKey(c.readerKey) === r.rid)
@@ -310,6 +368,7 @@ export function summarizeViews(rec: RecipientsRecord, views: ViewDoc[], comments
       // `read` succeeds on reading, `listen` on a play to the last word; every other goal only on its action.
       succeeded: goal === 'read' ? read : goal === 'listen' ? listened : acted,
       daysSinceSent: Number.isFinite(sentMs) ? Math.max(0, Math.floor((nowMs - sentMs) / 86_400_000)) : null,
+      ...(opts.deck && mine.length ? { deck: readOfDeck(mine, opts.deck.versions, opts.deck.current) } : {}),
     }
   })
 }

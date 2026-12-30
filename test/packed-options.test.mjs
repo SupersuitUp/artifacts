@@ -24,4 +24,9 @@ describe('check-packed options', () => {
     expect(tail.indexOf('if (!opts.keep)')).toBeLessThan(tail.indexOf("rmSync(join(fixture, '.next')"))
     expect(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['serve:packed']).toBe('node scripts/check-packed.mjs --serve')
   })
+  it('the fixture has a name of its own, so that it loads the unpacked package and not this repository', () => {
+    const own = JSON.parse(readFileSync(join(root, 'test/fixture/package.json'), 'utf8')).name
+    expect(own).toBeTruthy()
+    expect(own).not.toBe(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name)
+  })
 })

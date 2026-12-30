@@ -224,3 +224,61 @@ describe('comment_name', () => {
     expect(parseArtifactSource(page('comment_name: required\n'))).toEqual({ ok: false, error: 'comment_name: required needs links: per-reader' })
   })
 })
+
+describe('hidden comments in the body', () => {
+  const page = (body: string, extra = '') => parseArtifactSource(`---\ntitle: T\nsummary: S\n${extra}---\n${body}`)
+  const never = (line: number) => ({ ok: false, error: `line ${line}: a hidden comment starts here and never ends. Close it with -->, or put it in a code fence to show it.` })
+  it('refuses one that never ends, naming its line in the file', () => {
+    expect(page('Hi.\n\n- point <!-- a note\n\nMore.')).toEqual(never(7))
+    expect(page('<!-- a note --!>\n')).toEqual(never(5))
+    expect(page('```checklist\n- One <!-- a note\n```\n')).toEqual(never(6))
+  })
+  it('refuses one inside another, and one whose hyphens became a dash, naming the line', () => {
+    const nested = page('Hi.\n\n<!-- one <!-- two --> three -->')
+    expect(!nested.ok && nested.error).toMatch(/^line 7: another <!-- starts inside this hidden comment/)
+    const dashed = page('Hi.\n\n<!\u2014 a note \u2014>')
+    expect(!dashed.ok && dashed.error).toMatch(/^line 7: .*turned into a dash/)
+  })
+  it('keeps a closed one in the body as written, and takes one shown in code', () => {
+    for (const body of ['Hi <!-- a\n\nnote --> there.', 'Start it with `<!--`.', '```html\n<!--\n```\n']) {
+      const r = page(body)
+      expect(r.ok && r.body).toBe(body)
+    }
+  })
+  it('counts a button only where a reader can press it', () => {
+    expect(page('<!-- [Got it](#got-it "cta:ack") -->', 'goal: ack\n')).toEqual({ ok: false, error: 'goal: ack needs a link marked "cta:ack" for the reader to press' })
+  })
+  it('ignores a question or a widget put away in a comment, and declares one drawn after it', () => {
+    expect(page('<!--\n```askcard\nold-question\n```\n-->\n\nHi.').ok).toBe(true)
+    expect(page('- point <!-- later\n```poll next-city\nquestion: x\n```\n-->\n\nHi.').ok).toBe(true)
+    const r = page('<!-- for Ana --> ```checklist\nsend: anyone\n- Bring a pen\n```\n')
+    expect(r.ok && r.meta.state?.slots.checklist).toEqual({ shape: 'one', visibility: 'private', writers: 'anyone' })
+  })
+  it('still counts private media named in a comment: the stricter reading', () => {
+    const r = page('Hi.\n\n<!-- ![Old](old.jpg) -->', 'template: broadcast\n')
+    expect(!r.ok && r.error).toContain('media: private')
+  })
+})
+
+describe('format: deck', () => {
+  const page = (lines: string, body = '## A {#a}\n\nHi.\n') => parseArtifactSource(`---\ntitle: X\nsummary: Y\n${lines}---\n${body}`)
+  it('is taken on a document, and absent on every other page', () => {
+    const r = page('format: deck\n')
+    expect(r.ok && r.meta.format).toBe('deck')
+    expect(page('template: document\nformat: deck\n').ok).toBe(true)
+    const plain = page('')
+    expect(plain.ok && 'format' in plain.meta).toBe(false)
+  })
+  it.each(['slides', 'true', '[deck]', 'Deck'])('refuses %s', (v) => {
+    expect(page(`format: ${v}\n`)).toEqual({ ok: false, error: 'format must be deck, or left out' })
+  })
+  it.each(['broadcast', 'file', 'voice-ecard'])('refuses a %s', (template) => {
+    expect(page(`template: ${template}\nformat: deck\n`)).toEqual({ ok: false, error: 'format: deck belongs to an ordinary page: drop template' })
+  })
+  it('refuses a deck with a problem, saying all of them, with lines counted in the file', () => {
+    const body = '## It [works][^gone]\n\n[^lost]: x\n'
+    const r = page('format: deck\n', body)
+    expect(r).toEqual({ ok: false, error: 'slide 2, "It works": the claim [^gone] has no page behind it. Write one that starts with [^gone]: at the end of the file. line 8: no slide opens the page [^lost]. Put [some words][^lost] on a slide, or take the page out.' })
+    expect(page('', body).ok).toBe(true)
+  })
+})

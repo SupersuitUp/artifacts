@@ -13,16 +13,32 @@ function deepMerge(a: Record<string, unknown>, b: Record<string, unknown>): Reco
 function fakeDb(onRead?: (path: string) => Promise<void> | void) {
   const data = new Map<string, Record<string, unknown>>()
   const doc = (path: string) => ({
+    path,
     get: async () => { const copy = structuredClone(data.get(path)); const snap = { exists: data.has(path), data: () => copy }; await onRead?.(path); return snap },
     set: async (v: Record<string, unknown>, o?: { merge?: boolean }) => { data.set(path, o?.merge ? deepMerge(data.get(path) ?? {}, v) : v) },
     create: async (v: Record<string, unknown>) => { if (data.has(path)) throw Object.assign(new Error('exists'), { code: 6 }); data.set(path, v) },
     delete: async () => { data.delete(path) },
   })
+  /** As Firestore: a write under a record that changed since it was read is thrown away, and all runs again. */
+  const runTransaction = async (run: (tx: unknown) => Promise<unknown>) => {
+    for (let tries = 0; tries < 5; tries++) {
+      const read = new Map<string, string>(), writes: (() => Promise<void>)[] = []
+      const now = (path: string) => JSON.stringify(data.get(path) ?? null)
+      const out = await run({
+        get: async (ref: ReturnType<typeof doc> & { path: string }) => { read.set(ref.path, now(ref.path)); return ref.get() },
+        set: (ref: ReturnType<typeof doc>, v: Record<string, unknown>) => { writes.push(() => ref.set(v)) },
+      })
+      if ([...read].some(([path, was]) => now(path) !== was)) continue
+      for (const w of writes) await w()
+      return out
+    }
+    throw new Error('too much contention')
+  }
   const where = (col: string, field: string, op: string, val: unknown) => ({
     get: async () => ({ docs: [...data.entries()].filter(([p, v]) => p.startsWith(`${col}/`) && (op === '==' ? v[field] === val : String(v[field] ?? '') !== '' && String(v[field]) <= String(val)))
       .map(([p, v]) => ({ id: p.slice(col.length + 1), data: () => v, ref: doc(p) })) }),
   })
-  return { data, db: { collection: (col: string) => ({ doc: (id: string) => doc(`${col}/${id}`), where: (f: string, op: string, v: unknown) => where(col, f, op, v) }) } }
+  return { data, db: { runTransaction, collection: (col: string) => ({ doc: (id: string) => doc(`${col}/${id}`), where: (f: string, op: string, v: unknown) => where(col, f, op, v) }) } }
 }
 
 for (const [name, make] of [['memory', () => memoryRecipientsStore()], ['firestore', () => createRecipientsStore(fakeDb().db as never, 'tenants/t/artifact')]] as const) {
@@ -119,6 +135,48 @@ for (const [name, make] of [['memory', () => memoryRecipientsStore()], ['firesto
     })
   })
 }
+
+it('counts the plays of a recording that is named as something every object has', async () => {
+  const s = memoryRecipientsStore()
+  const play = { artifactId: 'a', rid: 'r', session: 's1', device: 'd1', at: '2026-12-20T10:00:00.000Z', addSeconds: 0, play: 'constructor' }
+  await s.recordView(play)
+  await s.recordView(play)
+  expect(Object.entries((await s.views('a'))[0].plays)).toEqual([['constructor', 2]])
+})
+
+describe('a visit whose signals arrive together', () => {
+  const v = (more: object) => ({ artifactId: 'abcd2345', rid: 'r1', session: 's1', device: 'd1', at: '2026-12-29T10:00:00.000Z', addSeconds: 15, ...more })
+  const deck = (report: number) => ({ report, version: 1, places: { what: 5 }, live: {}, opened: [{ place: 'what/knows', how: 'tap' as const }], at: 'what' })
+  it('keeps both, on any page', async () => {
+    let wait = true
+    const { db } = fakeDb(async () => { if (wait) await new Promise((r) => setTimeout(r, 5)) })
+    const s = createRecipientsStore(db as never, 'a')
+    await Promise.all([s.recordView(v({})), s.recordView(v({ addSeconds: 0, play: 'river.mp4' }))])
+    wait = false
+    expect(await s.views('abcd2345')).toEqual([{ artifactId: 'abcd2345', rid: 'r1', session: 's1', device: 'd1', firstAt: '2026-12-29T10:00:00.000Z', lastAt: '2026-12-29T10:00:00.000Z', activeSeconds: 15, plays: { 'river.mp4': 1 } }])
+  })
+  it('counts two reports from a deck once each, however often the store runs them again', async () => {
+    const { db } = fakeDb(async () => { await new Promise((r) => setTimeout(r, 5)) })
+    const s = createRecipientsStore(db as never, 'a')
+    await Promise.all([1, 2, 1].map((n) => s.recordView(v({ deck: deck(n) }))))
+    const [d] = await s.views('abcd2345')
+    expect(d).toMatchObject({ activeSeconds: 30, places: { what: 10 }, last: 'what' })
+    expect([...d.reports!].sort()).toEqual([1, 2])
+    expect(d.opened).toHaveLength(2)
+  })
+  it("counts in a host's own stand-in that has no transactions", async () => {
+    const { db } = fakeDb()
+    const s = createRecipientsStore({ collection: db.collection } as never, 'a')
+    for (const n of [1, 2, 2]) await s.recordView(v({ deck: deck(n) }))
+    expect(await s.views('abcd2345')).toMatchObject([{ activeSeconds: 30, places: { what: 10 } }])
+  })
+  it('says so when the store cannot write, and leaves the record as it was', async () => {
+    const { db, data } = fakeDb()
+    const s = createRecipientsStore({ ...db, runTransaction: async () => { throw new Error('unavailable') } } as never, 'a')
+    await expect(s.recordView(v({ deck: deck(1) }))).rejects.toThrow('unavailable')
+    expect(data.size).toBe(0)
+  })
+})
 
 describe('recipients store (firestore) under a concurrent Keep', () => {
   it('add and revoke leave a Keep that lands between their read and write alone', async () => {

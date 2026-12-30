@@ -1,6 +1,8 @@
 // onReaderEvent: the one place a host learns a reader's state changed. The package says WHAT
 // changed and leaves what to do about it (an alert, a text, nothing) entirely to the host.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('NOT_FOUND') } }))
 import { NextRequest } from 'next/server'
@@ -9,8 +11,10 @@ import { createArtifactRoutes, type ArtifactRoutesConfig } from './artifacts.js'
 import { freedomDefault } from '../brand/pack.js'
 import type { ArtifactStore, ArtifactRecord } from '../artifacts/store.js'
 import type { ReadersStore, SessionDoc } from '../artifacts/readers-store.js'
-import type { ReaderEvent } from '../artifacts/read-alerts.js'
+import { FINISHED_SCROLL, type ReaderEvent } from '../artifacts/read-alerts.js'
 import { mintGrant, GRANT_COOKIE, type Reader } from '../artifacts/reader.js'
+import { ReaderWatch } from '../reader/reader-watch.js'
+import { announcePlace, PLACE_ASK } from '../reader/page-bridge.js'
 
 const SECRET = 'sekrit'
 const ID = 'abc23456'
@@ -116,5 +120,76 @@ describe('sweepReaders', () => {
     expect(await routes({ onReaderEvent: undefined }).sweepReaders()).toEqual({ pages: 0, readers: 0 })
     delete readers.listed
     expect(await routes().sweepReaders()).toEqual({ pages: 0, readers: 0 })
+  })
+})
+
+// How far a reader got is what the finished alert goes by (read-alerts.ts). A deck fits the screen, so its
+// scroll would say 100 on the first slide.
+describe('how far a reader of a deck got', () => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  const html = document.documentElement
+  let end = async () => {}
+  afterEach(async () => { await end(); html.removeAttribute('data-deck-on'); vi.unstubAllGlobals() })
+  async function watch(deck?: boolean) {
+    const sent: number[] = []
+    vi.stubGlobal('fetch', async (_: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body)).scroll); return new Response(null, { status: 204 }) })
+    vi.stubGlobal('navigator', { ...navigator, sendBeacon: undefined })
+    const root = createRoot(document.body.appendChild(document.createElement('div')))
+    await act(async () => root.render(<ReaderWatch artifactId={ID} endpoint="/api/reader/track" accent="#000" deck={deck} />))
+    end = async () => { await act(async () => root.unmount()); document.body.innerHTML = '' }
+    return { sent, beat: () => { window.dispatchEvent(new Event('pagehide')); return sent.at(-1) } }
+  }
+  const at = (slide: number) => announcePlace({ at: 'why', slide, of: 11, how: 'move' })
+  it('is the furthest slide over how many there are: 9 on the first of 11, and never 100', async () => {
+    html.setAttribute('data-deck-on', 'cover')
+    const w = await watch(true)
+    expect(w.sent).toEqual([0])
+    at(1)
+    window.dispatchEvent(new Event('scroll'))
+    expect(w.beat()).toBe(9)
+    at(6)
+    at(2)
+    expect(w.beat()).toBe(55)
+    at(11)
+    expect(w.beat()).toBe(100)
+  })
+  it.each([11, 40, 200])('stays under what the finished alert asks for until the last of %i slides was on the screen', async (of) => {
+    html.setAttribute('data-deck-on', 'cover')
+    const w = await watch(true)
+    announcePlace({ at: 'why', slide: of - 1, of, how: 'move' })
+    expect(w.beat()).toBe(89)
+    expect(w.beat()).toBeLessThan(FINISHED_SCROLL)
+    announcePlace({ at: 'end', slide: of, of, how: 'move' })
+    expect(w.beat()).toBe(100)
+    announcePlace({ at: 'cover', slide: 1, of, how: 'move' })
+    expect(w.beat()).toBe(100)
+  })
+  it('is known at once when the deck started first', async () => {
+    html.setAttribute('data-deck-on', 'cover')
+    const answer = (e: Event) => Object.assign((e as CustomEvent).detail, { at: 'why', slide: 3, of: 11, how: 'link' })
+    document.addEventListener(PLACE_ASK, answer)
+    const w = await watch(true)
+    document.removeEventListener(PLACE_ASK, answer)
+    expect(w.sent).toEqual([27])
+  })
+  it('is the scroll of the page where the deck is shown whole, and on every other page', async () => {
+    expect((await watch(true)).sent).toEqual([100])
+    await end()
+    expect((await watch()).sent).toEqual([100])
+  })
+  it('the page tells the watch that it is a deck, and only then', async () => {
+    const drawn = async (format?: 'deck') => {
+      vi.mocked(store.get).mockResolvedValueOnce({ ...rec, format } as ArtifactRecord)
+      const page = await routes({ decks: true }, mintGrant(SECRET, listed)).Page({ params: Promise.resolve({ id: ID }) })
+      const find = (n: unknown): { deck?: boolean } | null => {
+        if (Array.isArray(n)) return n.map(find).find(Boolean) ?? null
+        const el = n as { type?: unknown; props?: { children?: unknown; deck?: boolean } } | null
+        if (!el || typeof el !== 'object' || !el.props) return null
+        return el.type === ReaderWatch ? el.props as { deck?: boolean } : find(el.props.children)
+      }
+      return find(page)
+    }
+    expect((await drawn('deck'))?.deck).toBe(true)
+    expect((await drawn())?.deck).toBeFalsy()
   })
 })

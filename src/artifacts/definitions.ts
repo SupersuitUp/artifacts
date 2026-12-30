@@ -4,7 +4,7 @@
 // reader/definition-layer.tsx, so opening it can never reflow the paragraph.
 //
 // Conservative on purpose: a page covered in underlines is the failure. Only terms the page
-// declares, only the first occurrence, whole words only, and never inside a heading, a link,
+// declares, only the first occurrence, whole words only, and never inside a heading, a link, a claim,
 // code, an image or a callout (callouts flatten to plain text, so a term there would spend its
 // one underline on nothing).
 //
@@ -77,7 +77,8 @@ export function termId(term: string, i: number): string {
   return `artifact-def-${i}-${term.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')}`
 }
 
-const SKIP = new Set(['heading', 'link', 'linkReference', 'inlineCode', 'code', 'image', 'imageReference', 'footnoteDefinition', 'html', 'definition'])
+// A claim's words (claims-remark.ts) are a link too, and the line that repeats them names its page.
+const SKIP = new Set(['heading', 'artifactClaim', 'artifactClaimWords', 'link', 'linkReference', 'inlineCode', 'code', 'image', 'imageReference', 'footnoteDefinition', 'html', 'definition'])
 const CALLOUT = /^\s*\[!(note|warning)\]/i
 
 function firstText(n: RootContent): string {

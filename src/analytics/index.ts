@@ -14,7 +14,7 @@
 // - Any read by time window across pages: the stores answer one page at a time. So this reads the pages PUBLISHED in
 //   the last LOOKBACK_DAYS, at most MAX_PAGES of them, newest first, and says so on the screen. An open on an older
 //   page is not seen. Re-deriving either from the raw view sessions would re-implement the hub's before-send rule.
-import { ARTIFACT_KINDS, COMMENTS_SLOT, DEFAULT_GOAL, OUTCOMES, summarizeViews, type ArtifactGoal, type ArtifactListItem, type ArtifactStore, type Outcome, type RecipientSummary, type RecipientsStore, type StateStore } from '../artifacts/index.js'
+import { ARTIFACT_KINDS, COMMENTS_SLOT, DEFAULT_GOAL, OUTCOMES, deckNumbersOf, deckVersions, readerViews, summarizeViews, type DeckNumbers, type DeckRead, type ArtifactGoal, type ArtifactListItem, type ArtifactStore, type Outcome, type RecipientSummary, type RecipientsStore, type StateStore } from '../artifacts/index.js'
 import { resolutionOf } from '../artifacts/comments.js'
 
 /** The hub a dashboard reads: its public address and page prefix (for links), and after how many days an unopened send
@@ -38,8 +38,9 @@ export const PHONE_PAGE_SIZE = 10
 
 /** The hub's stores this tile reads, and only the read methods of each. */
 export interface HubStores {
-  /** `list` for the pages, `get` for a page's goal (only for a page with readers). */
-  pages: Pick<ArtifactStore, 'list' | 'get'>
+  /** `list` for the pages, `get` for a page's goal (only for a page with readers), `version` for the older versions
+   *  of a deck that somebody read. */
+  pages: Pick<ArtifactStore, 'list' | 'get' | 'version'>
   recipients: Pick<RecipientsStore, 'get' | 'views'>
   /** Readers' comments; without it no comment is seen. */
   state?: Pick<StateStore, 'entries'> | null
@@ -73,8 +74,13 @@ export interface Send {
   goal: ArtifactGoal; outcome: Outcome; succeeded: boolean
   /** Not opened, not revoked, and daysSinceSent at least quietDays. A send with no recorded send never is. */
   quiet: boolean
+  /** The module's, on a deck that was asked for and this reader opened: what they read, by slide and by claim. */
+  deck?: DeckRead
 }
-export interface Sends { fetchedAt: string; quietDays: number; sends: Send[]; scanned: { pages: number; lookbackDays: number; capped: boolean } }
+export interface Sends { fetchedAt: string; quietDays: number; sends: Send[]
+  /** For each deck that was asked for, by its page id: its slides, and every reader together. */
+  decks?: Record<string, DeckNumbers>
+  scanned: { pages: number; lookbackDays: number; capped: boolean } }
 
 export interface FeedEvent {
   kind: 'sent' | 'opened' | 'commented' | 'clicked'; at: string
@@ -110,12 +116,17 @@ export function sendOfSummary(cfg: Pick<AnalyticsConfig, 'quietDays'>, page: { i
     opens: s.opens.map((o) => ({ at: o.at, activeSeconds: o.activeSeconds })), clicks: s.clicks.map((c) => ({ cta: c.cta, at: c.at })),
     goal: s.goal, outcome: s.outcome, succeeded: s.succeeded,
     quiet: s.outcome === 'not-opened' && !s.revoked && s.daysSinceSent !== null && s.daysSinceSent >= cfg.quietDays,
+    ...(s.deck ? { deck: s.deck } : {}),
   }
 }
 
-async function sendsOf(cfg: AnalyticsConfig, stores: HubStores, p: ArtifactListItem, now: Date): Promise<Send[]> {
+/** Whose decks to count by slide and by claim: the readers of one page, or the pages of one person (a personKey). Each
+ *  older version that was read costs a read of its own, so a list of every page asks for none. */
+export interface Asked { page?: string | null; person?: string | null }
+
+async function sendsOf(cfg: AnalyticsConfig, stores: HubStores, p: ArtifactListItem, now: Date, asked: Asked): Promise<{ sends: Send[]; deck?: DeckNumbers }> {
   const rec = await stores.recipients.get(p.id)
-  if (!rec || !Object.values(rec.recipients).some((r) => !r.owner)) return []
+  if (!rec || !Object.values(rec.recipients).some((r) => !r.owner)) return { sends: [] }
   const [views, entries, page] = await Promise.all([
     stores.recipients.views(p.id), stores.state ? stores.state.entries(p.id) : Promise.resolve([]), stores.pages.get(p.id),
   ])
@@ -127,10 +138,15 @@ async function sendsOf(cfg: AnalyticsConfig, stores: HubStores, p: ArtifactListI
   }))
   const where = { id: p.id, title: p.title, url: pageUrl(cfg, p.id) }
   const handled = handledBy(thread)
-  return summarizeViews(rec, views, comments, { goal, now }).map((s) => {
+  const toSend = (s: RecipientSummary) => {
     const send = sendOfSummary(cfg, where, s, rec.recipients[s.rid].addedAt)
     return { ...send, comments: send.comments.map((c, i) => (handled(s.comments[i]) ? { ...c, handled: true } : c)) }
-  })
+  }
+  const sends = summarizeViews(rec, views, comments, { goal, now }).map(toSend)
+  if (page?.format !== 'deck' || !(asked.page === p.id || (asked.person && sends.some((s) => s.personKey === asked.person)))) return { sends }
+  const deck = await deckVersions(page, readerViews(rec, views), stores.pages.version && ((n) => stores.pages.version!(p.id, n)))
+  const readers = summarizeViews(rec, views, comments, { goal, now, deck })
+  return { sends: readers.map(toSend), deck: deckNumbersOf(deck, readers) }
 }
 
 /**
@@ -150,15 +166,17 @@ function handledBy(thread: readonly { id: string; at: string; value: unknown }[]
   }
 }
 
-/** Every send on the pages published in the last LOOKBACK_DAYS (at most MAX_PAGES, newest first). Read-only. */
-export async function fetchSends(cfg: AnalyticsConfig, stores: HubStores, now: Date = new Date()): Promise<Sends> {
+/** Every send on the pages published in the last LOOKBACK_DAYS (at most MAX_PAGES, newest first), with the numbers of the
+ *  decks that `asked` names. Read-only. */
+export async function fetchSends(cfg: AnalyticsConfig, stores: HubStores, now: Date = new Date(), asked: Asked = {}): Promise<Sends> {
   if (!stores.pages.list) throw new Error('this hub\'s page store cannot list its pages')
   const since = new Date(now.getTime() - LOOKBACK_DAYS * DAY).toISOString()
   const lists = await Promise.all(ARTIFACT_KINDS.map((k) => stores.pages.list!(k)))
   const recent = lists.flat().filter((p) => p.updatedAt >= since).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id))
   const read = recent.slice(0, MAX_PAGES)
-  const sends = (await Promise.all(read.map((p) => sendsOf(cfg, stores, p, now)))).flat()
-  return { fetchedAt: now.toISOString(), quietDays: cfg.quietDays, sends, scanned: { pages: read.length, lookbackDays: LOOKBACK_DAYS, capped: recent.length > MAX_PAGES } }
+  const found = await Promise.all(read.map((p) => sendsOf(cfg, stores, p, now, asked)))
+  const decks = Object.fromEntries(found.flatMap((f, i) => (f.deck ? [[read[i].id, f.deck]] : [])))
+  return { fetchedAt: now.toISOString(), quietDays: cfg.quietDays, sends: found.flatMap((f) => f.sends), ...(Object.keys(decks).length ? { decks } : {}), scanned: { pages: read.length, lookbackDays: LOOKBACK_DAYS, capped: recent.length > MAX_PAGES } }
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/

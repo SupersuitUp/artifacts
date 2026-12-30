@@ -8,6 +8,9 @@ import { MAX_AUDIO_BYTES } from './audio.js'
 import { ARTIFACT_ID_RE } from '../routes/ids.js'
 
 export interface ArtifactAssets {
+  /** What the address of every public file here begins with. The host's server reads a film's captions
+   *  only from there, from its own site and from an address it signed. Without it, not from there. */
+  publicBase?: string
   /** Store `bytes` for artifact `id` under `name`; return the public URL. */
   put(id: string, name: string, bytes: Buffer, contentType: string): Promise<string>
   /**
@@ -88,6 +91,8 @@ export const ASSET_TYPES: Record<string, string> = {
   mp3: 'audio/mpeg',
   m4a: 'audio/mp4',
   mp4: 'video/mp4',
+  // A film's captions. The page's server reads them; no browser runs a script in one.
+  vtt: 'text/vtt',
   json: 'application/json',
 }
 
@@ -175,7 +180,9 @@ export function createArtifactAssets(bucket: Bucket, prefix: string, options: Ar
   const priv = options.privateBucket
   // The same bucket twice would put "private" media back where a public read grant reaches it.
   if (priv && priv.name === bucket.name) throw new Error('the private bucket must be a different bucket from the public one')
+  const publicBase = `https://storage.googleapis.com/${bucket.name}/${clean}/`
   const assets: ArtifactAssets = {
+    publicBase,
     async put(id, name, bytes, contentType) {
       const key = `${clean}/${id}/${hashedName(name, bytes)}`
       const file = bucket.file(key)

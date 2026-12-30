@@ -12,7 +12,11 @@ import { ReaderShelves, shelvesFor, type ShelfConfig } from './reader-home.js'
 import { ACTIVITY_MAX, activityOf, decodeCursor } from '../artifacts/activity.js'
 import { ARTIFACT_KINDS, parseArtifactSource, type ArtifactKind } from '../artifacts/front-matter.js'
 import { narrationText } from '../artifacts/narration.js'
+import { readerMarkdown } from '../artifacts/hidden-comments.js'
 import { ArtifactMarkdown, type EmbedCtx } from '../artifacts/render.js'
+import { readCaptions } from '../artifacts/captions.js'
+import { outlineOf, placesOf } from '../artifacts/deck.js'
+import { DeckView } from '../artifacts/deck-view.js'
 import { CHECKLIST_SLOT } from '../artifacts/checklist.js'
 import { ArtifactDoor } from '../artifacts/door.js'
 import { FileCard } from '../artifacts/file-card.js'
@@ -34,9 +38,9 @@ import { ArtifactReader, type WordTiming } from '../reader/artifact-reader.js'
 import { CommentLayer } from '../reader/comment-layer.js'
 import { ReaderWatch } from '../reader/reader-watch.js'
 import { UpdatedTime } from '../reader/updated-time.js'
-import { FeedbackWindow } from '../reader/feedback-window.js'
+import { FeedbackLeft, FeedbackWindow } from '../reader/feedback-window.js'
 import { YourAnswers, type AskCtx } from '../widgets/ask-card.js'
-import { perReaderGate, signInToAct, withPrivateNarration, withPrivateUrls, UNAVAILABLE } from './per-reader.js'
+import { perReaderGate, signInToAct, withPrivateNarration, withPrivateUrls, UNAVAILABLE, whoWrites } from './per-reader.js'
 import { PerReaderDoor, AskForAccess, ASK_NOTE_MAX } from './per-reader-door.js'
 import { ridCookieName, mintRenderToken, usableSecret, isUnfurlAgent, RID_COOKIE_MAX_AGE } from '../artifacts/recipients.js'
 import type { RecipientsStore } from '../artifacts/recipients-store.js'
@@ -52,7 +56,7 @@ import {
 import { FLAG_KINDS, summarize, type FlagKind, type ReadersStore } from '../artifacts/readers-store.js'
 import { readSecondsFor, wordCount, type ReaderEvent } from '../artifacts/read-alerts.js'
 import type { ResolveEvent } from '../artifacts/resolve-digest.js'
-import { AckDoor, ConfidentialBanner, NO_PRINT_CSS, NotAllowedDoor, SignInDoor, Watermark, ackText } from '../artifacts/confidential.js'
+import { AckDoor, ConfidentialBanner, ConfidentialLine, NO_PRINT_CSS, NotAllowedDoor, SignInDoor, Watermark, ackText } from '../artifacts/confidential.js'
 import { ARTIFACT_ID_RE } from './ids.js'
 import { Fragment } from 'react'
 import { ogLocale } from '../artifacts/language.js'
@@ -60,6 +64,9 @@ import { frameWords, kickerIn, readInLabel } from '../artifacts/frame-words.js'
 import { createStateRoutes } from './state-routes.js'
 import { createRecipientsRoutes, type CheckMinter } from './recipients-routes.js'
 import type { OutcomeThresholds } from '../artifacts/goal.js'
+import { DeckBar } from '../reader/deck-bar.js'
+import type { DeckAsk } from '../reader/deck-questions.js'
+import { DeckNotesWindow } from '../reader/deck-notes-window.js'
 import { QuietView } from '../reader/quiet-view.js'
 import { VoiceEcard } from '../reader/voice-ecard.js'
 import { readerGreeting } from '../artifacts/voice-ecard.js'
@@ -95,6 +102,9 @@ export type ArtifactRoutesConfig = {
   /** Choose a page's pack on the host, ahead of its front matter: for a page whose file cannot
    *  carry the line, or a look the host decides. Undefined means no opinion. */
   packFor?: (artifact: ArtifactRecord) => BrandPack | undefined
+  /** `true`: this host shows a page that says `format: deck` as slides. Off, publishing one is
+   *  refused, and a deck already stored is shown as an ordinary page. */
+  decks?: boolean
   /** The host that serves a 200, e.g. https://artifacts.example.com. No trailing slash. */
   siteUrl: string
   /** The embed page of this host's Supersuit Session demo (an https URL, e.g.
@@ -222,10 +232,11 @@ export type ArtifactRoutesConfig = {
 export const ARTIFACT_ID = ARTIFACT_ID_RE
 
 type Params = { params: Promise<{ id: string }> }
-type PageProps = Params & { searchParams?: Promise<{ key?: string | string[]; r?: string | string[]; as?: string | string[] }> }
+type PageProps = Params & { searchParams?: Promise<{ key?: string | string[]; r?: string | string[]; as?: string | string[]; view?: string | string[]; notes?: string | string[] }> }
 type VersionParams = { params: Promise<{ id: string; n: string }> }
 type VersionProps = VersionParams & { searchParams?: Promise<{ key?: string | string[]; r?: string | string[] }> }
-type Rec = NonNullable<Awaited<ReturnType<ArtifactStore['get']>>>
+/** `slides` is where a deck being read as one page is shown as slides. */
+type Rec = NonNullable<Awaited<ReturnType<ArtifactStore['get']>>> & { slides?: string; signed?: ReadonlyMap<string, string> }
 /** A version number as it appears in a URL: no zero, no leading zero, so each version has one address. */
 const VERSION_N = /^[1-9]\d{0,5}$/
 
@@ -233,9 +244,10 @@ const VERSION_N = /^[1-9]\d{0,5}$/
  *  the owner taps Keep (`expires: null` on the recipients route). */
 export const BROADCAST_TTL_MS = 90 * 24 * 60 * 60 * 1000
 
-/** Media in a body, as markdown image syntax: what an unfurl fetcher's copy of a page leaves out. */
+/** Media in a body, as markdown image syntax: what an unfurl fetcher's copy of a page leaves out. The
+ *  hidden comments go first: one in a description can hold a link, and cutting there would split it. */
 const MEDIA_MD = /!\[[^\]]*\]\([^)]*\)/g
-const withoutMedia = (md: string) => md.replace(MEDIA_MD, '')
+const withoutMedia = (md: string) => readerMarkdown(md).replace(MEDIA_MD, '')
 /** A colour from a pack, only if it is plainly a colour: it is written into a raw HTML answer. */
 const SAFE_COLOUR = /^(#[0-9a-f]{3,8}|[a-z]+|rgba?\([0-9.,\s%]+\))$/i
 
@@ -267,6 +279,14 @@ function wantsReaderView(sp: { as?: string | string[] }): boolean {
   return (Array.isArray(sp.as) ? sp.as[0] : sp.as) === 'reader'
 }
 
+/** `?notes=1` on a deck's address: the presenter's notes. */
+function wantsNotes(sp: { notes?: string | string[] }): boolean {
+  return (Array.isArray(sp.notes) ? sp.notes[0] : sp.notes) === '1'
+}
+/** Set at the door of a deck's notes, to its page id, and read once where the sign-in lands. The sign-in
+ *  side takes a page's own address and drops the rest of it, so the way back is kept here. */
+const NOTES_BACK_COOKIE = 'artifact_back'
+
 /** The owner's bar while previewing as a reader. Never spoken, never on a reader's page. */
 function ViewingAsReader({ back }: { back: string }) {
   return (
@@ -278,12 +298,25 @@ function ViewingAsReader({ back }: { back: string }) {
   )
 }
 
+/** The same bar on a deck: a thin line over every slide (deck-view.tsx). */
+function ViewingDeckAsReader({ back }: { back: string }) {
+  return <p data-viewing-as-reader data-deck-notice="" data-nospeak>Viewing as a reader · <a href={back}>Back to your view</a></p>
+}
+
+/** Is this drawn as slides? A deck covers the screen, so what must be seen over it goes inside it. */
+const isDeck = (a: { format?: string }) => a.format === 'deck'
+
 export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   const { store: kept, siteUrl } = config
   // An unpublished page (0.48.0) is KEPT, versions, comments and files all, and served to nobody:
   // every reader-facing path reads through this view, which does not see it. The publisher's own
   // routes (POST, GET, DELETE, the uploads) read `kept`, so the page can be put back or destroyed.
-  const store: ArtifactStore = { ...kept, get: async (id) => { const a = await kept.get(id); return a?.unpublishedAt ? null : a } }
+  // With decks off, a stored deck is an ordinary page to everything that draws or serves it.
+  const store: ArtifactStore = { ...kept, get: async (id) => {
+    const a = await kept.get(id)
+    if (!a || a.unpublishedAt) return null
+    return a.format && config.decks !== true ? { ...a, format: undefined } : a
+  } }
   // The pack as configured draws the share card; the page paints with its theme variables, so a
   // page follows its light, dark or system mode (brand/theme.ts).
   const pack = config.brand
@@ -304,6 +337,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   const signInOrigin = config.signInOrigin
   const owner = config.owner ?? brand.name
   // The embed page of each player this host serves, for every ArtifactMarkdown below.
+  // A page of this hub itself is never live in a ```page block.
+  const ownHost = new URL(siteUrl).hostname
   const embeds: EmbedCtx = {}
   for (const [kind, url] of [['simulator', config.simulatorEmbed], ['messages', config.messagesEmbed], ['figure', config.figureEmbed], ['helm', config.helmEmbed]] as const)
     if (url) embeds[kind] = { embed: url }
@@ -365,6 +400,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     store, state: config.state, readers: config.readers, readerSecret, recipients: config.recipients, recipientSecret: config.recipientSecret, publishKey: config.publishKey,
     publisherSecret: config.publisherSecret, publisherHost: config.publisherHost, ownPass, pageUrl, signInOrigin, siteUrl,
     clientIp: config.clientIp, ownerEmail: config.ownerEmail, admins: config.admins, audioUrl, onResolve: config.onResolve,
+    decks: config.decks,
   })
   const recipientsRoutes = createRecipientsRoutes({
     store, recipients: config.recipients, recipientSecret: config.recipientSecret, publishKey: config.publishKey,
@@ -471,7 +507,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
    *    the list can open it; a password page only for the owner and admins, with the key in the
    *    link, since only they hold it.
    *  - Version history: whoever `history` lets see past versions (admins by default).
-   *  - Copy the markdown: the owner and admins. */
+   *  - Copy the markdown: the owner and admins.
+   *  - Presenter's notes: on a deck, the owner, admins, and the owner's own link where they can sign in. */
   function Menu({ a, reader, shutOut, allow, comments, history, viewing, source, settings, perReader }: {
     a: Rec; reader: Reader | null; shutOut?: boolean; allow?: AllowEntry[]; perReader?: { owner: boolean }
     comments?: boolean; history?: VersionEntry[] | null; viewing?: number; source?: string | null
@@ -507,8 +544,28 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         markdown={admin && source ? source : null}
         settings={admin ? settings ?? null : null}
         viewAsReader={admin && source ? `${pagePath(a.id)}?as=reader` : null}
+        notes={isDeck(a) && (admin || (perReader?.owner && signInOrigin && readerSecret())) ? { href: `${pagePath(a.id)}?notes=1`, target: `deck-notes-${a.id}` } : null}
         ownerView={admin ? { id: a.id, title: a.title, url: pageUrl(a.id), home: `${siteUrl}/`, perReader: a.links === 'per-reader' || a.links === 'tracked' } : null}
       />
+    )
+  }
+
+  /** The pack's mark, small, above the kicker (supersuit-dev#2151): a reader who opens a page from a
+   *  text sees whose page it is. Only a pack that HAS a mark draws one, so the default look is
+   *  unchanged; `mark: none` leaves it off one page. Never the cover or the unfurl. */
+  function PageMark({ brand, mark }: { brand: BrandPack; mark?: 'none' }) {
+    if (!brand.Mark || mark === 'none') return null
+    // A hub's own size (supersuit-dev#5056): the link holds the height and the mark fills it,
+    // so a pack Mark that takes only a className is sized too. The default is the old markup.
+    const h = pageMarkHeight(brand.markHeight)
+    return h === null ? (
+      <a data-nospeak data-page-mark href={`${siteUrl}/`} aria-label={brand.name} className="mb-4 inline-block max-w-full">
+        <brand.Mark className="h-8 w-auto max-w-full" />
+      </a>
+    ) : (
+      <a data-nospeak data-page-mark href={`${siteUrl}/`} aria-label={brand.name} className="mb-4 inline-block max-w-full" style={{ height: `${h}px` }}>
+        <brand.Mark className="h-full w-auto max-w-full" style={{ height: `${h}px` }} />
+      </a>
     )
   }
 
@@ -517,23 +574,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   function Kicker({ to, brand, mark, lang }: { to?: string; brand: BrandPack; mark?: 'none'; lang?: string }) {
     return (
       <>
-        {/* The pack's mark, small, above the kicker (supersuit-dev#2151): a reader who opens a page
-            from a text sees whose page it is. Only a pack that HAS a mark draws one, so the default
-            look is unchanged; `mark: none` leaves it off one page. Never the cover or the unfurl. */}
-        {brand.Mark && mark !== 'none' ? (() => {
-          // A hub's own size (supersuit-dev#5056): the link holds the height and the mark fills it,
-          // so a pack Mark that takes only a className is sized too. The default is the old markup.
-          const h = pageMarkHeight(brand.markHeight)
-          return h === null ? (
-            <a data-nospeak data-page-mark href={`${siteUrl}/`} aria-label={brand.name} className="mb-4 inline-block max-w-full">
-              <brand.Mark className="h-8 w-auto max-w-full" />
-            </a>
-          ) : (
-            <a data-nospeak data-page-mark href={`${siteUrl}/`} aria-label={brand.name} className="mb-4 inline-block max-w-full" style={{ height: `${h}px` }}>
-              <brand.Mark className="h-full w-auto max-w-full" style={{ height: `${h}px` }} />
-            </a>
-          )
-        })() : null}
+        <PageMark brand={brand} mark={mark} />
         <p data-nospeak className="mb-4 text-[11px] font-medium uppercase tracking-[0.3em]" style={{ color: brand.accent }}>
           {kickerIn(brand.kicker, lang)}
           {to ? <span data-nospeak data-to>{frameWords(lang).forReader(to)}</span> : null}
@@ -682,13 +723,51 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     return serve(id, searchParams, Number(n))
   }
 
+  /** A deck as the visitor asked for it: `?view=page`, and every past version, is an ordinary page. */
+  async function asAsked(a: Rec, searchParams: PageProps['searchParams'], n: number | null): Promise<Rec> {
+    if (!a.format) return a
+    const sp: Record<string, string | string[] | undefined> = (await searchParams) ?? {}
+    const one = (k: string) => { const v = sp[k]; return Array.isArray(v) ? v[0] : v }
+    if (n !== null) return { ...a, format: undefined }
+    if (one('view') !== 'page') return a
+    // What opened the page opens its slides too.
+    const same = new URLSearchParams(['key', 'r', 'as'].flatMap((k) => { const v = one(k); return v === undefined ? [] : [[k, v]] })).toString()
+    return { ...a, format: undefined, slides: pagePath(a.id) + (same ? `?${same}` : '') }
+  }
+
+  /** A deck's notes for whoever presents it. They leave the server here alone, and only to the owner or
+   *  an admin signed in: a link can be passed on, the owner's own too. Everyone else gets a door that
+   *  does not say what is behind it. Reading the grant is what keeps the answer out of every cache. */
+  async function NotesPage(a: Rec) {
+    const { pack, brand } = lookOf(a)
+    const readCookie = config.readCookie ?? defaultReadCookie
+    const me = readerSecret() ? verifyGrant(readerSecret(), await readCookie(GRANT_COOKIE).catch(() => undefined)) : null
+    if (isAdmin(me)) return <BrandGround pack={pack} mode={a.theme}><DeckNotesWindow pageId={a.id} places={placesOf(a.markdown, a)} /></BrandGround>
+    const back = `${NOTES_BACK_COOKIE}=${a.id}; Path=/api/reader; Max-Age=600; SameSite=Lax; Secure`
+    return (
+      <BrandGround pack={pack} mode={a.theme}>
+        <script dangerouslySetInnerHTML={{ __html: `document.cookie=${JSON.stringify(back)}` }} />
+        <div className="pt-32">
+          {me ? (
+            <div data-nospeak className="mx-auto max-w-sm px-6 pb-24 text-center text-sm">
+              <p className="opacity-80">{`This address is for the page's owner. You are signed in as ${me.email}.`}</p>
+              <a href={switchUrl(a.id)} className="mt-5 inline-block underline" style={{ color: brand.accent }}>Use a different account</a>
+            </div>
+          ) : <SignInDoor brand={brand} href={signInOrigin ? signInUrl(signInOrigin, pageUrl(a.id)) : undefined} note="Sign in to open this address." action="Sign in" />}
+        </div>
+      </BrandGround>
+    )
+  }
+
   /** The current page (n null) or one past version, through the same gate. The version is looked
    *  up only AFTER the gate opens, so a shut page never says which versions exist. */
   async function serve(id: string, searchParams: PageProps['searchParams'], n: number | null) {
-    const a = ARTIFACT_ID.test(id) ? await store.get(id) : null
-    if (!a) notFound()
+    const stored = ARTIFACT_ID.test(id) ? await store.get(id) : null
+    if (!stored) notFound()
+    if (n === null && isDeck(stored) && wantsNotes((await searchParams) ?? {})) return NotesPage(stored)
+    const a = await asAsked(stored, searchParams, n)
     const { pack, brand } = lookOf(a)
-    const render = (top: boolean, reader: Reader | null, untracked = false) => (n === null ? Body(a, { top, reader, untracked }) : VersionBody(a, n, { top, reader }))
+    const render = (top: boolean, reader: Reader | null, untracked = false, notice?: React.ReactNode, me?: Reader | null) => (n === null ? Body(a, { top, reader, me, untracked, notice }) : VersionBody(a, n, { top, reader }))
     if (a.access) return GatedPage(a, id, render, n)
     const broadcast = kindOf(a) === 'broadcast'
     const isFile = kindOf(a) === 'file'
@@ -706,7 +785,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
       // signed media URL: a preview service may cache what it fetched long after a link is revoked.
       const ua = await (config.readHeader ?? defaultReadHeader)('user-agent').catch(() => undefined)
       const bot = ua !== undefined && isUnfurlAgent(ua)
-      const media = async (md: string) => (bot ? withoutMedia(md) : a.privateMedia ? await withPrivateUrls(md, id, privateUrl) : md)
+      const signed = new Map<string, string>()
+      const media = async (md: string) => (bot ? withoutMedia(md) : a.privateMedia ? await withPrivateUrls(md, id, privateUrl, signed) : md)
       // The recording says every word of the page, so it opens for a reader exactly as the page does, and never for a fetcher.
       const voiced = async (r: Rec): Promise<Rec> => (bot && r.privateMedia ? { ...r, narration: undefined, timings: undefined } : withPrivateNarration(r, id, privateUrl))
       // A signed-in owner or admin gets through as the owner, with no link and no tracking.
@@ -716,8 +796,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         const markdown = await media(a.markdown)
         const viewer = wantsReaderView(sp) ? null : me
         const page = isFile ? await FilePage(a, { reader: viewer, bot, untracked: true })
-          : broadcast ? await BroadcastCard({ ...a, markdown }, { reader: viewer, bot, untracked: true }) : await Body(await voiced({ ...a, markdown }), { top: true, reader: viewer, untracked: true })
-        return <BrandGround pack={pack} mode={a.theme}>{viewer ? null : <ViewingAsReader back={pagePath(id)} />}{page}</BrandGround>
+          : broadcast ? await BroadcastCard({ ...a, markdown, signed }, { reader: viewer, bot, untracked: true }) : await Body(await voiced({ ...a, markdown, signed }), { top: true, reader: viewer, me, untracked: true, notice: viewer ? null : <ViewingDeckAsReader back={pagePath(id)} /> })
+        return <BrandGround pack={pack} mode={a.theme}>{viewer || isDeck(a) ? null : <ViewingAsReader back={pagePath(id)} />}{page}</BrandGround>
       }
       const secret = usableSecret(config.recipientSecret?.())
       const g = await perReaderGate({ id, param, cookie: await readCookie(ridCookieName(id)).catch(() => undefined), secret, recipients: config.recipients })
@@ -745,8 +825,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
       const perReader = bot ? undefined : { rid: g.rid, sig: g.sig, label: g.label, note: g.note, owner: g.owner, group: g.group, forwarded: g.forwarded, closesAt: g.closesAt, token: mintRenderToken(secret!, id, g.rid) }
       const markdown = await media(a.markdown)
       const body = isFile ? await FilePage(a, { reader: null, perReader, bot })
-        : broadcast ? await BroadcastCard({ ...a, markdown }, { reader: null, perReader, bot })
-        : await Body(await voiced({ ...a, markdown }), { top: true, reader: null, perReader })
+        : broadcast ? await BroadcastCard({ ...a, markdown, signed }, { reader: null, perReader, bot })
+        : await Body(await voiced({ ...a, markdown, signed }), { top: true, reader: null, me, perReader })
       return (
         <BrandGround pack={pack} mode={a.theme}>
           {remember ? <script dangerouslySetInnerHTML={{ __html: remember }} /> : null}
@@ -803,7 +883,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     // rendered for no one signed in, with a bar back to their own view. Anyone else asking gets the
     // page they already get.
     const asReader = isAdmin(reader) && wantsReaderView(sp)
-    const page = await render(true, asReader ? null : reader, asReader)
+    const back = n === null ? pagePath(id) : `${pagePath(id)}/v/${n}`
+    const page = await render(true, asReader ? null : reader, asReader, asReader ? <ViewingDeckAsReader back={back} /> : null, reader)
     // The count is readers': never the owner or an admin looking at their own page, never a link
     // preview fetching it to draw a card (the same list the per-reader page uses).
     if (n === null && !isAdmin(reader)) {
@@ -813,7 +894,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     return (
       <BrandGround pack={pack} mode={a.theme}>
         {remember ? <script dangerouslySetInnerHTML={{ __html: remember }} /> : null}
-        {asReader ? <ViewingAsReader back={n === null ? pagePath(id) : `${pagePath(id)}/v/${n}`} /> : null}
+        {asReader && !isDeck(a) ? <ViewingAsReader back={back} /> : null}
         {page}
       </BrandGround>
     )
@@ -821,7 +902,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
 
   /** A page with `access:`. The body is rendered only after the reader is known and allowed;
    *  everyone else gets the title, the summary, and a door. */
-  async function GatedPage(a: Rec, id: string, render: (top: boolean, reader: Reader | null, untracked?: boolean) => Promise<React.ReactNode>, n: number | null) {
+  async function GatedPage(a: Rec, id: string, render: (top: boolean, reader: Reader | null, untracked?: boolean, notice?: React.ReactNode) => Promise<React.ReactNode>, n: number | null) {
     const { pack, brand } = lookOf(a)
     const here = n === null ? pageUrl(id) : `${pageUrl(id)}/v/${n}`
     const readCookie = config.readCookie ?? defaultReadCookie
@@ -871,7 +952,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         </BrandGround>
       )
     }
-    const page = await render(false, r)
+    const banner = { name: firstName(r, allow), email: r.email, reason: d.reason, owner, signOutUrl: switchUrl(id) }
+    const page = await render(false, r, false, <ConfidentialLine {...banner} />)
     // Readers only: the owner and admins open every gated page and are never its audience.
     if (n === null && !isAdmin(r)) void store.bumpViews(id)
     return (
@@ -880,11 +962,9 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         <Watermark email={r.email} />
         {/* Padding, never a margin: a top margin here collapses through the ground and leaves a
             white strip above the page (seen live 2026-09-24). */}
-        <div className="px-6 pt-20 sm:pt-24">
-          <ConfidentialBanner name={firstName(r, allow)} email={r.email} reason={d.reason} owner={owner} brand={brand} signOutUrl={switchUrl(id)} />
-        </div>
+        {isDeck(a) ? null : <div className="px-6 pt-20 sm:pt-24"><ConfidentialBanner {...banner} brand={brand} /></div>}
         {page}
-        <ReaderWatch artifactId={id} endpoint="/api/reader/track" accent={brand.accent} />
+        <ReaderWatch artifactId={id} endpoint="/api/reader/track" accent={brand.accent} deck={isDeck(a)} />
       </BrandGround>
     )
   }
@@ -945,7 +1025,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     const of = history?.[0]?.version ?? n
     const title = v.title ?? a.title
     const summary = v.summary ?? a.summary
-    const toc = showToc(v.markdown, a.toc) ? tocOf(v.markdown) : []
+    const drawn = readerMarkdown(v.markdown)
+    const toc = showToc(drawn, a.toc, a) ? tocOf(drawn, a) : []
     return (
       <>
         <Menu a={a} reader={reader} history={history} viewing={n} settings={await settingsFor(a, reader)}
@@ -962,7 +1043,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
           toc={toc.length ? <TocInline items={toc} label={frameWords(a.lang).contents} /> : null}
           cover={pack.Cover ? (
             <pack.Cover
-              title={title} subtitle={v.subtitle} summary={summary} to={v.to} markdown={v.markdown}
+              title={title} subtitle={v.subtitle} summary={summary} to={v.to} markdown={drawn}
               kicker={<Kicker to={v.to} brand={brand} mark={a.mark} lang={a.lang} />} meta={<VersionLine n={n} at={v.at} numbered />}
               version={n} showVersion updatedAt={v.at} createdAt={a.createdAt}
             />
@@ -982,11 +1063,14 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             </div>
           )}
         >
-          <ArtifactMarkdown lang={a.lang} markdown={v.markdown} embeds={embeds} definitions={a.definitions} checklist={{ artifactId: a.id, accent: brand.accent }} Section={pack.Section} figure={pack.figure} />
+          <ArtifactMarkdown ownHost={ownHost} lang={a.lang} format={a.format} markdown={drawn} captions={await captionsOf(a, drawn)} embeds={embeds} definitions={a.definitions} checklist={{ artifactId: a.id, accent: brand.accent }} Section={pack.Section} figure={pack.figure} />
         </Framed>
       </>
     )
   }
+
+  /** The text of the captions in what is drawn, read from this host's own files alone. */
+  const captionsOf = (a: Rec, drawn: string) => readCaptions(drawn, { siteUrl, assetBase: config.assets?.publicBase, signed: a.signed })
 
   /** A `template: file` page (any-file artifacts): the thin page, its reader's quiet-view and analytics. */
   async function FilePage(a: Rec, { reader, perReader, bot, untracked = false }: { reader: Reader | null; bot: boolean; untracked?: boolean; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; forwarded?: boolean; closesAt: string | null; token: string } }) {
@@ -1013,8 +1097,9 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     const { brand } = lookOf(a)
     const mode: CommentsMode = !bot && config.state && a.state && a.comments && a.comments !== 'off' && a.state.slots[COMMENTS_SLOT] ? a.comments : 'off'
     const admin = isAdmin(reader)
+    const drawn = readerMarkdown(a.markdown)
     // A photo sent with no other media can ride as the cover; with media in the body it would repeat it.
-    const cover = !bot && a.cover && !/!\[[^\]]*\]\(/.test(a.markdown) ? a.cover : null
+    const cover = !bot && a.cover && !/!\[[^\]]*\]\(/.test(drawn) ? a.cover : null
     return (
       <>
         {admin ? (
@@ -1034,8 +1119,9 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
               <img data-artifact-image src={cover} alt="" className="mt-5 w-full rounded-xl border border-[color:var(--a-line)]" />
             ) : null}
             <div data-broadcast-body className="mt-4">
-              <ArtifactMarkdown lang={a.lang}
-                markdown={a.markdown}
+              <ArtifactMarkdown ownHost={ownHost} lang={a.lang} format={a.format}
+                markdown={drawn}
+                captions={await captionsOf(a, drawn)}
                 checklist={{ artifactId: a.id, owner, accent: brand.accent }}
                 embeds={embeds}
               />
@@ -1109,9 +1195,78 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     )
   }
 
+  /** The questions a page asks its reader, on a host that keeps the answers. */
+  function askCtxOf(a: Rec, perReader?: { label: string; owner: boolean; group: boolean }): AskCtx | undefined {
+    if (!a.asks?.length || !config.state || !a.state?.slots.asks) return undefined
+    return { artifactId: a.id, asks: a.asks, owner, reader: perReader && !perReader.group && !perReader.owner ? perReader.label : null, requireName: a.commentName === 'required' && perReader?.group === true, display: lookOf(a).brand.type.display }
+  }
+
+  /** `me` is who is signed in, where the page is drawn as for somebody else: on a reader's link, or as a reader.
+   *  A page that says `format: deck`, on a host that shows decks: one slide at a time. It keeps the page
+   *  menu, the quiet view and the analytics, and has no contents list, no pins for comments and no
+   *  audio player. A question asked in it is a comment. */
+  async function DeckBody(a: Rec, { reader, me = reader, perReader, untracked = false, notice }: { reader: Reader | null; me?: Reader | null; untracked?: boolean; notice?: React.ReactNode; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; forwarded?: boolean; closesAt: string | null; token: string } }) {
+    const { pack, brand } = lookOf(a)
+    // The one list of the deck's places. It holds the presenter's notes, so it stays on the server.
+    const places = placesOf(a.markdown, a)
+    const drawn = readerMarkdown(a.markdown)
+    const page = { id: a.id, title: a.title, subtitle: a.subtitle, summary: a.summary, cover: a.cover, lang: a.lang }
+    const comments: CommentsMode = config.state && a.state && a.comments && a.comments !== 'off' && a.state.slots[COMMENTS_SLOT] ? a.comments : 'off'
+    const ownLink = a.links === 'per-reader' && !!perReader
+    // The same doors as the comments of an ordinary page. The state route decides, and this only says it.
+    const { may, ...who } = whoWrites(a, COMMENTS_SLOT, { reader: me, admin: isAdmin(me), link: ownLink ? perReader : null })
+    const ask: DeckAsk = {
+      ownerName: owner, version: a.version ?? (a.versions?.length ?? 0) + 1, comments,
+      who, canSend: comments !== 'off' && may,
+      known: who.is === 'account' || (ownLink && !perReader.group),
+      requireName: a.commentName === 'required' && ownLink && perReader.group,
+      own: isAdmin(reader) || (ownLink && perReader.owner),
+      // Nobody on a link of their own is shown what another reader wrote.
+      everyoneSees: comments !== 'off' && a.commentsVisible === 'readers' && a.links !== 'per-reader',
+      signIn: signInOrigin ? signInUrl(signInOrigin, pageUrl(a.id)) : null,
+      closesAt: perReader && !perReader.owner ? perReader.closesAt : null,
+    }
+    // `untracked` is the owner or an admin signed in, who asks for a fresh address with no link.
+    const privateFilms = !a.privateMedia ? undefined : perReader ? { rid: perReader.rid, sig: perReader.sig } : untracked ? {} : undefined
+    return (
+      <>
+        <Menu a={a} reader={reader} perReader={perReader} history={await historyOf(a.id)} viewing={a.version ?? (a.versions?.length ?? 0) + 1}
+          settings={await settingsFor(a, reader)} source={isAdmin(reader) ? sourceOf(a.id, a, a.markdown) : null} />
+        <DeckView page={page} places={places} brand={brand} player={<DeckBar pageId={a.id} places={outlineOf(places)} ask={ask} privateFilms={privateFilms} />} notice={notice}>
+          <ArtifactMarkdown ownHost={ownHost} lang={a.lang} format={a.format}
+            markdown={drawn}
+            captions={await captionsOf(a, drawn)}
+            places={places}
+            deck={{ ...page, over: (
+              <>
+                <PageMark brand={brand} mark={a.mark} />
+                {/* A personal note says the same name itself. */}
+                {a.to && !(perReader?.note && perReader.label === a.to) ? <p data-nospeak data-to>{frameWords(a.lang).forReader(a.to).replace(/^ · /, '')}</p> : null}
+              </>
+            ), under: (
+              <>
+                {perReader?.note ? <p data-for-reader>{`For ${perReader.label}: ${perReader.note}`}</p> : null}
+                {perReader?.closesAt && !perReader.owner ? <FeedbackLeft closesAt={perReader.closesAt} /> : null}
+                <LanguageSwitch a={a} brand={brand} />
+              </>
+            ) }}
+            definitions={a.definitions}
+            checklist={{ artifactId: a.id, send: !!config.state && !!a.state && Object.hasOwn(a.state.slots, CHECKLIST_SLOT), owner, accent: brand.accent }}
+            figure={pack.figure}
+            embeds={embeds}
+            asks={askCtxOf(a, perReader)}
+          />
+        </DeckView>
+        {perReader && !perReader.owner ? <QuietView id={a.id} rid={perReader.rid} sig={perReader.sig} token={perReader.token} deck={{ version: a.version ?? (a.versions?.length ?? 0) + 1 }} /> : null}
+        {await Analytics(a, { reader, perReader, untracked })}
+      </>
+    )
+  }
+
   /** The page itself, shared by open and gated pages. */
-  async function Body(a: Rec, { top, reader, perReader, untracked = false }: { top: boolean; reader: Reader | null; untracked?: boolean; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; forwarded?: boolean; closesAt: string | null; token: string } }) {
+  async function Body(a: Rec, { top, reader, me, perReader, untracked = false, notice }: { top: boolean; reader: Reader | null; me?: Reader | null; untracked?: boolean; notice?: React.ReactNode; perReader?: { rid: string; sig: string; label: string; note: string | null; owner: boolean; group: boolean; forwarded?: boolean; closesAt: string | null; token: string } }) {
     if (kindOf(a) === 'voice-ecard' && a.voiceEcard) return VoiceEcardBody(a, { reader, perReader, untracked })
+    if (isDeck(a)) return DeckBody(a, { reader, me, perReader, untracked, notice })
     const { pack, brand } = lookOf(a)
     let words: WordTiming[] = []
     if (a.narration && a.timings) {
@@ -1122,12 +1277,13 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         words = []
       }
     }
-    const toc = showToc(a.markdown, a.toc) ? tocOf(a.markdown) : []
+    // What is drawn and handed to the browser; only an admin's own source keeps the writer's comments.
+    const drawn = readerMarkdown(a.markdown)
+    const captions = await captionsOf(a, drawn)
+    const toc = showToc(drawn, a.toc, a) ? tocOf(drawn, a) : []
     // Shared comments need the page to take them AND a host that keeps answers; personal notes need neither.
     const mode: CommentsMode = config.state && a.state && a.comments && a.comments !== 'off' && a.state.slots[COMMENTS_SLOT] ? a.comments : 'off'
-    const askCtx: AskCtx | undefined = a.asks?.length && config.state && a.state?.slots.asks
-      ? { artifactId: a.id, asks: a.asks, owner, reader: perReader && !perReader.group && !perReader.owner ? perReader.label : null, requireName: a.commentName === 'required' && perReader?.group === true, display: brand.type.display }
-      : undefined
+    const askCtx = askCtxOf(a, perReader)
     const history = await historyOf(a.id)
     const current = a.version ?? (a.versions?.length ?? 0) + 1
     return (
@@ -1136,6 +1292,11 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
           source={isAdmin(reader) ? sourceOf(a.id, a, a.markdown) : null} />
         {toc.length ? <TocRail items={toc} label={frameWords(a.lang).contents} /> : null}
         <div id="artifact-narration-root" lang={a.lang}>
+          {a.slides ? (
+            <p data-as-slides data-nospeak className="mx-auto mb-0 mt-4 max-w-2xl px-6 text-sm">
+              <a href={a.slides} className="inline-flex min-h-[44px] items-center underline underline-offset-4" style={{ color: brand.accent }}>Show as slides</a>
+            </p>
+          ) : null}
           {await (async () => {
             const n = a.version ?? (a.versions?.length ?? 0) + 1
             const meta = (
@@ -1147,7 +1308,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
             )
             const header = pack.Cover ? (
               <pack.Cover
-                title={a.title} subtitle={a.subtitle} summary={a.summary} to={a.to} markdown={a.markdown}
+                title={a.title} subtitle={a.subtitle} summary={a.summary} to={a.to} markdown={drawn}
                 kicker={<Kicker to={a.to} brand={brand} mark={a.mark} lang={a.lang} />} meta={meta}
                 version={n} showVersion={seesHistory(a, reader)} updatedAt={a.updatedAt} createdAt={a.createdAt}
               />
@@ -1188,8 +1349,9 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
                   </>
                 }
               >
-                <ArtifactMarkdown lang={a.lang}
-                  markdown={a.markdown}
+                <ArtifactMarkdown ownHost={ownHost} lang={a.lang} format={a.format}
+                  markdown={drawn}
+                  captions={captions}
                   definitions={a.definitions}
                   notes={config.state && a.state ? { artifactId: a.id, accent: brand.accent } : undefined}
                   // Ticks are kept in the reader's browser on any host; Send needs one that keeps answers.
@@ -1221,7 +1383,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
           knownName={a.commentName === 'required' && perReader && !perReader.group && !perReader.owner ? perReader.label : null}
         />
         {/* A reader's own link reports that it was looked at; the owner's opens never do. */}
-        {perReader && !perReader.owner ? <QuietView id={a.id} rid={perReader.rid} sig={perReader.sig} token={perReader.token} /> : null}
+        {perReader && !perReader.owner ? <QuietView id={a.id} rid={perReader.rid} sig={perReader.sig} token={perReader.token} deck={a.slides ? { version: a.version ?? (a.versions?.length ?? 0) + 1, whole: true } : undefined} /> : null}
         {await Analytics(a, { reader, perReader, untracked })}
         {a.narration && words.length > 0 ? (
           <ArtifactReader
@@ -1250,6 +1412,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
       kind: perReader ? 'per-reader' : a.access ? 'gated' : a.password ? 'password' : 'public',
       owner: untracked || isAdmin(reader) || !!perReader?.owner,
       bot: bot ?? (ua !== undefined && isUnfurlAgent(ua)),
+      deck: isDeck(a) || !!a.slides,
       reader: a.access ? reader : null,
       recipient: perReader ? { rid: perReader.rid, label: perReader.label } : null,
     })
@@ -1267,8 +1430,10 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     if (!to) return NextResponse.json({ error: 'to must be a page on this host' }, { status: 400 })
     const secret = readerSecret()
     const reader = verifyPass(secret, request.nextUrl.searchParams.get('pass'))
-    const res = NextResponse.redirect(`${siteUrl}${to}`, 303)
+    const toNotes = isAdmin(reader) && to === pagePath(request.cookies.get(NOTES_BACK_COOKIE)?.value ?? '')
+    const res = NextResponse.redirect(`${siteUrl}${to}${toNotes ? '?notes=1' : ''}`, 303)
     res.headers.set('cache-control', 'no-store')
+    if (toNotes) res.headers.append('set-cookie', `${NOTES_BACK_COOKIE}=; Path=/api/reader; Max-Age=0; SameSite=Lax; Secure`)
     if (reader && secret) res.headers.append('set-cookie', cookieLine(mintGrant(secret, reader), GRANT_TTL_SECONDS))
     return res
   }
@@ -1532,6 +1697,8 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
       if (stored && kindOf(stored) === 'voice-ecard') parsed = parseArtifactSource(text, { defaultKind: 'voice-ecard' })
     }
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 })
+    if (parsed.meta.format === 'deck' && config.decks !== true)
+      return NextResponse.json({ error: 'this hub does not show decks yet: turn them on (decks: true) or update it' }, { status: 400 })
     const id = request.nextUrl.searchParams.get('id') ?? parsed.meta.id ?? undefined
     // The kind is sticky, like `links:`: a republish of a broadcast that leaves `template:` out is
     // still a broadcast, and one that says `document` is refused rather than quietly changed.
@@ -1650,7 +1817,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
   function typeForUpload(request: NextRequest, page: Rec, name: string, priv: boolean): { type: string } | { refused: NextResponse } {
     if (request.nextUrl.searchParams.get('file') !== '1') {
       const type = contentTypeFor(name)
-      return type ? { type } : { refused: NextResponse.json({ error: 'asset type not allowed; use webp, png, jpg, gif, mp3, mp4 or json' }, { status: 415 }) }
+      return type ? { type } : { refused: NextResponse.json({ error: 'asset type not allowed; use webp, png, jpg, gif, mp3, mp4, vtt or json' }, { status: 415 }) }
     }
     if (kindOf(page) !== 'file') return { refused: NextResponse.json({ error: 'file=1 is only for the body of a file page' }, { status: 409 }) }
     if (!priv) return { refused: NextResponse.json({ error: 'the body of a file page is stored privately: add private=1' }, { status: 400 }) }
@@ -1800,7 +1967,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
     for (const [k, v] of Object.entries(sp)) query[k] = Array.isArray(v) ? v[0] : v
     const recipients: Pick<RecipientsStore, 'get' | 'views'> = config.recipients ?? { get: async () => null, views: async () => [] }
     const [data, items] = await Promise.all([
-      fetchSends({ site: siteUrl, pagePrefix: prefix, quietDays: config.ownerQuietDays ?? 3 }, { pages: store, recipients, state: config.state ?? null }),
+      fetchSends({ site: siteUrl, pagePrefix: prefix, quietDays: config.ownerQuietDays ?? 3 }, { pages: store, recipients, state: config.state ?? null }, undefined, { page: query.p, person: query.who }),
       Promise.all(ARTIFACT_KINDS.map(async (k) => (await store.list!(k)).map((p) => ({ ...p, kind: k })))),
     ])
     const pages: HubPage[] = await Promise.all(items.flat().map(async (p) => {
@@ -1813,7 +1980,7 @@ export function createArtifactRoutes(config: ArtifactRoutesConfig) {
         <div className="mx-auto flex min-h-screen max-w-6xl flex-col pt-20">
           <ArtifactsTile data={data} query={query} title={`${owner}'s pages`} theme={themeFromPageVars(pack.type.display)} pages={pages}
             basePath="/" homeHref="/" notFound={notFound}
-            back={(href) => (href === '/' && !query.p && !query.who ? null : <a data-back href={href} className="mb-2 inline-block text-sm underline" style={{ color: 'var(--a-muted)' }}>Back</a>)} />
+            back={(href) => (href === '/' && !query.p && !query.who ? null : <a data-back href={href} className={`mb-2 text-sm underline ${query.p && data.decks?.[query.p] ? 'inline-flex min-h-11 min-w-11 items-center' : 'inline-block'}`} style={{ color: 'var(--a-muted)' }}>Back</a>)} />
         </div>
       </BrandGround>
     )

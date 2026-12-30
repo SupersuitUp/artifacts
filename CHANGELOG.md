@@ -3,6 +3,29 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.93.0 (2026-12-29)
+
+**Any page can be a deck.** One line, `format: deck`, shows a page one slide at a time: the title is the first slide and each `##` heading starts the next. The count ("3 / 11"), one bar, back and next work with keys, a clicker, a swipe or a tap. Contents searches every slide. "Show as one page" shows the same words as an ordinary page, and so does a browser with no scripts, a printer and a screen reader. A deck is off until the host says `decks: true`; a host without it refuses `format: deck` in words.
+
+**A claim opens what is behind it.** `[the words][^name]` gets a small number, and `[^name]:` holds the page behind it: words, a table, a film, or a whole web page in a ```page block. It slides over the page; closing it, or the phone's back button, returns to the same place. Claims work on ordinary pages too. A site that refuses to be framed shows a saved, dated picture and a button to the real page.
+
+**A presenter's notes stay on the server.** A comment in the file, `<!-- like this -->`, never reaches a reader. On a deck the owner and admins read them in a second window that moves with the slides.
+
+**Who read each slide.** For a deck with a link per reader, the record holds the time on each slide, the claims and films that were opened, and the slide last seen. A question asked on a slide is kept on the reader's device and sent once as a private comment.
+
+**What is different on an ordinary page:**
+- A hidden comment is no longer shown as words. A comment that never ends stops the publish, and the message names the line.
+- `## Why us {#why}` loses the braces, and `why` becomes the heading's address.
+- `[words][^name]` with a matching `[^name]:` becomes a claim. Its read-aloud text has no brackets, so the audio of such a page may be made again.
+- A ```chat or ```page fence that holds the new block is drawn as one. A `chat` fence made only of `me:` and `them:` lines is such a block, so an older page that showed one as code now shows bubbles. Any other fence with that name stays code.
+- A film with captions beside it shows them. A `picture: private:` line on a private page is signed.
+- Analytics: the values of `?key=` and `?r=` are taken out of a page's address before anything is recorded. A replay holds no request bodies or headers. A deck behind a link or a sign-in loads no site analytics.
+- A page downloads up to 10.7 KB more (compressed), and a page with many hidden comments takes longer to draw.
+
+- DETECTOR: `GET /api/health` answers `can: ["decks"]` on a host that shows decks, and `can: []` on one that does not. An older host has no `can`.
+- REMEDY: bump. For decks, pass `decks: true` to `createArtifactRoutes` and read "What the host must do" in the README first: a hub's own pages must refuse to be framed by a page of the same hub. A host with its own Firestore stand-in should add `runTransaction`; a host with its own recipients store gets an optional `deck` in `recordView`. BEFORE A ROLLBACK to 0.92.1 or older, take down each deck and each page with hidden comments: the older version shows the notes to every reader.
+- TESTS: `src/routes/deck-page.test.tsx`, `src/reader/deck-player.test.tsx`, `src/artifacts/deck.test.ts`, `src/reader/deck-questions.test.tsx`, `src/routes/deck-notes.test.tsx`, and `npm run test:deck`, which reads a deck in Chromium and WebKit from a served hub. `npm run test:packed` now loads the packed package; before, it could load the checkout.
+
 ## 0.92.1 (2026-12-29)
 
 **The recording of a private page is private.** A page with `media: private` kept its pictures and videos behind the reader's link, but its read-aloud audio and the word timings were ordinary public files: anyone with their address could hear every word. The page now plays a recording from the private store, on an address signed for a reader who was let in. Once a page names its private recording, the host deletes the public one it had.

@@ -22,6 +22,13 @@ describe('private uploads', () => {
     expect(await res.json()).toMatchObject({ id: 'abcd2345', name: 'river.mp4', url: 'private:river.mp4' })
     expect(stored).toEqual(['river.mp4'])
   })
+  it('takes the captions of a film, and stores them as captions', async () => {
+    const putPrivate = vi.fn(async (_id: string, name: string, _b: Buffer, _type: string) => `private:${name}`)
+    const r = createArtifactRoutes(testConfig({ assets: { put: async () => 'https://public.example.com/x', putPrivate } }))
+    const res = await r.PUT_ASSET(new NextRequest('https://artifacts.example.com/api/artifacts/abcd2345/assets/river.vtt?private=1', { method: 'PUT', body: 'WEBVTT', headers: auth }), { params: Promise.resolve({ id: 'abcd2345', name: 'river.vtt' }) })
+    expect(res.status).toBe(201)
+    expect(putPrivate.mock.calls[0][3]).toBe('text/vtt')
+  })
   it('PUT without ?private=1 still answers the public url', async () => {
     const r = createArtifactRoutes(testConfig({ assets: { put: async () => 'https://public.example.com/x', putPrivate: async () => 'private:x' } }))
     const res = await r.PUT_ASSET(put(''), params)

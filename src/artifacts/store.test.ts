@@ -403,3 +403,16 @@ describe('a dropped cover (0.67.1, #14)', () => {
     expect((await getArtifact(r.id))?.cover).toBe('/media/x/cover2.png')
   })
 })
+
+describe('format: deck', () => {
+  beforeEach(() => docs.clear())
+  it('is kept, and a republish without the line clears it', async () => {
+    const r = await saveArtifact({ meta: { ...meta, format: 'deck' }, markdown: 'b' })
+    if ('notFound' in r) throw new Error('unexpected')
+    expect((await getArtifact(r.id))?.format).toBe('deck')
+    await saveArtifact({ id: r.id, meta: { ...meta, format: 'deck' }, markdown: 'b2' })
+    expect((await getArtifact(r.id))?.format).toBe('deck')
+    await saveArtifact({ id: r.id, meta, markdown: 'b3' })
+    expect((await getArtifact(r.id))?.format).toBeUndefined()
+  })
+})

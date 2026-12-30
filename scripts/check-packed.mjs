@@ -10,7 +10,8 @@
 //     reaches the deploy through a host's `outputFileTracingIncludes`.
 //
 // So: pack, unpack into test/fixture/node_modules/@supersuit/artifacts (peers resolve from this
-// repo's node_modules, as they would from a host's), `next build` the fixture, check the trace
+// repo's node_modules, as they would from a host's; the fixture has a
+// package.json with another name, or the name would mean this checkout), `next build` the fixture, check the trace
 // carries the font, then `next start` it and fetch a page, a share card and a route handler.
 // A green run removes the fixture's build; `--keep` leaves it, and `--serve [port]` (npm run
 // serve:packed) leaves it and serves it for a real browser (scripts/packed-options.mjs).
@@ -204,6 +205,20 @@ try {
   if (off.status !== 200 || (await off.json()).password !== false) fail('the password could not be taken off again')
   if (!(await (await fetch(`${base}/abc23456`)).text()).includes('data-defined-term')) fail('the page did not open again when the password came off')
 
+  // The presenter's notes: to the owner alone, in an answer nothing may store, and their code on no other page.
+  const notesTo = (headers) => fetch(`${base}/dck23456?notes=1`, { headers })
+  const mine = await notesTo({ cookie: ownerCookie })
+  if (!(await mine.text()).includes('fixture words for the presenter')) fail("the owner's notes hold no note")
+  if (!/no-store/.test(mine.headers.get('cache-control') ?? '')) fail(`the notes may be stored: ${mine.headers.get('cache-control')}`)
+  for (const headers of [{}, { cookie: grant('dana@example.com') }]) if ((await (await notesTo(headers)).text()).includes('fixture words')) fail('the notes left the server for a reader')
+  const deckHtml = await (await fetch(`${base}/dck23456`)).text()
+  if (deckHtml.includes('fixture words') || !deckHtml.includes('data-deck=')) fail('the deck holds a note, or is no deck')
+  for (const [what, sent] of [['an ordinary page', html], ['a deck', deckHtml]]) {
+    const scripts = [...new Set([...sent.matchAll(/static\/chunks\/[^"'\\ ]+\.js/g)].map((m) => m[0]))]
+    if (!scripts.length) fail(`${what} names no script`)
+    for (const src of scripts) if ((await (await fetch(`${base}/_next/${src}`)).text()).includes('data-notes-say')) fail(`${what} loads the presenter's notes: ${src}`)
+  }
+
   // Resolution digests (0.34.0): a signed-in reader's comment, resolved with the key, queues one
   // digest; a dry run reports it and sends nothing; the real flush sends it once; its stop link works.
   const danaCookie = grant('dana@example.com')
@@ -228,7 +243,7 @@ try {
   const stopRes = stopLink ? await fetch(stopLink.replace('http://localhost', base)) : null
   if (stopRes?.status !== 200 || !(await stopRes.text()).includes('no more emails about resolved comments on &ldquo;Comments&rdquo;')) fail(`the stop link answered ${stopRes?.status}`)
 
-  console.log('check-packed: fixture builds; page, page menu, version history, share card, publish, state routes, the notes and checklist widgets, comments, the comments feed, resolving, resolution digests and the settings sheets answer correctly')
+  console.log('check-packed: fixture builds; page, page menu, version history, share card, publish, state routes, the notes and checklist widgets, comments, the comments feed, resolving, resolution digests, the settings sheets and the notes of a deck answer correctly')
 } finally {
   server.kill()
 }

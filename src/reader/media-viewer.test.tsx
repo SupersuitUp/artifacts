@@ -212,6 +212,17 @@ describe('opening', () => {
     expect(button('Previous')).toBeNull()
   })
 
+  it('keeps the captions of a film, and gives none to one without', async () => {
+    await mount('<video data-artifact-media="d.mp4" src="/d.mp4" controls></video><i></i><video data-artifact-media="e.mp4" src="/e.mp4" controls></video>')
+    document.querySelector('video')!.innerHTML = '<track kind="captions" srclang="es" default src="blob:x">'
+    await press(document.querySelector('[data-artifact-expand]')!)
+    const track = shown().querySelector('track')!
+    expect([track.getAttribute('src'), track.srclang, track.kind, track.default]).toEqual(['blob:x', 'es', 'captions', true])
+    await press(button('Close')!)
+    document.querySelector('track')!.remove()
+    await press(document.querySelector('[data-artifact-expand]')!)
+    expect(shown().children).toHaveLength(0)
+  })
   it('pauses a clip with sound on the page while the viewer plays it, so it is heard once', async () => {
     await mount()
     const pause = vi.fn()

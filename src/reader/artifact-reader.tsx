@@ -40,7 +40,7 @@ export function wrapWords(root: HTMLElement): HTMLSpanElement[] {
     acceptNode: (n) => {
       const el = n.parentElement
       if (!el || el.closest(SKIP) || el.closest('.artifact-word, .artifact-word-tail')) return NodeFilter.FILTER_REJECT
-      return n.nodeValue && n.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT
+      return n.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT
     },
   })
   const nodes: Text[] = []
@@ -48,6 +48,11 @@ export function wrapWords(root: HTMLElement): HTMLSpanElement[] {
   const spans: HTMLSpanElement[] = []
   let prev: { text: string; block: Element | null } | null = null
   for (const node of nodes) {
+    // A space alone between two elements holds no word, and it parts the words on its two sides.
+    if (!node.nodeValue!.trim()) {
+      prev = null
+      continue
+    }
     const parts = node.nodeValue!.split(/(\s+)/)
     const frag = document.createDocumentFragment()
     const block = node.parentElement!.closest(BLOCK)
@@ -61,7 +66,15 @@ export function wrapWords(root: HTMLElement): HTMLSpanElement[] {
       if (!part) continue
       const lead = first
       first = false
-      if (lead && glued && !normalize(part)) {
+      // The end of a claim's last word, cut off to hold the claim's number, is the same word.
+      // So is one typed against the end of a word. After a quote mark alone the claim is the word.
+      const claim = node.parentElement!.closest('.artifact-claim-end')?.closest('a.artifact-claim')
+      const before = spans[spans.length - 1]
+      const held = !!claim && !!before && (claim.contains(before) || !!normalize(before.textContent ?? ''))
+      if (lead && glued && (held || !normalize(part))) {
+        if (held) {
+          before.dataset.said = (before.dataset.said ?? before.textContent ?? '') + part
+        }
         const tail = document.createElement('span')
         tail.textContent = part
         tail.className = 'artifact-word-tail'
@@ -84,9 +97,10 @@ export function wrapWords(root: HTMLElement): HTMLSpanElement[] {
 }
 
 /** The karaoke word a click lands on, or null. A defined term is a control that opens its
- *  definition, so a tap on it must never seek or start the narration. */
+ *  definition and a claim is a link that opens its page, so a tap on either must never seek or start
+ *  the narration. */
 export function seekableWord(target: Element | null): HTMLSpanElement | null {
-  if (!target || target.closest('[data-defined-term]')) return null
+  if (!target || target.closest('[data-defined-term], a.artifact-claim')) return null
   return target.closest('.artifact-word') as HTMLSpanElement | null
 }
 
@@ -102,7 +116,7 @@ function align(spans: HTMLSpanElement[], words: WordTiming[]): (HTMLSpanElement 
     }
     let found = -1
     for (let k = j; k < Math.min(spans.length, j + 6); k++) {
-      if (normalize(spans[k].textContent ?? '') === target) {
+      if (normalize(spans[k].dataset.said ?? spans[k].textContent ?? '') === target) {
         found = k
         break
       }

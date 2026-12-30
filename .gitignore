@@ -7,3 +7,4 @@ node_modules
 test/fixture/node_modules
 test/fixture/.next
 test/fixture/next-env.d.ts
+test/.deck-hub-*

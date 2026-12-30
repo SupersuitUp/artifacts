@@ -74,10 +74,20 @@ export type Placement =
   | { kind: 'region'; block: HTMLElement; anchor: RegionAnchor }
   | { kind: 'time'; block: HTMLElement; anchor: TimeAnchor }
 
+/** A question from a deck holds the name of its slide and no words around its quote (question-book.ts), so its
+ *  place is the first one from that slide's heading on. Null for any other anchor, and once the heading is gone. */
+function findUnder(root: HTMLElement, idx: TextIndex, a: TextAnchor): { start: number; end: number } | null {
+  if (!a.heading || a.prefix || a.suffix) return null
+  const heading = [...root.querySelectorAll('[id]')].find((el) => el.id === a.heading)
+  const from = heading ? offsetAt(idx, heading, 0) : null
+  const at = from === null ? -1 : idx.text.indexOf(a.quote, from)
+  return at < 0 ? null : { start: at, end: at + a.quote.length }
+}
+
 /** Where an anchor is on this page now, or null: the comment is then on an earlier version. */
 export function placeAnchor(root: HTMLElement, idx: TextIndex, a: Anchor): Placement | null {
   if (a.kind === 'text') {
-    const at = findText(idx.text, a as TextAnchor)
+    const at = findUnder(root, idx, a) ?? findText(idx.text, a)
     const range = at ? rangeOf(idx, at.start, at.end) : null
     return range ? { kind: 'text', range } : null
   }

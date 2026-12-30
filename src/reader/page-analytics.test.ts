@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest'
-import { trackSections, narrationEvent } from './page-analytics.js'
+import { trackSections, trackSlides, narrationEvent } from './page-analytics.js'
+import { announcePlace, PLACE_ASK } from './page-bridge.js'
 
 function page(tops: Record<string, number>) {
   document.body.innerHTML = Object.keys(tops).map((id) => `<h2 id="${id}">Heading ${id}</h2>`).join('')
@@ -42,6 +43,58 @@ describe('trackSections', () => {
         : [['section_viewed', { section_index: 1, seconds: 5 }], ['section_viewed', { section_index: 2, seconds: 4 }]])
       expect(JSON.stringify(named ? [] : events)).not.toMatch(/Heading|"one"|"two"/)
     }
+  })
+})
+
+describe('trackSlides', () => {
+  const run = (named: boolean) => {
+    document.body.innerHTML = '<div data-deck="a"><div id="stage"><section class="s" id="cover"><h1>The plan</h1></section><section class="s" id="why"><h2>Why us</h2><p>Words nobody asked for</p></section></div></div>'
+    const events: [string, Record<string, unknown>?][] = []
+    let t = 0
+    const s = trackSlides((e, p) => events.push([e, p]), document, () => t, named)
+    return { events, s, to: (at: string, slide: number, ms: number) => { t += ms; announcePlace({ at, slide, of: 2, how: 'move' }) }, wait: (ms: number) => { t += ms } }
+  }
+  it('has each slide as a section, timed by where the deck says the reader is, a claim with its slide', () => {
+    const { events, s, to, wait } = run(true)
+    to('cover', 1, 0)
+    to('why', 2, 6_000)
+    to('why/learns', 2, 3_000)
+    to('why', 2, 4_000)
+    to('cover', 1, 1_000)
+    to('why', 2, 1_000)
+    wait(5_000)
+    s.stop()
+    expect(events).toEqual([
+      ['section_viewed', { section_id: 'cover', heading: 'The plan', section_index: 1, seconds: 6 }], ['section_viewed', { section_id: 'why', heading: 'Why us', section_index: 2, seconds: 8 }],
+      ['section_viewed', { section_id: 'why', heading: 'Why us', section_index: 2, seconds: 5 }],
+    ])
+    to('cover', 1, 9_000)
+    to('why', 2, 9_000)
+    expect(events).toHaveLength(3)
+  })
+  it('names a slide by its heading whatever its size', () => {
+    const { events, s, to, wait } = run(true)
+    document.querySelector('#why')!.innerHTML = '<h3>Why so small</h3><p>Words</p>'
+    to('why', 2, 0)
+    wait(5_000)
+    s.stop()
+    expect(events).toMatchObject([['section_viewed', { heading: 'Why so small' }]])
+  })
+  it('names no slide where a page names no section', () => {
+    const { events, s, to, wait } = run(false)
+    to('why', 2, 0)
+    wait(5_000)
+    s.stop()
+    expect(events).toEqual([['section_viewed', { section_index: 2, seconds: 5 }]])
+  })
+  it('hears where the deck is when it started first', () => {
+    const answer = (e: Event) => Object.assign((e as CustomEvent).detail, { at: 'why', slide: 2, of: 2, how: 'link' })
+    document.addEventListener(PLACE_ASK, answer)
+    const { events, s, wait } = run(true)
+    document.removeEventListener(PLACE_ASK, answer)
+    wait(4_000)
+    s.stop()
+    expect(events).toMatchObject([['section_viewed', { section_id: 'why', seconds: 4 }]])
   })
 })
 

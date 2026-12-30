@@ -27,6 +27,8 @@ export type ArtifactRecord = {
   summary: string
   /** The page kind; see ArtifactMeta.template. Pages saved before kinds existed carry `document`. */
   template: ArtifactKind
+  /** `deck`: shown as slides; see ArtifactMeta.format. */
+  format?: 'deck'
   subtitle?: string
   /** Who the page is for; see ArtifactMeta.to. */
   to?: string
@@ -298,6 +300,7 @@ async function saveArtifact(col: Col, input: SaveInput): Promise<SaveResult> {
     ...(input.meta.narration ? { narration: input.meta.narration } : {}),
     ...(input.meta.timings ? { timings: input.meta.timings } : {}),
     ...(input.meta.narrationHash ? { narrationHash: input.meta.narrationHash } : {}),
+    ...(input.meta.format ? { format: input.meta.format } : {}),
     ...(input.meta.theme ? { theme: input.meta.theme } : {}),
     ...(input.meta.pack ? { pack: input.meta.pack } : {}),
     ...(input.meta.toc !== undefined ? { toc: input.meta.toc } : {}),
@@ -363,6 +366,7 @@ async function saveArtifact(col: Col, input: SaveInput): Promise<SaveResult> {
       // `open` is the one word that clears it, so a page set per-reader by mistake can be set back.
       ...(input.meta.links === 'open' ? { links: FieldValue.delete() } : input.meta.links ? { links: input.meta.links } : {}),
       ...(input.meta.privateMedia ? { privateMedia: true } : {}),
+      ...(input.meta.format ? {} : { format: FieldValue.delete() }),
       ...(input.meta.theme ? {} : { theme: FieldValue.delete() }),
       ...(input.meta.pack ? {} : { pack: FieldValue.delete() }),
       ...(input.meta.toc !== undefined ? {} : { toc: FieldValue.delete() }),

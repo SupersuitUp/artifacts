@@ -14,6 +14,8 @@ export type FrameWords = {
   forReader: (name: string) => string
   /** A callout's label (CSS uppercases it). */
   callout: { note: string; warning: string }
+  /** A claim (claims-remark.ts): its spoken name, the name of the pages at the end, and the way back. */
+  claim: { name: (words: string, n: number) => string; pages: string; back: (n: number) => string }
   /** The floating comment button, with no comments yet and with some. */
   comment: string
   comments: (n: number) => string
@@ -29,6 +31,7 @@ export const FRAME_WORDS: Record<string, FrameWords> = {
     pageFrom: (n) => `A page from ${n}`,
     forReader: (n) => ` · For ${n}`,
     callout: { note: 'note', warning: 'warning' },
+    claim: { name: (w, n) => `${w}, claim ${n}`, pages: 'What is behind each claim', back: (n) => `Back to claim ${n}` },
     comment: 'Comment',
     comments: (n) => `Comments · ${n}`,
     card: {
@@ -44,6 +47,7 @@ export const FRAME_WORDS: Record<string, FrameWords> = {
     pageFrom: (n) => `Una página de ${n}`,
     forReader: (n) => ` · Para ${n}`,
     callout: { note: 'Nota', warning: 'Aviso' },
+    claim: { name: (w, n) => `${w}, afirmación ${n}`, pages: 'Lo que hay detrás de cada afirmación', back: (n) => `Volver a la afirmación ${n}` },
     comment: 'Comentar',
     comments: (n) => `Comentarios · ${n}`,
     card: {

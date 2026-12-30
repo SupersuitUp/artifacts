@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { createRecipientsRoutes } from './recipients-routes.js'
 import { memoryRecipientsStore } from '../artifacts/recipients-store.js'
@@ -161,5 +161,45 @@ describe('recipients API', () => {
     expect((await call('POST', 'RECIPIENTS', { add: [{ label: 'C', closes: 'friday' }] })).status).toBe(400)
     expect((await call('POST', 'RECIPIENTS', { closes: { rids: '*', at: 'never' } })).status).toBe(400)
     expect((await call('POST', 'RECIPIENTS', { closes: { rids: 'everyone', at: null } })).status).toBe(400)
+  })
+})
+
+describe('views of a deck', () => {
+  const page = { id: 'abcd2345', links: 'per-reader', title: 'The plan', version: 3, markdown: '## Why {#why}\n\nIt [learns][^learns].\n\n[^learns]: Words.\n<!-- For the presenter alone. -->\n' }
+  const read = async (more: Record<string, unknown>, key = 'k', sentAt?: string) => {
+    const store = memoryArtifactStore([{ ...page, ...more } as never])
+    const get = vi.spyOn(store, 'get')
+    const version = vi.fn(async (_: string, n: number) => (n === 2 ? { version: 2, at: '', markdown: '## The price {#price}\n\nWords.' } : null))
+    Object.assign(store, { version })
+    const recipients = memoryRecipientsStore()
+    const [ana] = await recipients.add('abcd2345', [{ label: 'Ana' }])
+    const beat = (session: string, v: number, places: Record<string, number>) => recipients.recordView({ artifactId: 'abcd2345', rid: ana.rid, session, device: 'd1', at: '2026-12-20T10:00:00.000Z', addSeconds: 9, deck: { report: 1, version: v, places, live: {}, opened: [], at: Object.keys(places)[0] } })
+    await beat('s1', 2, { price: 9 })
+    await beat('s2', 3, { why: 5 })
+    await beat('s3', 1_000_000, { why: 2 })
+    if (sentAt) await recipients.setSent!('abcd2345', '*', sentAt)
+    const route = createRecipientsRoutes({ store, recipients, recipientSecret: () => S, publishKey: () => 'k', pageUrl: (id) => id, authed: (req) => req.headers.get('authorization') === 'Bearer k' })
+    const res = await route.VIEWS(new NextRequest('https://a.example/x', { headers: { authorization: `Bearer ${key}` } }), { params: Promise.resolve({ id: 'abcd2345' }) })
+    return { res, get, version }
+  }
+  it('answers its slides, everyone together and each reader, reading the page once and an older version once', async () => {
+    const { res, get, version } = await read({ format: 'deck' })
+    const text = await res.text()
+    expect(JSON.parse(text)).toMatchObject({
+      deck: { slides: [{ id: 'cover', n: 1, title: 'The plan' }, { id: 'why', n: 2, title: 'Why' }], everyone: { opened: 1, reachedEnd: 1, rows: [{ place: 'why', seconds: 7 }, { place: 'price', kind: 'gone', title: 'The price' }] } },
+      recipients: [{ label: 'Ana', deck: { reachedEnd: true } }],
+    })
+    expect(text).not.toContain('presenter')
+    expect([get.mock.calls.length, version.mock.calls]).toEqual([1, [['abcd2345', 2]]])
+  })
+  it('reads no older version for a visit from before the send', async () => {
+    const { version } = await read({ format: 'deck' }, 'k', '2026-12-21T10:00:00.000Z')
+    expect(version).not.toHaveBeenCalled()
+  })
+  it('says nothing of slides on another page, and nothing at all without the key', async () => {
+    const { res, version } = await read({})
+    const body = await res.json()
+    expect(['deck' in body, 'deck' in body.recipients[0], version.mock.calls.length]).toEqual([false, false, 0])
+    expect((await read({ format: 'deck' }, 'wrong')).res.status).toBe(401)
   })
 })

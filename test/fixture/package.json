@@ -1,0 +1,5 @@
+{
+  "name": "packed-fixture",
+  "private": true,
+  "description": "Has a name of its own so that @supersuit/artifacts is the unpacked package here and not this repository."
+}

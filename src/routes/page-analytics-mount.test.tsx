@@ -80,3 +80,22 @@ describe('page analytics on the page', () => {
     expect(await render({ links: 'per-reader' }, over, { sp: { r: link(own.rid) } })).toEqual([])
   })
 })
+
+describe('page analytics on a deck', () => {
+  const deck = { format: 'deck', markdown: '## Why {#why}\n\nWords.' }
+  it('a public deck mounts it as a page does', async () => {
+    expect(await render(deck, { decks: true })).toEqual([{ ...(await render({}))[0], deck: true }])
+  })
+  it('a deck behind a sign-in or a reader\'s own link never does, as slides or as one page', async () => {
+    const recipients = memoryRecipientsStore()
+    const [ana] = await recipients.add('abcd2345', [{ label: 'Ana' }])
+    const over = { recipients, recipientSecret: () => S, decks: true }
+    const r = `${ana.rid}.${ridSig(S, 'abcd2345', ana.rid)}`
+    for (const sp of [{}, { view: 'page' }]) {
+      expect(await render({ ...deck, links: 'per-reader' }, over, { sp: { r, ...sp } })).toEqual([])
+      expect(await render({ ...deck, access: 'freedom' }, over, { who: member, sp })).toEqual([])
+    }
+    // On a host with decks off it is an ordinary page.
+    expect(await render({ ...deck, access: 'freedom' }, {}, { who: member })).toHaveLength(1)
+  })
+})

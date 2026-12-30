@@ -18,7 +18,10 @@ import type { Root, RootContent, PhrasingContent, Code, Nodes } from 'mdast'
 import type { StateConfig, Visibility } from './state.js'
 import { blockId } from './anchor.js'
 import { MAX_NOTE_CHARS, NOTES_SLOT, type Heading } from './notes-place.js'
+import { claimPagesIn, headingName, nameOf, noteTyped, withoutBrackets, type Typed } from './deck.js'
 import { isEmbedKind, parseEmbedFence } from './simulator.js'
+import { CHAT_LANG, parseChatFence } from './chat-block.js'
+import { PAGE_LANG, parsePageFence } from './page-block.js'
 import { scanVoiceNotes, TRANSCRIPT_LANG } from './voice-note.js'
 import { CHECKLIST_SLOT, assignChecklistIds, parseChecklistFence, type ChecklistBlock, type ChecklistItem, type RawChecklistBlock } from './checklist.js'
 
@@ -33,20 +36,21 @@ export type NotesWidget = { line: number; visibility?: Exclude<Visibility, 'tall
 
 const parse = (markdown: string) => unified().use(remarkParse).use(remarkGfm).parse(markdown) as Root
 
-function inline(nodes: PhrasingContent[]): string {
-  let out = ''
-  for (const n of nodes) {
-    if (n.type === 'text' || n.type === 'inlineCode') out += n.value
-    else if (n.type === 'break') out += ' '
-    else if ('children' in n) out += inline(n.children as PhrasingContent[])
-  }
-  return out
+/** With `typed`, the words without the brackets of a claim. */
+function inline(nodes: PhrasingContent[], typed?: Typed): string {
+  const said = nodes.map((n) => {
+    if (n.type === 'text' || n.type === 'inlineCode') return n.value
+    if (n.type === 'break') return ' '
+    return 'children' in n ? inline(n.children as PhrasingContent[], typed) : ''
+  })
+  return typed ? withoutBrackets(nodes, said, typed) : said.join('')
 }
 
-function walk(nodes: RootContent[], visit: (n: RootContent) => void) {
+function walk(nodes: RootContent[], visit: (n: RootContent) => void, skip?: (n: RootContent) => boolean) {
   for (const n of nodes) {
+    if (skip?.(n)) continue
     visit(n)
-    if ('children' in n && n.type !== 'heading' && n.type !== 'paragraph') walk(n.children as RootContent[], visit)
+    if ('children' in n && n.type !== 'heading' && n.type !== 'paragraph') walk(n.children as RootContent[], visit, skip)
   }
 }
 
@@ -58,25 +62,51 @@ export function slugify(text: string): string {
 }
 
 /** Every heading in source order, with the line it starts on and a slug unique on the page
- *  (a repeated heading gets `-1`, `-2`). The renderer finds a heading here by its line, so the
- *  slug a note stores is exactly the slug the page draws. */
-export function headingsOf(markdown: string): Heading[] {
-  const out: Heading[] = []
-  const seen = new Map<string, number>()
-  walk(parse(markdown).children, (n) => {
+ *  (a repeated heading gets `-1`, `-2`). A name written on a heading, `Why us {#why}`, is its slug,
+ *  and slugs made from words go around it. The renderer finds a heading here by its line, so the
+ *  slug a note stores is exactly the slug the page draws. In a deck (the page's `format`, never
+ *  guessed from its body) a heading in the page a claim opens is that page's own and is not listed.
+ *  `text` has no brackets around a claim's words; the slug is made from the words as they are written,
+ *  so an address someone already has stays. */
+export function headingsOf(markdown: string, page: { format?: 'deck' } = {}): Heading[] {
+  const tree = parse(markdown)
+  // `][^` is in every claim, so most pages skip this.
+  const typed = /\]\[\^/.test(markdown) ? noteTyped(tree, markdown) : undefined
+  const claimed = page.format === 'deck' && typed ? claimPagesIn(tree, typed) : new Set<string>()
+  const found: { depth: number; line: number; text: string; written: string; name: string | null }[] = []
+  walk(tree.children, (n) => {
     if (n.type !== 'heading') return
-    const text = inline(n.children).replace(/\s+/g, ' ').trim()
-    const base = slugify(text)
-    const k = seen.get(base) ?? 0
-    seen.set(base, k + 1)
-    out.push({ depth: n.depth, line: n.position?.start.line ?? 0, text, slug: k ? `${base}-${k}` : base })
+    const name = nameOf(n)
+    const plain = (words: string) => (name ? headingName(words).text : words).replace(/\s+/g, ' ').trim()
+    const written = plain(inline(n.children))
+    found.push({ depth: n.depth, line: n.position?.start.line ?? 0, text: typed ? plain(inline(n.children, typed)) : written, written, name })
+  }, (n) => n.type === 'footnoteDefinition' && claimed.has(n.identifier))
+  const named = new Set<string>()
+  const free = (base: string, k = 0) => {
+    while (named.has(k ? `${base}-${k}` : base)) k++
+    return { slug: k ? `${base}-${k}` : base, next: k + 1 }
+  }
+  const slugs = found.map(({ name }) => {
+    if (!name) return null
+    const { slug } = free(name)
+    named.add(slug)
+    return slug
   })
-  return out
+  const seen = new Map<string, number>()
+  return found.map(({ depth, line, text, written }, i) => {
+    if (slugs[i]) return { depth, line, text, slug: slugs[i] }
+    const base = slugify(written)
+    const { slug, next } = free(base, seen.get(base))
+    seen.set(base, next)
+    return { depth, line, text, slug }
+  })
 }
 
 /** Finds the widget fences in a body. `offset` is how many lines of the file sit above the body
- *  (the front matter), so every error names the line the author sees in their editor. */
-export function scanWidgets(body: string, offset: number):
+ *  (the front matter), so every error names the line the author sees in their editor. A `chat` or `page`
+ *  fence that is not the block of that name is refused in a deck, by its line. On any other page it is
+ *  code, as it was before the blocks were there, and that page can still be published. */
+export function scanWidgets(body: string, offset: number, page: { format?: 'deck' } = {}):
   { ok: true; notes: NotesWidget | null; checklists: ChecklistBlock[] } | { ok: false; error: string } {
   const fences: Code[] = []
   const tree = parse(body)
@@ -105,6 +135,11 @@ export function scanWidgets(body: string, offset: number):
   for (const f of fences) {
     if (!isEmbedKind(f.lang)) continue
     const r = parseEmbedFence(f.lang, f.value, (f.position?.start.line ?? 1) + offset)
+    if (!r.ok) return r
+  }
+  for (const f of fences) {
+    if (page.format !== 'deck' || (f.lang !== CHAT_LANG && f.lang !== PAGE_LANG)) continue
+    const r = (f.lang === CHAT_LANG ? parseChatFence : parsePageFence)(f.value, (f.position?.start.line ?? 1) + offset)
     if (!r.ok) return r
   }
   const voiced = scanVoiceNotes(tree, offset)
@@ -257,7 +292,11 @@ export function blocksOf(markdown: string): Map<number, string> {
       const only = n.children.filter((c) => !(c.type === 'text' && !c.value.trim()))
       if (only.length === 1 && only[0].type === 'image') { kind = 'img'; content = assetName(only[0].url) }
       else { kind = 'p'; content = plain(n) }
-    } else if (n.type === 'heading') { kind = 'h'; content = plain(n) }
+    } else if (n.type === 'heading') {
+      kind = 'h'; content = plain(n)
+      // Naming a heading keeps the comments left on it.
+      if (nameOf(n)) content = headingName(content).text
+    }
     else if (n.type === 'list') { kind = n.ordered ? 'ol' : 'ul'; content = plain(n) }
     else if (n.type === 'table') { kind = 'table'; content = plain(n) }
     else if (n.type === 'blockquote') { kind = 'quote'; content = plain(n) }
@@ -265,6 +304,9 @@ export function blocksOf(markdown: string): Map<number, string> {
       // An embed block draws a player and a caption the reader cannot comment on (data-nospeak, no
       // data-block), so it takes no anchor either.
       if (n.lang === 'links' || n.lang === NOTES_SLOT || n.lang === 'checklist' || n.lang === TRANSCRIPT_LANG || isEmbedKind(n.lang)) continue
+      // Bubbles and a web page take none either. A block that is neither is drawn as code (render.tsx).
+      if (n.lang === CHAT_LANG && parseChatFence(n.value, 0).ok) continue
+      if (n.lang === PAGE_LANG && parsePageFence(n.value, 0).ok) continue
       kind = 'code'; content = n.value
     } else continue
     const k = `${kind}\n${content}`

@@ -293,6 +293,36 @@ describe('broadcast media', () => {
     expect(html('![sound: A film](https://cdn.example.com/x/film.abc12345.mp4 "poster: javascript:alert(1)")')).not.toContain('poster=')
     expect(html('![sound: A film](https://cdn.example.com/x/film.abc12345.mp4 "poster: https://x.example.com/a&quot;b.jpg")')).not.toMatch(/poster="[^"]*"[^ >]/)
   })
+  describe('a film with captions', () => {
+    const FILM = 'https://cdn.example.com/x/film.abc12345.mp4', VTT = 'https://cdn.example.com/x/film.def67890.vtt'
+    const TEXT = 'WEBVTT\n\n00:00.000 --> 00:02.000\n<v Ana>Say "hello" & go</video><img src=x onerror=alert(1)>\n'
+    const film = (md: string, captions?: Record<string, string>) => {
+      const out = renderToStaticMarkup(<ArtifactMarkdown markdown={md} captions={captions} />)
+      return { out, video: new DOMParser().parseFromString(out, 'text/html').querySelector('video')! }
+    }
+    it.each([`poster: a.jpg captions: ${VTT}`, `captions: ${VTT} poster: a.jpg`])('takes them beside the poster, in either order: %s', (title) => {
+      const { video } = film(`![sound: A film](${FILM} "${title}")`, { [VTT]: TEXT })
+      expect(video.getAttribute('poster')).toBe('a.jpg')
+      expect(video.getAttribute('data-captions')).toBe(TEXT)
+      expect(video.getAttribute('src')).toBe(FILM)
+    })
+    it('takes them without a poster, and still paints the first frame', () => {
+      const { video } = film(`![sound: A film](${FILM} "captions: ${VTT}")`, { [VTT]: TEXT })
+      expect(video.hasAttribute('poster')).toBe(false)
+      expect(video.getAttribute('src')).toBe(`${FILM}#t=0.001`)
+      expect(video.getAttribute('data-captions')).toBe(TEXT)
+    })
+    it('never puts the text in the page as HTML', () => {
+      const { out, video } = film(`![sound: A film](${FILM} "captions: ${VTT}")`, { [VTT]: TEXT })
+      expect(out).not.toContain('<img src=x')
+      expect(new DOMParser().parseFromString(out, 'text/html').querySelector('img')).toBeNull()
+      expect(video.children).toHaveLength(0)
+    })
+    it('draws the film as it was when the text did not come', () => {
+      const before = html(`![sound: A film](${FILM} "poster: a.jpg")`)
+      for (const captions of [undefined, {}, { other: TEXT }]) expect(film(`![sound: A film](${FILM} "poster: a.jpg captions: ${VTT}")`, captions).out).toBe(before)
+    })
+  })
   it('a plain mp4 is still the silent loop', () => {
     const out = html('![The stack](https://cdn.example.com/02-the-stack.abc12345.mp4)')
     expect(out).toContain('muted loop')
@@ -324,4 +354,24 @@ describe('an embed block is not read aloud', () => {
       }
     })
   }
+})
+
+describe('a name written on a heading', () => {
+  it('is the address of the drawn heading and never shown', () => {
+    const out = html('## Why **us** {#why}\n\n### Bold **end** {#end}\n\n> #### Quoted {#q}')
+    expect(out).not.toContain('{#')
+    expect(out).toMatch(/<h2 id="why"[^>]*>Why <strong>us<\/strong><\/h2>/)
+    expect(out).toMatch(/<h3 id="end"/)
+    expect(out).toMatch(/<h4 id="q"[^>]*>Quoted<\/h4>/)
+  })
+  it('a heading in the page a claim opens keeps its address on an ordinary page, and has none in a deck', () => {
+    const md = '## A\n\nIt [works][^how].\n\n[^how]:\n    ## How\n'
+    expect(html(md)).toMatch(/<h2 id="how"/)
+    const deck = renderToStaticMarkup(<ArtifactMarkdown markdown={md} format="deck" />)
+    expect(deck).toMatch(/<h2 id="a"/)
+    expect(deck).not.toContain('id="how"')
+  })
+  it('is not read aloud, so the voice stays with the words', () => {
+    expect(narrationTextFromMarkdown('## Why us {#why}\n\nHi.')).toBe('Why us\nHi.')
+  })
 })

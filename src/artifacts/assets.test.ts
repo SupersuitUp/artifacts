@@ -15,6 +15,30 @@ describe('artifact assets', () => {
     expect(contentTypeFor('d.mp4')).toBe('video/mp4')
     expect(contentTypeFor('x.exe')).toBeUndefined()
   })
+  it('takes captions, as a type that no browser runs, and shows one in place on no file page', () => {
+    expect(contentTypeFor('film.vtt')).toBe('text/vtt')
+    expect(showsInline(fileTypeFor('film.vtt'))).toBe(false)
+  })
+  it('keeps the captions of a private page in the private bucket, read through a signed address only', async () => {
+    const save = vi.fn(async (_b: Buffer, _o: Record<string, unknown>) => {}), makePublic = vi.fn()
+    const getSignedUrl = vi.fn(async (_o: Record<string, unknown>) => ['https://signed.example/film.vtt'])
+    const bucket = (name: string) => ({ name, file: vi.fn(() => ({ save, makePublic, getSignedUrl })) }) as unknown as import('@google-cloud/storage').Bucket
+    const open = bucket('b'), shut = bucket('p')
+    const assets = createArtifactAssets(open, 'tenants/t/artifacts', { privateBucket: shut })
+    const ref = await assets.putPrivate!('abc23456', 'film.vtt', Buffer.from('WEBVTT'), contentTypeFor('film.vtt')!)
+    expect(ref).toMatch(/^private:film\.[0-9a-f]{8}\.vtt$/)
+    expect(save.mock.calls[0][1]).toMatchObject({ contentType: 'text/vtt', metadata: { cacheControl: 'private, max-age=3600' } })
+    expect(await assets.privateUrl!('abc23456', PRIVATE_REF.exec(ref)![1])).toBe('https://signed.example/film.vtt')
+    expect(getSignedUrl.mock.calls[0][0]).toMatchObject({ action: 'read', version: 'v4' })
+    expect(makePublic).not.toHaveBeenCalled()
+    expect(open.file).not.toHaveBeenCalled()
+  })
+  it('says where its public files are, so that the host can tell its own address from another', async () => {
+    const file = { save: async () => {}, makePublic: async () => {} }
+    const assets = createArtifactAssets({ name: 'b', file: () => file } as unknown as import('@google-cloud/storage').Bucket, '/tenants/t/artifacts/')
+    expect(assets.publicBase).toBe('https://storage.googleapis.com/b/tenants/t/artifacts/')
+    expect((await assets.put('abc23456', 'film.vtt', Buffer.from('WEBVTT'), 'text/vtt')).startsWith(assets.publicBase!)).toBe(true)
+  })
   // `immutable` with a stable filename is the defect this replaces: a reader who loaded a page
   // once kept that version for a year while republishing silently overwrote the object, and every
   // check from the publisher's machine reported the host correct, because it was.

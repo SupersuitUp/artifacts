@@ -143,6 +143,17 @@ hostname and pick by the `host` header.
 body. The response carries the page's id and URL. Posting a file whose front matter carries
 that `id:` republishes it in place, keeping every earlier version.
 
+**A hidden comment stays hidden.** `<!-- a note to yourself -->` is never drawn, read aloud or sent
+to a reader's browser. It may run over several lines and sit in a list, a table, a heading, an
+image's description or a widget block. `GET /api/artifacts/<id>` and the owner's Copy the markdown
+still return it as written. To show a comment to readers, put it in a code fence. A whole one in
+backticks (`` `<!-- like this -->` ``) and a bare `` `<!--` `` show too; one that is only partly in
+backticks, one on the line that opens a fence, and one indented by four spaces with nothing beside
+it are all hidden. Publishing is refused, naming the line, when a comment never ends, when another
+`<!--` starts inside one, or when its two hyphens were turned into a dash. On a page stored before
+that check, a comment that never ends hides the rest of the body. `ArtifactMarkdown` takes comments
+out itself, and `readerMarkdown` returns a body without them.
+
 **Taking a page down keeps its history (0.48.0).** `POST /api/artifacts?id=<id>&unpublish=1`
 (publish key, empty body) takes the page off the web: every reader path answers 404, and the
 record, every version, every comment and every file are kept. Republishing to that id puts it back
@@ -166,7 +177,7 @@ cannot use is absent, never greyed out.**
 | Visitor (signed out) | Not signed in | Share, Show / Hide comments, Sign in |
 | Reader (signed in) | Signed in as Dana | Share, Show / Hide comments, Use a different account, Sign out |
 | Shut out (at a gated page's door) | Signed in as Dana · not on this page's list | Share, Use a different account, Sign out |
-| Owner (`ownerEmail`) | Signed in as Robin · owner of this page | Share, Show / Hide comments, Share settings, Comment settings, Version history, Copy the markdown, Use a different account, Sign out |
+| Owner (`ownerEmail`) | Signed in as Robin · owner of this page | Share, Show / Hide comments, Presenter's notes (on a deck), Share settings, Comment settings, Version history, Copy the markdown, Use a different account, Sign out |
 | Admin (`admins`) | Signed in as Casey · admin of this hub | the owner's items |
 
 - **Share** opens the phone's own share sheet where there is one, and otherwise copies the link and
@@ -184,6 +195,8 @@ cannot use is absent, never greyed out.**
   of the screen covers the audio player.
 - **Version history** is for whoever `history` lets see past versions (the owner and admins by
   default) and opens the panel described below.
+- **Presenter's notes** is there on a deck, for the owner, the admins and whoever holds the owner's own link
+  (see [A deck's presenter's notes](#a-decks-presenters-notes)).
 - **Copy the markdown** copies the page as published (an `id`, `title`, `summary`, `subtitle` and
   `to` front matter, then the body), ready to paste into a session and republish onto the same page.
 
@@ -240,6 +253,12 @@ Tap any image or video on a page and it fills the screen. `ArtifactMarkdown` mou
 - **Close:** the X, a swipe down, Escape, or a mouse click off the picture. A finger off the picture does nothing, because the arrows sit there.
 - **Video:** a silent video loops and behaves like a picture. A `sound:` clip keeps its controls and gets an expand button on the page, because tapping it plays it. It moves to the viewer and comes back at the second it reached, with its own controls and nothing over them: its `sound:` words stay its accessible label, never a caption. It steps only among the page's other `sound:` clips, so a logo above the only clip leaves it with no counter and no arrows. Swipes do not work on it, because its controls take the touch; use the arrows. A video shows a preview image before play when its title says `poster:<url>`, as in `![sound: A film](film.mp4 "poster: film.poster.jpg")` (an http(s) url or a path; anything else draws no poster). Without one, a `sound:` clip shows its first frame.
 - **Left alone:** an image inside a link stays a link, and is not in the sequence. Drawing a comment box on an image does not open the viewer.
+
+### Captions
+
+A film's title can name its captions, a WebVTT file, beside the poster and in either order: `![sound: A film](film.mp4 "poster: film.poster.jpg captions: film.vtt")`. The host takes `.vtt` uploads. The server reads the text when it draws the page, so a private file works too, and the browser shows it on the film, full screen as well, in the page's language.
+
+The server reads captions from the host's own files only, over https: an address on `siteUrl`, one that begins with the asset store's `publicBase` (`createArtifactAssets` sets it; a store of your own must, or its captions are not read), and a private file that it signed for this view. `http://localhost` works while it is the `siteUrl`. It follows no redirect, and any other address is never asked for. The path must end in `.vtt`. A file is at most 200 KB and a page's captions together 1 MB; the page waits at most a second and a half. What was read is kept in memory for an hour, and a file that failed is asked for again after a minute. A film whose captions cannot be read plays without them. A host that draws `ArtifactMarkdown` itself passes the text as `captions`, by address.
 
 ## Version history
 
@@ -307,11 +326,13 @@ feed, Waiting on (a send not opened after `quietDays`), the outcome board (not o
 with each card's goal, one page's readers and one person's timeline. Every number is `summarizeViews`', so it never
 counts an open differently from the hub's own views route.
 
-- `@supersuit/artifacts/analytics` is the rule, pure: `fetchSends(config, stores, now?)` reads the pages published in
+- `@supersuit/artifacts/analytics` is the rule, pure: `fetchSends(config, stores, now?, asked?)` reads the pages published in
   the last `LOOKBACK_DAYS` (at most `MAX_PAGES`) through the stores you pass (`list`/`get` of the page store, `get`/`views`
   of the recipients store, `entries` of the state store), and `activityFeed`, `waitingOn`, `needsYou` (waiting sends and recent comments, the phone's first list), `countsOf`, `outcomeBoard`,
   `readersOf`, `timelineOf`, `choicesOf`, `parseFilters`, `heatOf` and `OUTCOME_LABEL` turn the result into what is shown.
-  `config` is `{ site, pagePrefix, quietDays }`.
+  `config` is `{ site, pagePrefix, quietDays }`. `asked` is `{ page?, person? }`: the decks to count by slide and by claim
+  (see [Who read a deck](#who-read-a-deck-by-slide-and-by-claim)). The page store then needs `version` too, for the older
+  versions somebody read.
 - `@supersuit/artifacts/owner` is the screen, `ArtifactsTile`, a server component with no client script: every view is
   chosen by the address. You pass the data, the query, the title, your theme (`card`, `ink`, `muted`, `hairline`,
   `accentSoft`, `accentTint`, `danger`, `primary`, `onPrimary`, `heading`), your Back row (`back(href)`), `notFound`, and
@@ -368,6 +389,7 @@ summary: Three bets, what each costs, and what we stop doing to afford them.
 | `access` | `freedom`, `invite` or `public`: a confidential page (below) |
 | `theme` | `light`, `dark` or `system` (follow the reader's device). Overrides the brand pack's mode for this page |
 | `pack` | A brand pack the host registered by name (`packs` in the routes config). An unknown name renders in the host's default pack; a republish without the line goes back to it |
+| `format` | `deck`: the page is a deck, one slide for each of its largest headings, on a host with `decks: true` in its routes config. A host without it refuses the publish. Only on a `document`; a republish without the line makes it an ordinary page again. On any page, `## Why us {#why}` gives a heading its own address, `#why`, and the braces are never shown. See [Decks](#decks-format-deck). A deck takes no plain footnote (`word[^1]`), and no slide or claim named after one of its own controls (`next`, `stage`; `RESERVED_NAMES`). In the browser it is one slide at a time with one bar; `#why` is a slide, `#why/how` opens the claim `how` on it, and Contents has a search and "Show as one page" (`?view=page`) |
 | `toc` | The table of contents. Absent, it appears once the page has four `##` sections; `false` never; `true` from one |
 | `shelf` | A short lowercase name (`proposals`, `board-papers`): the shelf a signed-in reader's home lists this page on when it is shared with them by name. It never shares the page. A republish without it moves the page to "Other pages" |
 | `definitions` | Terms defined inline (below). A republish without it removes them |
@@ -520,7 +542,7 @@ each at most once per reader per page (pass back what you already sent):
 | --- | --- |
 | `first-open` | their first visit, within the last day |
 | `refused` | a refusal at the door, with the account tried |
-| `finished` | scrolled to 90% AND read for a third of the page's reading time |
+| `finished` | scrolled to 90% AND read for a third of the page's reading time. On a deck, how far they scrolled is their furthest slide over how many there are, held at 89 until the last one was on the screen |
 | `came-back` | a visit that began on a later local day (in `timeZone`) than the first |
 | `quiet` | listed 3 to 14 days ago and never opened |
 
@@ -821,6 +843,266 @@ visibility: shared   # optional: private | shared
   can leave or read notes; the banner, watermark and print refusal are unchanged. On a public
   page with `writers: signed-in`, the control offers sign-in through `signInOrigin`.
 
+## Decks (`format: deck`)
+
+A deck is a page shown one slide at a time. It is the same markdown file as any other page, with one line more, at
+the same kind of link. Take the line away and publish again, and it is an ordinary page.
+
+**A host turns decks on with `decks: true`** in `createArtifactRoutes`. It is off by default: then publishing a deck is
+refused, and one that is already stored is shown as an ordinary page. What else a host needs is at the end of this part.
+
+### Write your first one
+
+This one needs nothing but `decks: true`. Save it as `deck.md`:
+
+````markdown
+---
+title: What changes when the office answers itself?
+summary: Three slides. Tap any number to see what is behind the claim.
+format: deck
+---
+
+<!-- Let them read the title first. -->
+
+## The office [knows your work][^knows] and [asks before it sends][^asks]. {#what}
+*So, what is it?*
+
+It reads what you give it, and it writes the first draft.
+
+## Ana's team answers in [four minutes][^numbers] {#sees}
+
+Before, it was a day.
+
+[^knows]:
+    <!-- ask: does it read my texts, catch me up -->
+    <!-- Only when somebody asks, tell them about the first week. -->
+    ### It learns from what you already have
+
+    It reads the files you point it at, and nothing else.
+
+[^asks]: Nothing goes out before you say so.
+
+[^numbers]:
+    ```page
+    url: https://example.com/
+    caption: Where the four minutes come from
+    live: yes
+    ```
+````
+
+1. **Publish it.** The answer has the deck's `id` and its `url`:
+
+   ```bash
+   curl -X POST "https://<your host>/api/artifacts" -H "Authorization: Bearer <publish key>" --data-binary @deck.md
+   ```
+2. **Open its `url`.** Press the arrows, tap a number, and tap the X.
+3. **Give one reader a link of their own.** Add `links: per-reader` and `id: <the deck's id>` to the lines at the top, and publish
+   again. Then ask for Ana's link; it is `added[0].url` in the answer. From then on the deck opens by such a link, for the
+   owner who is signed in, and for nobody else.
+
+   ```bash
+   curl -X POST "https://<your host>/api/artifacts/<id>/recipients" -H "Authorization: Bearer <publish key>" -H "Content-Type: application/json" -d '{"add":[{"label":"Ana"}]}'
+   ```
+
+**A film that only your readers can play** is the second step, because it is kept with a page that is there already. The host needs a
+private bucket, and the deck needs `links: per-reader`. Send the film; the `url` in the answer is its private name, `private:morning-….mp4`:
+
+```bash
+curl -X PUT "https://<your host>/api/artifacts/<id>/assets/morning.mp4?private=1" -H "Authorization: Bearer <publish key>" --data-binary @morning.mp4
+```
+
+Then add `media: private` to the lines at the top, put `![sound: One morning at the office](private:morning-….mp4)` in the claim, and
+publish again. A film can have 16 MB at most this way, and less where the host takes less in one request. To hear from your readers, add `comments: anyone`; the host then needs `state`.
+
+What the file says:
+
+- **Slides.** The title, the summary and the cover are the first slide, `#cover`. Each of the page's largest headings
+  starts the next one. A smaller heading stays on its slide.
+- **Names.** `{#what}` at the end of a heading is the slide's address, `#what`. It is never shown. Keep it when you reword or
+  move the slide, and the links you sent and the numbers of who read it stay right. With no name, the address is made
+  from the heading's words, and changes with them.
+- **The small line** above the large words is a line in italics right under the heading.
+- **The shape comes from what is on the slide.** There is nothing to choose:
+
+| The slide holds | It is drawn as |
+|---|---|
+| a heading, with a sentence or without | large words |
+| words and one picture or film | side by side on a laptop, one above the other on a phone |
+| a quotation whose last line is `— Ana, who runs a repair company` | a large quote, and the heading becomes the small line above it |
+| any other quotation | a sheet of paper, for a letter or an email |
+| a table or a list | a table (its rows become blocks on a phone), or a list |
+| a `chat` block | speech bubbles: up to 8 lines, `me: words` or `them: words` |
+
+On an ordinary page a `chat` or `page` fence that is not such a block, like a log of some other chat, stays the code it was. In a
+deck it is refused, with its line.
+
+Type gets smaller to fit, down to a size that can still be read. A slide that is still too long scrolls inside itself.
+
+### What goes behind a slide
+
+- **Claims.** `[words][^name]` draws the words with a number, and the footnote `[^name]:` is the page that the number
+  opens. The numbers start at 1 on each slide. `#what/knows` opens that claim on that slide, so one link can answer a
+  question. See [Claims](#claims-wordsname).
+- **Films.** `![sound: What it shows](film.mp4)`, on a slide or in a claim. With `media: private` a film plays only for a
+  reader whose link works, and it, its picture and its captions still come in the second hour of a meeting. A film can have [captions](#captions).
+- **A web page.** A `page` block in a claim shows somebody else's page, live or as a dated picture. Look at it in a frame
+  before you write `live: yes`: many sites refuse one, and a browser does not say so. See
+  [A web page behind a claim](#a-web-page-behind-a-claim-page).
+- **Notes.** A hidden comment, `<!-- Say this slowly. -->`, is a note for the presenter and is never sent to a reader. The
+  owner opens the notes from the page's menu, in a second window that moves with the deck. See
+  [A deck's presenter's notes](#a-decks-presenters-notes).
+- **Search words.** `<!-- ask: price, what does it cost -->` in a claim's page lists words that people use for it. Contents
+  finds the claim by them. They are not shown, but they travel with the page, so write only what a reader may see.
+- **Sources.** `<!-- source: where you checked it -->` is for the file alone. No page and no notes window shows it.
+
+### What the reader and the owner can do
+
+- **Move:** arrows on screen and on the keyboard, a swipe, the bar, or a presentation clicker. Keys 1 to 9 open that claim,
+  and a number and then Enter goes to that slide. A live page in a claim cannot take the keys from you while it loads (for up to
+  30 seconds) or in the ten seconds after. An open claim closes with the X, "Back to the slide", a swipe down, Escape
+  or the phone's back button, always to the same slide.
+- **Contents** lists every slide and claim, with a search. "Show as one page" (`?view=page`) draws it as one page to scroll, with
+  the claims numbered straight through. With no scripts, and on paper, it can be read whole.
+- **Ask a question** from any slide or claim. With `comments:` on it reaches the owner as a comment, and the reader's last slide lists
+  what they asked. See [Asking a question in a deck](#asking-a-question-in-a-deck).
+- **Who read it.** With `links: per-reader` or `tracked`, "Owner view" in the page's menu says who opened the deck, how far they got, how long
+  they were on each slide and which claims they opened. See
+  [Who read a deck](#who-read-a-deck-by-slide-and-by-claim). Nothing on the page tells a reader that it is counted, so
+  say it to them where you owe them that.
+
+### What the host must do
+
+1. Set `decks: true`. `GET /api/health` then has `decks` in `can`, so a publisher can ask before it sends one.
+2. Let Tailwind read the package ([build config](#three-things-your-build-config-must-know)). The deck's own styles come with
+   the page.
+3. Mount the routes of what the deck uses. Without `state` no question is sent; without `recipients`, `views` and `seen` there are no reader links and nobody is counted;
+   without a private bucket `media: private` is refused. See [Reader answers](#reader-answers-state) and
+   [Per-reader links](#per-reader-links).
+4. Keep the owner's sign-in (`readers`, `readerSecret`, `signInOrigin`) for the presenter's notes and Owner view.
+5. If the host sends a `Content-Security-Policy`, let `frame-src` hold the sites whose live pages it shows. If its own layout
+   records what people do, leave out `?notes=1`.
+6. Let no page of the host be shown in a frame of the host. A page in a frame has no power over the deck because it is on
+   another site; one of the host's own pages in there would have it, with the reader's cookies. The package never frames such an
+   address, and takes the frame off when it leads to one, but by then that page has loaded. So send this with every page:
+
+   ```
+   Content-Security-Policy: frame-ancestors 'none'
+   ```
+
+   `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN` do not help: the page around the frame is the host itself,
+   so both let it in. Some addresses must stay framable. One is a sign-in helper that the host serves under its own name and its
+   sign-in opens in a hidden frame, like Firebase's `/__/auth/`: leave the header out there. Another is a page that you
+   want shown inside some other site: name that site, `frame-ancestors https://www.example.com`, and never `'self'`. In a Next.js host:
+
+   ```js
+   // next.config.mjs
+   headers: async () => [{
+     source: '/((?!__/auth/).*)',
+     headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }],
+   }]
+   ```
+
+   A host that sends a `Content-Security-Policy` already adds `frame-ancestors` to that one.
+
+## Claims (`[words][^name]`)
+
+Words in brackets with a footnote's mark right behind them are a claim: `It [knows your work][^knows].`
+The page draws the words with a small number after them and no brackets, and the footnote becomes the
+page behind the claim. It can hold anything a page can: headings, lists, tables, films, a checklist, a
+voice note. Write it with four spaces before every line:
+
+```markdown
+It [knows your work][^knows].
+
+[^knows]:
+    ### It learns
+    It reads what you give it.
+```
+
+Every claim's page stands once at the end of the body, however many times it is claimed, and the
+number links to it at `#<slide>/<name>` (`#cover/knows` before the first of the page's largest
+headings). A mark with no brackets before it is an ordinary footnote, and so is
+one that is not a name (`[words][^1]`): a name is lowercase letters, digits and dashes, starting with a
+letter, at most 48 characters. Inside a claim's page a claim is
+only its words: nothing opens from there. A claim inside a link's words is only words there too, and its
+number stands right after the link; a deck refuses it. On an ordinary page each claim's page ends with a way back to its mark. `\[x\][^a]` keeps its brackets.
+
+## A deck's presenter's notes
+
+A hidden comment in a deck is a note to its presenter: `<!-- Ask who has used one. -->` under a slide's
+heading belongs to that slide, and in a claim's page to that claim. (`source:` and `ask:` comments are not
+notes.) `/<id>?notes=1` shows them in a second window, with the slide's title and count, its claims, what
+comes next, a clock that starts on the first move, and the questions asked in this browser.
+
+- **Only the owner or an admin gets them, signed in.** Every link reaches a sign-in door that does not say
+  what is behind it, the owner's own link too, since a link can be passed on. After the sign-in the owner
+  lands on the notes: the door keeps the way back in a cookie for ten minutes (`artifact_back`), so the
+  sign-in side needs no change.
+- **The two windows move together**, in one browser. Keep each in a window of its own, as the menu opens them: a
+  browser hardly runs a tab that is behind another. The arrows, the left and right arrow keys, Page Up and
+  Page Down, and a tap on a claim's number move the deck, and the notes follow it. They talk over a
+  `BroadcastChannel` named `artifact-deck:<page id>`, which any page of the host can hear, so a message holds
+  only a place and a random name for the deck it is about, never a note.
+- **The notes hold to one deck.** With the same deck open in two tabs they take the first that answers, and
+  only that one obeys them. They change to the other when a person moves it, or when the one they hold is
+  gone. Whoever's link opened it: a deck opened from a reader's link can be the one, and is sent no note.
+  Another browser or device never joins.
+- With no deck open the notes work on their own and say "No deck is open in this browser."
+- The page mounts no analytics. A host that records its pages from its own layout must leave `?notes=1` out.
+
+## Asking a question in a deck
+
+A deck's bar has "Ask a question". It opens a box that names the slide, or the open claim, that the question is
+about. A deck has no comment pins, so this is how its reader writes back. Closing the box returns to the same
+place.
+
+- **Kept first, then sent.** The question is written in the reader's browser, under
+  `artifact_questions:<page id>`, before anything leaves. With comments on, it is then a shared comment like any
+  other, on the version that was asked about: its quote is the slide's title, or the claim's words, and its
+  `heading` is the slide's name, so on the ordinary page it sits under the right one of two with the same words.
+- **The doors are those of the page's comments** (`comments:`, `comments_visible:`, `comment_name:`, reader
+  links, the feedback window, a password). The box says who gets the question, as those settings have it. With
+  comments off nothing is ever sent, and the box says that. Where a sign-in is needed, the question is kept and
+  the box links to the sign-in; it is sent when the reader comes back from it, in the same tab. The page and the state route ask one function
+  who may write (`whoWrites`), so the box never says that a question waits while it leaves. One that waited is not
+  sent after feedback closed.
+- **It says "Sent" only after the page said yes.** With no network, it waits and is sent when the browser is back online, when the
+  reader comes back to the tab, or when the deck is opened again.
+- **Sent once.** One tab sends at a time. When no answer came, or the browser is too full to write down that a
+  question left, the page is asked for the reader's own comments before anything is sent. These cases are left in
+  which one can go twice:
+  - two tabs send in the same moment, in a browser without `navigator.locks`;
+  - it arrived and its answer was lost, and then one of these: the reader has no sign-in and no link of their own,
+    and it was their first comment on the host or the browser keeps no cookie; the page still works on the first try
+    when it is asked; the reader signs in before the next try, on a page that takes comments from anybody; the
+    comment was edited or removed before the next try; or somebody else signs in or out of the same browser in the
+    moment between that asking and the send.
+- **The last slide lists them**, oldest first, with one Copy for all of them. A question whose slide is gone keeps
+  the title it had. The presenter's notes list the same questions.
+- **What is typed stays** when the box closes, on another slide, and after a reload
+  (`artifact_question_draft:<page id>`).
+- A question has 2,000 characters at most, and a browser keeps 50 of each reader for each deck. A new one then takes the place
+  of the oldest that was sent; one that was not sent is never dropped.
+- **They belong to who wrote them.** A kept question and the words not sent yet are shown and sent only where the
+  deck is opened by that same link or account, so on a shared computer the next person neither sees nor sends them.
+  The browser holds a short hash for whose they are, never the link or an email. The state route refuses a question
+  whose page was opened by somebody else (`who` in the request); where a sign-in is what is missing, it says that.
+  - What is written before a sign-in goes to whoever signs in from that same visit: the same tab, within half an
+    hour of leaving it. After that nobody is shown it and it is never sent. The box says this before a word is
+    written.
+  - Somebody who is not signed in is told in one line, in the box and on the last slide, that a question written
+    here was not sent because its writer is not signed in. The line is the same whether the writer never signed in
+    or their sign-in ended, and it says nothing of who or what. Somebody who is signed in, or opened the deck with
+    a link of their own, is not told.
+  - On a page that takes comments from anybody, all who are not signed in count as one reader, as they do to the page.
+  - The presenter's notes list all of them, whoever asked.
+- They are in that browser only. Each can be removed from the last slide, which does not take back the comment.
+- **A name is settled when the question is kept.** One kept without a name is sent without it; where the page needs
+  a name, the last slide asks for it on that question.
+- A phone's back button closes the box, and nothing under it.
+- The owner's own question is their comment on the page: under their account when they are signed in, and under
+  the name of their link when they opened the deck with it.
+
 ## Voice notes with their words (`transcript`)
 
 An audio line in a page (`![caption](note.m4a)`, or `.mp3`) plays as a clip with the native
@@ -918,6 +1200,50 @@ autoplay: true       # optional, true or false
 - **The frame fits its player.** It opens at `height:` and takes the height the embed page posts
   as `{ type: 'embed:fit', height }` from its own origin.
 - **Narration skips it**, caption included, and it carries no comment anchor.
+
+## A web page behind a claim (`page`)
+
+A claim can hold somebody else's whole web page, live or as a dated picture of it:
+
+````markdown
+```page
+url: https://example.com/numbers
+caption: Dana's numbers
+live: yes                 # the page may be shown in a frame; no when the line is left out
+picture: numbers.webp     # optional, a picture of the whole page
+taken: 2026-12-28         # optional, the day of the picture
+```
+````
+
+- **In a deck, a live page loads when its claim opens and is taken off the page when it closes**, so
+  its sound stops with it. Anywhere else a reader sees the picture first, and the page after a tap.
+- **"Open the page" opens the address in a new tab.** With a picture, "See the saved copy" stays in
+  sight above a live page, for the day it comes up blank. On a phone, and in a narrow panel, the
+  two say "Open" and "Saved copy". A reader sees the caption, the host's name and the picture's day, and no
+  other line of the block.
+- **A block with no `url:`** (it says `live: no` or `saved: only`) shows the picture alone, for a page
+  whose address no reader may have. A block with no picture shows its caption and the button.
+- **The page in the frame has no power over the one around it.** `FRAME_RULES` (exported) is what it may
+  do: it cannot move the page, opens a window only after a tap, and learns the origin of the page
+  around it and never the reader's own link. A page of the host itself (`siteUrl`, or `ownHost` on
+  `ArtifactMarkdown`) is never live, and neither is one on a private network or on the reader's own computer.
+  When the page in the frame leads to one of the host, by itself or by a link the reader follows, the frame is taken
+  off as soon as that page is there. Before that only the host's own header can stop it: see 6 in
+  [What the host must do](#what-the-host-must-do).
+- **It cannot take the keyboard as it loads.** When the framed page takes the focus while it is still loading (for up to 30
+  seconds), in the ten seconds after its load, or again within two seconds, and the reader did not press in it or come to it by Tab, the focus goes back
+  to where it was. For a finger, or a mouse that went over the page, that can take five seconds. An arrow pressed
+  meanwhile counts as the reader's own press in the page: the keys then stay there until they click the deck or
+  the X. Later than that the focus stays, for a screen reader goes into the page with no press.
+- **A private picture stays readable.** In a deck, one whose hour is over gets a fresh address, as a film does.
+  On an ordinary page a picture that does not load says to load the page again.
+- **Publish refuses**, in a deck, an address that does not start with `https://`, holds a sign-in or is one reader's own link
+  (`?r=`), a block with no caption, a picture that is no address or not https, a day that is not `YYYY-MM-DD`, and
+  an unknown key, naming the line in the file. On any other page such a block stays code.
+- **For your own measuring**, a claim's page has `data-live` while a live page is on the screen.
+- **Keys typed in the framed page stay in it**, Escape too. The X and "Back to the slide" stay in sight.
+  A step back first undoes a link the reader followed in the page, then closes the claim. After such a link
+  and then "See the saved copy", closing it that way takes one more step back.
 
 ## Comments and personal notes
 
@@ -1239,7 +1565,8 @@ committed file still contains `firestoreIndexesFor(...)`, so a release that need
 fails your tests rather than your readers.
 
 **`HEALTH`** (`GET /api/health`, no key) runs the feed's query for one comment after now and
-answers 200 `{ ok: true, checks }`, or 503 naming the missing index. Call it after every deploy;
+answers 200 `{ ok: true, checks, can }`, or 503 naming the missing index. `can` lists what the host
+has turned on, today `decks` or nothing. Call it after every deploy;
 a hub with no index went five days answering every feed request with a bare 500.
 
 ## Per-reader links
@@ -1256,6 +1583,8 @@ media: private
 ![sound: the first night](river.mp4)
 ![a voice note, as it came](note.m4a)
 ```
+
+An address signed for private media works for an hour. A deck can be open for longer, so its player asks for a new one when a claim or a slide with an older film or recording comes on the screen, and when one stops because its address ran out: `POST /seen { event: "media", rid, sig, session, beat, media: "<stored name>" }` answers `{ url }`. It takes the reader's live link and the beat of that visit (the owner's link has no beat). With no `rid` it takes the owner or an admin signed in, from this host's own pages (401 or 403 for anybody else). It gives only a name that the page shows: 400 for any other, 403 for a wrong signature or beat, 410 once the link is revoked or expired. It is no visit and no play, and records nothing.
 
 ### Tracked links (0.70.0)
 
@@ -1287,7 +1616,7 @@ Routes (spread into your route files by `createArtifactRoutes`): `RECIPIENTS`, `
 | `GET /api/artifacts/<id>/recipients` | publish key, or the owner signed in | Every reader, with the working link for each |
 | `POST /api/artifacts/<id>/recipients` | publish key, or the owner signed in (same origin, JSON) | Body `{ add?: [{ label, note?, group?, closes?, provenance? }], revoke?: [rid] or '*', expires?: ISO time or null, closes?: { rids: [rid] or '*', at: ISO time or null }, sent?: { rids: [rid] or '*', at?: ISO time } }`. `add` answers each new reader's link and its `provenance` (see Who minted a link); `expires: null` is Keep; `closes` sets, moves or clears a reader's feedback window; `sent` records when links reached their readers (see A render before the send) |
 | `GET /api/artifacts/<id>/views` | publish key, or the owner signed in | One line per reader: opened, came back, active seconds, plays, devices, comments, `sentAt`, `beforeSend` and `provenance`, plus each send's outcome (see Send outcomes). Each comment is `{ id, parent, at, text }` (see Comment ids in /views). A page with no readers yet answers 200 with an empty list; a missing page answers 404 |
-| `POST /api/artifacts/<id>/seen` | the page itself (public) | The reader's own signal, below: a view, beats, plays, and CTA clicks |
+| `POST /api/artifacts/<id>/seen` | the page itself (public) | The reader's own signal, below: a view, beats, plays, and CTA clicks; and a fresh address for a private film |
 
 Config, both on `createArtifactRoutes`: `recipients` (a store from `createRecipientsStore(db, '<collection path>')`, or `memoryRecipientsStore()` in tests) and `recipientSecret`, a function returning the signing secret, read on every request. A secret shorter than 32 characters is treated as unset: per-reader pages stay shut and the routes answer 404 or 501. Signing with an empty secret throws.
 
@@ -1325,6 +1654,63 @@ carries each link's `addedAt`.
 ### What counts as a view
 
 A view is the page rendered in a real browser, visible, for at least 2 seconds. The page then sends one signal carrying a single-use render token minted for that render; the token is spent on first use and expires after a day. Known unfurl fetchers (and any request with no user agent) are ignored, and so is a signal for a revoked or expired reader. The owner's own opens record zero. After the first signal the page sends a beat every few seconds while it stays visible (and a final one on hide, by `sendBeacon`), and a play signal when a clip starts. A signed-in owner or admin opens the page with no link and no tracking, so test a reader's link in a signed-out browser, never in the browser you are signed in to.
+
+### What a deck adds to a visit
+
+On a deck opened by a reader's own link, each beat also says how long the reader was on each slide and claim:
+
+```json
+{ "event": "beat", "report": 4, "version": 8, "seconds": 15, "places": { "what": 6, "what/knows": 9 }, "live": {}, "opened": [{ "place": "what/knows", "how": "tap" }], "at": "what/knows" }
+```
+
+- `places` names every place since the last beat, a slide passed in under a second with 0. `live` is the time with a
+  live web page in that claim, and is not in `places`. `opened` is each claim opened, by `tap`, `key`, `search`
+  (Contents) or `link` (the address). `report` is a number of its own, so a beat that arrives twice counts once.
+- The clock stops while the page is hidden, and a minute after the reader last touched it, unless a film plays. A
+  framed web page says nothing of being touched, so time in one runs for a minute from what the reader last did
+  around it.
+- The host holds a beat to its shape and size, and never reads the page for it: at most 60 places, 20 openings and
+  20 seconds a place, else 400 and nothing changes. The record (`ViewDoc`) gains `version`, `places`, `live`,
+  `opened` (with the host's own time, the first 300), `last` and `reports`. One visit's record stays under 500 KB.
+- "Show as one page" and a reload are the same visit, unless the reader was away for half an hour.
+- A beat that is lost is not sent again, and the reader never sees that it was.
+
+`createRecipientsStore` writes each signal in a transaction, on every page, so two that arrive together both count.
+A `RecipientsStore` of a host's own gets the deck's part as `recordView({ ..., deck })`, and can ignore it.
+
+### Who read a deck, by slide and by claim
+
+The owner and the hub's admins see it in two places: "Owner view" on the deck, and the deck's page in the owner's view
+of the hub. No page says anything about it to a reader.
+
+- How many opened it, how many had the slide on their screen that is the last one now, the middle of their times, and
+  how many comments there are.
+- The time on each slide, how many got there, and how many were last seen there. The time is the average of the people
+  who got there. Time in an open claim is counted with the claim, and not with its slide.
+- The claims people opened, by their own words, the ones opened most from their slide first, with how long a live page
+  was open.
+- Each person: how far they got, a strip with a bar for each slide, and the same in words under "Slide by slide".
+- A shared link (`group`) is not one person, so none of these numbers count it. It has a line of its own, with its
+  devices and its total time. When a deck has shared links alone, the time on each slide is a total, and says so.
+
+The first five slides, five claims and ten people show; the rest is folded. The screen needs no script for it.
+
+`GET /views` on a deck adds `deck: { slides: [{ id, n, title }], everyone: { rows, reachedEnd, opened }, shared?, notRead? }`
+(`everyone` is the people, `shared` the shared links together), and each
+reader who opened it gets `deck: { rows, furthest, of, last, reachedEnd }` (`DeckRead`, `src/artifacts/deck-summary.ts`).
+Another page's answer has neither.
+
+- A slide is counted where it is now. One that is gone keeps its last title, under "No longer in the deck".
+- `furthest` and `of` belong to the version the reader read, so somebody who read all of a shorter version did reach
+  its end. When the numbers differ from the deck as it is now, the screen says how many slides it had.
+- A reader who read it as one page, or whose slides did not start, has no `rows`: "Read it. Which slides is not known."
+- A beat's names are checked only for their shape, so a name no version had is left out, and a version there never was
+  is read as the deck is now.
+- Older versions are read only when these numbers are asked for, each one once, only the ones a reader read, and
+  at most the newest 20 of those. A
+  visit that names a slide none of those has makes the host read up to five versions before its own too. With the Firestore store
+  each is two document reads, so ten older versions cost 20 and the most is 40. A version that is too old, or that could not
+  be read, is counted in `notRead`; a visit to it is read as the deck is now, and the screen says so.
 
 ### A render before the send (0.52.0)
 
@@ -1788,8 +2174,15 @@ Who is recorded, and as whom (`analyticsPlan`, `src/reader/analytics-plan.ts`):
 - A gated page identifies the signed-in reader by email.
 - A per-reader link identifies as `recipient:<rid>` and nothing more: never the label the publisher gave it, which names the person (0.57.1). The id-to-person map stays with the publisher, in the recipients store.
 - A public or password page stays anonymous.
+- A deck behind a reader's own link or a sign-in is not recorded there at all: the host's own record has it. On any other
+  deck `section_viewed` is a slide, with the time of its open claims in it. No claim is named.
+- What follows a `#` in an address is made from the words of the page: a section, or a deck's slide and claim. On every
+  page that is not public, and on every deck, it is cut from every address that is sent (the page's own, the
+  referrer's, a link's, a replay's), the attributes of what was clicked are not sent, and a replay's attributes hold
+  no id, name or label (`posthogInitOptions`).
 - Every page, whatever its kind, records replays with all text and all inputs masked
   (`RECORDING_MASK`), and autocapture collects no element text. There is no opt-out.
+- A replay holds no network bodies or headers, whatever the PostHog project is set to.
 
 ## Brand packs
 

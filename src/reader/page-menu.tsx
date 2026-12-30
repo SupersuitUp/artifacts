@@ -51,6 +51,8 @@ export type PageMenuProps = {
   switchAccount?: string | null
   /** The owner's or an admin's link to this page as a reader sees it (`?as=reader`). Null for anyone else. */
   viewAsReader?: string | null
+  /** The presenter's notes of a deck, and the window they open in. Only for whoever may sign in to them. */
+  notes?: { href: string; target: string } | null
   /** Every version, when this reader may see past versions and there is more than one. */
   history: { items: HistoryItem[]; base: string; viewing: number } | null
   /** The published source, for the owner and admins only. */
@@ -71,10 +73,11 @@ export function roleLine(role: PageRole, name: string | null, shutOut = false): 
 }
 
 /** The items this reader gets, in order. Exported so the server markup and tests can name them. */
-export function menuItems(p: Pick<PageMenuProps, 'share' | 'comments' | 'signIn' | 'signOut' | 'switchAccount' | 'history' | 'markdown' | 'settings' | 'viewAsReader' | 'ownerView'>): string[] {
+export function menuItems(p: Pick<PageMenuProps, 'share' | 'comments' | 'signIn' | 'signOut' | 'switchAccount' | 'history' | 'markdown' | 'settings' | 'viewAsReader' | 'ownerView' | 'notes'>): string[] {
   return [
     p.share ? 'share' : null,
     p.comments ? 'comments' : null,
+    p.notes ? 'notes' : null,
     p.ownerView ? 'owner-view' : null,
     p.settings ? 'share-settings' : null,
     p.settings && p.settings.comments !== null ? 'comment-settings' : null,
@@ -117,8 +120,16 @@ async function copyText(text: string): Promise<boolean> {
   } catch { return false }
 }
 
+/** A window of its own, where the link alone would open a tab: a browser hardly runs the tab behind
+ *  another, so a deck there would be slow to follow. False where the browser allows none. */
+function openWindow({ href, target }: { href: string; target: string }): boolean {
+  const opened = window.open(href, target, 'popup,width=1000,height=760')
+  opened?.focus()
+  return !!opened
+}
+
 export function PageMenu(props: PageMenuProps) {
-  const { role, name, email, switchAccount, shutOut, share, comments, signIn, signOut, history, markdown, settings, viewAsReader, ownerView } = props
+  const { role, name, email, switchAccount, shutOut, share, comments, signIn, signOut, history, markdown, settings, viewAsReader, ownerView, notes } = props
   const items = menuItems(props)
   const [mounted, setMounted] = useState(false)
   const [open, setOpen] = useState(false)
@@ -284,6 +295,9 @@ export function PageMenu(props: PageMenuProps) {
             <button type="button" role="menuitem" data-page-menu-item="comments" onClick={onPins} style={itemStyle}>
               {pins ? 'Hide comments' : 'Show comments'}
             </button>
+          ) : null}
+          {notes ? (
+            <a role="menuitem" data-page-menu-item="notes" href={notes.href} target={notes.target} onClick={(e) => { if (openWindow(notes)) e.preventDefault(); close() }} style={itemStyle}>Presenter's notes</a>
           ) : null}
           {ownerView ? (
             <button type="button" role="menuitem" data-page-menu-item="owner-view" aria-haspopup="dialog" onClick={() => { setOpen(false); setOwnerOpen(true) }} style={itemStyle}>
