@@ -3,6 +3,16 @@
 `@supersuit/artifacts`. One entry per version, newest first. Each entry says what changed, how a
 host can tell whether it is affected (DETECTOR), what a host does about it (REMEDY), and the tests.
 
+## 0.93.1 (2026-12-30)
+
+**A loop with a preview image plays again.** A page looked for its videos in the markdown, and that search missed any
+video with a title after its address. The publisher writes a preview image as such a title, so a page whose loops all
+had one never loaded the part that starts them: each stood still on its preview.
+
+- DETECTOR: a silent video on a page shows its preview image and never moves, and no other video on that page is without one.
+- REMEDY: update the package. No page has to be published again.
+- Tests: `src/artifacts/render-loops.test.tsx`.
+
 ## 0.93.0 (2026-12-29)
 
 **Any page can be a deck.** One line, `format: deck`, shows a page one slide at a time: the title is the first slide and each `##` heading starts the next. The count ("3 / 11"), one bar, back and next work with keys, a clicker, a swipe or a tap. Contents searches every slide. "Show as one page" shows the same words as an ordinary page, and so does a browser with no scripts, a printer and a screen reader. A deck is off until the host says `decks: true`; a host without it refuses `format: deck` in words.

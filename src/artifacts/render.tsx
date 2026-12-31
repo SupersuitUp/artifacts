@@ -135,7 +135,8 @@ const mediaName = (src: string) => {
   try { return decodeURIComponent(last) } catch { return last }
 }
 const SOUND = /^sound:\s*/i
-const VIDEO_IN_MD = /\]\([^)\s]+\.mp4(?:[?#][^)]*)?\)/i
+/** A title may follow the address: the publisher writes a preview image there. */
+const VIDEO_IN_MD = /\]\(\s*<?[^)\s>]+\.mp4(?=[?#\s)>])/i
 // A fenced block, which `links` and `notes` fences are too; mounting for those costs one
 // no-op effect and is cheaper than parsing the markdown twice to find out.
 const CODE_IN_MD = /^```/m
